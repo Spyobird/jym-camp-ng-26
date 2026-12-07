@@ -1,0 +1,72 @@
+# Night Game
+
+The youth camp night game in which every player hunts one assigned player while being hunted by another, and the system that runs it.
+
+## Language
+
+**Hitman**:
+A player in their role as the one hunting an assigned Target.
+_Avoid_: Killer, assassin
+
+**Target**:
+The one player a Hitman is currently allowed to kill.
+_Avoid_: Victim
+
+**Kill**:
+A sash pull on a Hitman's own Target that the system has recorded, by the Hitman's scan of the Target's code or by a GM's entry at HQ.
+_Avoid_: Tag, elimination
+
+**Rotation**:
+The global five-minute tick on which targets are reassigned.
+_Avoid_: Round (a Round is one whole game)
+
+**HQ**:
+A staffed safe zone where every dead player reports, where a GM records a death that was not scanned, and where a Deathmatch player returns from Jail.
+
+**HQ entry**:
+A GM's recording of a death on the admin panel when the Hitman's scan could not happen.
+_Avoid_: Registration, manual kill
+
+**Revive**:
+A GM's removal of a wrongly recorded death, which returns the player to play at the next Rotation.
+_Avoid_: Undo, respawn (a respawn follows a real death in Deathmatch)
+
+**Round**:
+One whole game, played in a single mode from start to finish.
+_Avoid_: Rotation (a Rotation is the five-minute tick inside a Round)
+
+**Deathmatch**:
+The mode in which a dead player respawns after registering at HQ, the Round runs to a time limit, and the most Kills wins.
+
+**Jail**:
+Where a dead Deathmatch player must win a game before returning to HQ to respawn.
+
+**Battle Royale**:
+The mode in which a dead player becomes an NPC and never returns, and the last player alive wins.
+
+**NPC**:
+A dead Battle Royale player, who keeps a sash but can neither kill nor be killed.
+
+**Zone**:
+A named area of the campsite that is open for play until it closes on a Rotation during a Battle Royale Round.
+
+**Safe period**:
+The one Rotation before the Final arena, in which nobody has a Target and no Kill can be recorded.
+
+**Pause**:
+A GM-called stop of a Round, during which the clock is halted, nobody has a Target and no Kill can be recorded.
+_Avoid_: Freeze, void
+
+**Wrap-up**:
+The stretch after play stops in a Round and before a GM confirms the result, in which nobody has a Target and no new pull counts, while HQ can still record and correct deaths.
+_Avoid_: Closing (Zones close), ended (an ended Round is final)
+
+**Final arena**:
+The last phase of a Battle Royale Round, in which Targets no longer apply and any surviving player may pull any other.
+
+**Roster**:
+The players taking part in the night's Rounds, each joined once for the whole night under a name no other player has.
+
+**GM**:
+A staff member who runs the game and never plays.
+_Avoid_: Admin, staff
