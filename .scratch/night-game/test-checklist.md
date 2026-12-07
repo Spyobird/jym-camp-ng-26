@@ -30,7 +30,7 @@ Start a Deathmatch with A, B and C.
 - [ ] A scans the same code again → refused.
 - [ ] Someone who is not the Hitman scans a code → refused, both phones told why.
 - [ ] Mint a code, wait over 2 minutes, scan → refused.
-- [ ] Mint a code, wait for a Rotation, scan → refused.
+- [ ] Mint a code, wait for a Rotation, the Hitman from mint time scans within two minutes → accepted, and the dead player's current Hitman gets the inherited Target.
 - [ ] A dead player scans their Target's code → refused.
 - [ ] GM presses Returned for the dead player → they get a Target at the next Rotation.
 - [ ] GM makes an HQ entry with a recent Hitman as puller → Kill credited.
