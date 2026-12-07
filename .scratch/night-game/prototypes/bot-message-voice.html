@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE: bot message voice</title>
+<style>
+  :root { --bg:#fafaf7; --fg:#1d1d1b; --mute:#6b6b66; --line:#d9d9d2; --card:#fff; --accent:#0b6e4f; --warn:#b3261e; --warnbg:#fdecea; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --fg:#ecece6; --mute:#9a9a92; --line:#3a3a36; --card:#1f1f1d; --accent:#5cc9a0; --warn:#ff8a80; --warnbg:#3a1d1b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 96px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 32px 0 8px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+  p { margin: 0 0 12px; }
+  .mute { color: var(--mute); }
+  .item { display:grid; grid-template-columns: 220px 1fr 1fr; gap:16px; padding:10px 0; border-bottom:1px dashed var(--line); align-items:start; }
+  body.only-a .item, body.only-b .item { grid-template-columns: 220px minmax(0, 420px); }
+  body.only-a .b, body.only-b .a { display:none; }
+  @media (max-width: 760px) { .item, body.only-a .item, body.only-b .item { grid-template-columns: 1fr; gap:6px; } }
+  .what { font-weight:600; }
+  .what small { display:block; font-weight:400; color:var(--mute); }
+  .what .flag { color:var(--warn); background:var(--warnbg); padding:1px 5px; border-radius:4px; font-weight:400; font-size:.8rem; }
+  .msg { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px 12px; white-space:pre-wrap; max-width:420px; }
+  .msg::before { content: attr(data-v); display:block; font-size:.7rem; color:var(--mute); text-transform:uppercase; letter-spacing:.05em; }
+  .msg i { color:var(--mute); }
+  .bar { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#111; color:#fff; border-radius:999px; padding:6px; display:flex; gap:4px; box-shadow:0 4px 16px rgba(0,0,0,.4); }
+  .bar button { font:inherit; color:#fff; background:transparent; border:0; border-radius:999px; padding:6px 14px; cursor:pointer; }
+  .bar button.on { background:#fff; color:#111; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bot message voice <span class="mute">(throwaway prototype)</span></h1>
+  <p><strong>The question:</strong> how do the bot's messages read? Every message the bot sends, in two voices. <strong>A, Plain</strong>: one fact, one instruction, no decoration. <strong>B, Handler</strong>: the bot is your contact at the agency; a leading emoji marks the kind of message. Same facts in both. Names are stand-ins: you are Ana, your Target is Ben, Ben's Target is Dee.</p>
+  <p class="mute">Read them as a player would: on a lock screen, in the dark, out of breath. The first line is what the notification shows. <i>[Square brackets]</i> are buttons under the message. Red flags mark a message that rests on a rule nobody has decided yet.</p>
+  <div id="out"></div>
+</main>
+<div class="bar" id="bar"></div>
+<script>
+// [section] or [what, who, plainText, handlerText, flag?]
+const M = [
+  ["Joining"],
+  ["Join prompt", "player, after Start",
+   "Welcome to the Night Game.\nType the name people at camp call you: first name and surname initial, like \"Sarah T\".",
+   "🕶 The agency has been expecting you.\nWhat do they call you around camp? First name and surname initial, like \"Sarah T\"."],
+  ["Name already taken", "player",
+   "There is already a Sarah T. Type your name again with your full surname.",
+   "🕶 We already have a Sarah T on file. Give me your name again, with your full surname."],
+  ["Joined", "player",
+   "You are in as <b>Ana L</b>.\nWait for the Round to start. When your sash is pulled, tap Show my code and let your Hitman scan it.\n<i>[Show my code]</i>",
+   "🕶 You're on the books, <b>Ana L</b>.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.\n<i>[Show my code]</i>"],
+  ["Ask again", "player, after a GM presses it",
+   "A GM needs your name again. Type the name people at camp call you: first name and surname initial.",
+   "🕶 HQ can't read your file. Give me your name again: first name and surname initial."],
+  ["Late joiner, Deathmatch", "player",
+   "You are in as <b>Ana L</b>. A Round is running: you get your first Target at the next Rotation.",
+   "🕶 You're on the books, <b>Ana L</b>. A Round is already running. Your first Target arrives at the next Rotation."],
+  ["Late joiner, Battle Royale or Wrap-up", "player",
+   "You are in as <b>Ana L</b>. A Round is running that you cannot enter. You play from the next Round.",
+   "🕶 You're on the books, <b>Ana L</b>, but this Round is closed to new arrivals. You're in from the next one."],
+  ["Removed from the Roster", "player",
+   "A GM has taken you out of the game. To come back, send /start and type your name.",
+   "🕶 HQ has pulled your file. If that's a mistake, send /start and give me your name again."],
+
+  ["Round start and Targets"],
+  ["Round start, Deathmatch", "everyone, with their first Target",
+   "Target: <b>Ben K</b>\nDeathmatch has started. 45 minutes. Most Kills wins. Targets change every 5 minutes.",
+   "🎯 Deathmatch is live. 45 minutes, most Kills wins. Expect a new Target every 5 minutes.\nYour Target: <b>Ben K</b>"],
+  ["Round start, Battle Royale", "everyone, with their first Target",
+   "Target: <b>Ben K</b>\nBattle Royale has started. Last player alive wins. Targets change every 5 minutes. Zones will close: watch for warnings.",
+   "🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.\nYour Target: <b>Ben K</b>"],
+  ["Target on a Rotation", "every living player, every 5 minutes",
+   "Target: <b>Dee M</b>",
+   "🎯 New Target\n<b>Dee M</b>"],
+  ["Kill by scan, with inherited Target", "the Hitman who scanned",
+   "Kill recorded: Ben K. You have 3 Kills.\nNew Target: <b>Dee M</b>",
+   "✅ Ben K is down. That's 3.\n🎯 New Target\n<b>Dee M</b>"],
+  ["Inherited Target after an HQ entry", "the dead player's current Hitman (may not be the puller)",
+   "Your Target is out of the game.\nNew Target: <b>Dee M</b>",
+   "🎯 Your last Target is already down. New Target\n<b>Dee M</b>"],
+  ["Kill recorded at HQ", "the puller a GM credited",
+   "Kill recorded by HQ: Ben K. You have 3 Kills.",
+   "✅ HQ confirms it: Ben K is down. That's 3."],
+
+  ["Dying and coming back"],
+  ["Show my code", "player, caption under the QR",
+   "<b>Ana L</b>\nLet your Hitman scan this with their phone camera. Good for 2 minutes.",
+   "💀 <b>Ana L</b>\nHold this up for your Hitman's camera. It burns in 2 minutes."],
+  ["Death, Deathmatch", "the dead player (scan or HQ entry, Kill or no Kill)",
+   "You are dead. Killed by Cal W.\nGo to HQ now. Do not pull any sashes.",
+   "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."],
+  ["Death, Battle Royale (NPC)", "the dead player (scan or HQ entry)",
+   "You are dead. Killed by Cal W.\nGo to HQ now. You are an NPC for the rest of the Round: keep your sash on. You cannot kill or be killed.",
+   "💀 You're down.\nReport to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed."],
+  ["Returned from Jail", "Deathmatch player, after a GM taps Returned",
+   "You are back. Wait at HQ: you get a Target at the next Rotation.",
+   "🕶 You're back on the books. Stay at HQ. Your Target arrives at the next Rotation."],
+  ["Revive", "player whose death was a mistake",
+   "A GM removed your death. You are alive. You get a Target at the next Rotation.",
+   "🕶 HQ has struck your death from the record. You're alive. Target arrives at the next Rotation."],
+  ["Change puller, Kill taken away", "the old puller",
+   "A GM corrected a Kill: Ben K is no longer yours. You have 2 Kills.",
+   "✅ Correction from HQ: Ben K was not your Kill. You're back to 2."],
+  ["Change puller, Kill given", "the new puller",
+   "A GM corrected a Kill: Ben K is now yours. You have 3 Kills.",
+   "✅ Correction from HQ: Ben K was yours after all. That's 3."],
+
+  ["Scan refused"],
+  ["Not your Target", "Hitman (also an NPC, or your own code)",
+   "No Kill. Ben K is not your Target.",
+   "❌ No Kill. Ben K is not your Target. Leave them be."],
+  ["Not your Target", "code's owner",
+   "That scan did not count. You are still alive.",
+   "❌ That scan didn't count. You're still alive. Move."],
+  ["Code expired or used", "Hitman",
+   "That code has expired. Ask them to show a new one.",
+   "❌ That code is dead. Have them show a fresh one."],
+  ["Code expired or used", "code's owner",
+   "Your code expired. Tap Show my code again.\n<i>[Show my code]</i>",
+   "❌ Your code burned out. Tap Show my code again.\n<i>[Show my code]</i>"],
+  ["Safe period or Pause", "Hitman",
+   "No Kill. No Kills count right now.",
+   "❌ No Kill. Nobody is fair game right now."],
+  ["Safe period or Pause", "code's owner",
+   "That scan did not count. If your sash was pulled before the stop, go to HQ.",
+   "❌ That scan didn't count. If your sash was pulled before the stop, report to HQ."],
+  ["Scan arrived late", "Hitman",
+   "That scan reached us too late. Go to HQ with Ben K to record the Kill.",
+   "❌ That scan reached me too late. Take Ben K to HQ to make it count."],
+  ["Scan arrived late", "code's owner",
+   "A scan of your code came in too late. If your sash was pulled, go to HQ.",
+   "❌ A scan of your code came in too late. If your sash was pulled, report to HQ."],
+  ["You are dead", "Hitman",
+   "No Kill. You are dead. If you pulled before you died, tell a GM at HQ.",
+   "❌ No Kill. You're down yourself. If you pulled first, take it up with HQ."],
+  ["You are dead", "code's owner",
+   "That scan did not count. If your sash was pulled, go to HQ.",
+   "❌ That scan didn't count. If your sash was pulled, report to HQ."],
+  ["Show my code refused: already dead", "dead player or NPC",
+   "You are already dead. No code needed.",
+   "💀 You're already down. Nothing to show."],
+  ["Show my code refused: no Round", "player",
+   "No Round is running. Your name on the Roster is <b>Ana L</b>.",
+   "🕶 No Round is running. You're on the books as <b>Ana L</b>."],
+  ["Show my code refused: Pause, Safe period, Wrap-up", "player",
+   "No Kills count right now. If your sash was pulled before the stop, go to HQ.",
+   "🕶 Nobody is fair game right now. If your sash was pulled before the stop, report to HQ."],
+
+  ["Battle Royale broadcasts"],
+  ["Zone warning", "everyone, in the Rotation message",
+   "Target: <b>Dee M</b>\nWarning: Field closes in 5 minutes. Leave it now.",
+   "⚠️ Field closes in 5 minutes. Get out now.\n🎯 New Target\n<b>Dee M</b>"],
+  ["Zone closure", "everyone, in the Rotation message",
+   "Target: <b>Dee M</b>\nField is closed. Open: Hall, Courtyard.",
+   "⛔ Field is closed. Still open: Hall, Courtyard.\n🎯 New Target\n<b>Dee M</b>"],
+  ["Safe period", "everyone, NPCs too",
+   "Safe period. No Kills for 5 minutes. All Zones are closed. Go to the Basketball Court for the Final arena.",
+   "⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the Basketball Court: the Final arena is next."],
+  ["Final arena", "everyone, NPCs too",
+   "Final arena has started. No more Targets: any survivor may pull any other. Listen to the GM at the Basketball Court.",
+   "⚠️ Final arena is live. No more Targets. Every survivor is fair game. The GM at the Basketball Court has the last word."],
+
+  ["Stops and endings"],
+  ["Pause", "everyone",
+   "PAUSED. Stop where you are. No Kills count. If your sash was pulled before now, go to HQ.",
+   "⏸ PAUSED. Hold where you are. Nobody is fair game. If your sash was pulled before now, report to HQ."],
+  ["Resume", "everyone, with a fresh Target",
+   "Target: <b>Dee M</b>\nThe game is back on.",
+   "▶️ Back on.\n🎯 New Target\n<b>Dee M</b>"],
+  ["Wrap-up", "everyone",
+   "Time is up. Stop playing. If your sash was pulled and it was not scanned, go to HQ now. Results soon.",
+   "⏹ Time. Stand down. If your sash was pulled and never scanned, report to HQ now. Results soon."],
+  ["Result, Deathmatch", "everyone",
+   "Round over.\n1. Cal W, 7 Kills\n2. Ana L, 5 Kills\n3. Dee M, 4 Kills\nYou: 5 Kills.",
+   "🏆 Round over.\n1. Cal W, 7\n2. Ana L, 5\n3. Dee M, 4\nYour count: 5."],
+  ["Result, Battle Royale", "everyone",
+   "Round over. Winner: Cal W.",
+   "🏆 Round over. Last one standing: Cal W."],
+  ["Result, Battle Royale ended early", "everyone",
+   "Round over. It was ended early: no winner.",
+   "⏹ Round over. Called early, no winner."],
+];
+
+const out = document.getElementById("out");
+let h = "";
+for (const m of M) {
+  if (m.length === 1) { h += `<h2>${m[0]}</h2>`; continue; }
+  const [what, who, a, b, flag] = m;
+  h += `<div class="item"><div class="what">${what}<small>to: ${who}</small>${flag ? `<span class="flag">${flag}</span>` : ""}</div>`
+     + `<div class="msg a" data-v="A, Plain">${a}</div><div class="msg b" data-v="B, Handler">${b}</div></div>`;
+}
+out.innerHTML = h;
+
+const views = { both: "Side by side", a: "A, Plain", b: "B, Handler" };
+const bar = document.getElementById("bar");
+function show(v) {
+  document.body.className = v === "both" ? "" : "only-" + v;
+  history.replaceState(null, "", "?variant=" + v);
+  bar.innerHTML = Object.entries(views).map(([k, n]) => `<button class="${k === v ? "on" : ""}" onclick="show('${k}')">${n}</button>`).join("");
+}
+const v0 = new URLSearchParams(location.search).get("variant");
+show(views[v0] ? v0 : "both");
+</script>
+</body>
+</html>

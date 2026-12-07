@@ -1,0 +1,178 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. Three variants of the TV board, switchable via ?variant=A|B|C,
+     each shown in eight game moments via ?scene=. Fake data, no backend.
+     Ticket: ../issues/07-tv-board-content.md -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE: TV board content</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#000; color:#f2f2ec; font-family: system-ui, sans-serif; overflow:hidden; }
+  /* the TV: always 16:9, everything inside sized in em off the stage width */
+  #tv { position:fixed; inset:0 0 56px 0; display:grid; place-items:center; container-type:size; }
+  #stage { width:min(100cqw, 100cqh * 16 / 9); aspect-ratio:16/9; background:#10131a; font-size:min(1.6cqw, 2.844cqh); position:relative; overflow:hidden; padding:1.2em; display:flex; flex-direction:column; gap:.8em; }
+  .mode { text-transform:uppercase; letter-spacing:.15em; color:#8fa3c8; font-weight:700; }
+  .t { font-variant-numeric:tabular-nums; font-weight:800; }
+  .mute { color:#8b93a3; }
+  .dead { opacity:.35; text-decoration:line-through; }
+  .frozen { color:#8fd3ff; font-size:.7em; text-transform:uppercase; letter-spacing:.1em; }
+  .banner { border-radius:.4em; padding:.5em .8em; font-weight:800; }
+  .banner small { display:block; font-weight:500; font-size:.55em; margin-top:.2em; }
+  .warn { background:#f5b800; color:#1a1400; } .alert { background:#d92d20; color:#fff; }
+  .safe { background:#1f9d6b; color:#fff; } .win { background:#f2f2ec; color:#10131a; }
+  .zone { display:inline-block; padding:.15em .6em; border-radius:99px; border:.1em solid #3d4658; margin:.15em .2em .15em 0; }
+  .zone.closing { border-color:#f5b800; color:#f5b800; } .zone.closed { opacity:.35; text-decoration:line-through; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:1em; }
+  .grow { flex:1; min-height:0; }
+  .k { font-variant-numeric:tabular-nums; font-weight:800; }
+
+  /* A: full leaderboard */
+  .A .grid { display:grid; grid-template-columns:repeat(4,1fr); grid-auto-flow:column; grid-template-rows:repeat(10,1fr); gap:.1em 1.2em; font-size:.95em; }
+  .A .grid div { display:flex; justify-content:space-between; border-bottom:.05em solid #232a38; padding:0 .2em; align-items:center; }
+  .A .grid .rank { color:#8b93a3; width:1.8em; display:inline-block; }
+  .A .t { font-size:2.6em; } .A .banner { font-size:1.5em; }
+
+  /* B: clock first */
+  .B .cols { display:grid; grid-template-columns:3fr 2fr; gap:1.2em; }
+  /* equal rows above and below, so the clock sits in the same place with or without an announcement */
+  .B .hero { display:grid; grid-template-rows:1fr auto 1fr; justify-items:center; text-align:center; gap:.4em; }
+  .B .hero .slot { align-self:end; width:100%; } .B .hero .cap { align-self:start; font-size:1.5em; }
+  .B .hero .t { font-size:9em; line-height:1; }
+  .B .banner { font-size:2em; }
+  .B .side { background:#171c26; border-radius:.5em; padding:.8em 1em; display:flex; flex-direction:column; gap:.3em; }
+  .B .side .row { font-size:1.35em; border-bottom:.05em solid #232a38; }
+  .B .big { font-size:3em; font-weight:800; }
+
+  /* C: podium + feed, announcements take over the screen */
+  .C .podium { display:grid; grid-template-columns:1fr 1.3fr 1fr; gap:1em; align-items:end; text-align:center; }
+  .C .podium div { background:#171c26; border-radius:.5em; padding:.6em; }
+  .C .podium .n { font-size:2em; font-weight:800; } .C .podium .first { padding:1.2em .6em; background:#243049; }
+  .C .podium .first .n { font-size:3em; }
+  .C .cols { display:grid; grid-template-columns:3fr 2fr; gap:1.2em; }
+  .C .feed div { font-size:1.4em; padding:.25em 0; border-bottom:.05em solid #232a38; }
+  .C .right { text-align:center; } .C .right .t { font-size:5.5em; line-height:1.1; }
+  .C .takeover { position:absolute; inset:0; display:grid; place-items:center; text-align:center; background:#000c; padding:3em; }
+  .C .takeover .banner { font-size:3.6em; padding:.8em 1em; }
+
+  /* prototype controls: not part of the design */
+  #bar { position:fixed; bottom:8px; left:50%; transform:translateX(-50%); display:flex; gap:12px; align-items:center; background:#fff; color:#111; font:14px system-ui; padding:6px 12px; border-radius:99px; box-shadow:0 2px 12px #0008; white-space:nowrap; }
+  #bar button { font:inherit; border:1px solid #bbb; background:#f4f4f4; border-radius:6px; padding:2px 9px; cursor:pointer; }
+  #bar b { display:inline-block; min-width:15em; text-align:center; }
+  #bar .sep { width:1px; height:20px; background:#ccc; }
+</style>
+</head>
+<body>
+<div id="tv"><div id="stage"></div></div>
+<div id="bar">
+  <button data-d="variant:-1" aria-label="Previous variant">←</button><b id="vlabel"></b><button data-d="variant:1" aria-label="Next variant">→</button>
+  <span class="sep"></span>
+  <button data-d="scene:-1" aria-label="Previous scene">↑</button><b id="slabel"></b><button data-d="scene:1" aria-label="Next scene">↓</button>
+  <span class="sep"></span>
+  <label><input type="checkbox" id="reveal"> name the dead (the leak)</label>
+</div>
+<script>
+const NAMES = 'Mei Jun Ravi Ana Ben Cal Dee Eli Fay Gus Hui Ian Joy Kai Lin Max Nia Oli Pei Qin Rex Sue Tim Uma Val Wen Xin Yan Zoe Abe Bea Cho Dan Eve Fox Gia Hal Ivy Jed Kim'.split(' ');
+const ZONES = ['Chapel', 'Dorm block', 'Canteen', 'Field', 'Basketball court'];
+const ARENA = 'Basketball court';
+// kills fall off down the ranking; survival order is a fixed shuffle so the dead are scattered through the ranks
+const PLAYERS = NAMES.map((name, i) => ({ name, kills: Math.max(0, 9 - Math.floor(i / 3)), life: (i * 7) % 40 }));
+const FEED = [['Mei','Rex','just now'], ['Ana','Kim','1 min ago'], ['Jun','Tim','3 min ago'], ['Mei','Bea','4 min ago'], ['Cal','Ivy','6 min ago'], ['Ravi','Hal','9 min ago']];
+
+const VARIANTS = { A: 'Full leaderboard', B: 'Clock first', C: 'Podium and feed' };
+// closed = Zones already closed; warn = the next one is flagged; frozen = Kill scoreboard frozen
+const SCENES = {
+  dm:     { label: 'Deathmatch, mid-Round', mode: 'Deathmatch', timer: 1, alive: 35, roundLeft: '38 min left in the Round' },
+  dmend:  { label: 'Deathmatch, Round over', mode: 'Deathmatch', alive: 40, frozen: 1, banner: ['win', 'Mei wins the Deathmatch', '9 Kills'] },
+  br:     { label: 'Battle Royale, mid-Round', mode: 'Battle Royale', timer: 1, alive: 23, closed: 1 },
+  warn:   { label: 'BR, closure warning', mode: 'Battle Royale', timer: 1, alive: 21, closed: 1, warn: 1, banner: ['warn', 'Dorm block closes at the next Rotation', 'Be out before the timer hits zero'] },
+  closed: { label: 'BR, Zone just closed', mode: 'Battle Royale', timer: 1, alive: 19, closed: 2, banner: ['alert', 'Dorm block is CLOSED', 'Still open: Canteen, Field, Basketball court'] },
+  safe:   { label: 'BR, Safe period', mode: 'Battle Royale', timer: 1, alive: 8, closed: 4, frozen: 1, banner: ['safe', 'Safe period: no Kills', 'Everyone to the ' + ARENA + '. The Final arena starts when the timer hits zero'] },
+  arena:  { label: 'BR, Final arena', mode: 'Battle Royale', alive: 6, closed: 4, frozen: 1, banner: ['alert', 'Final arena: ' + ARENA, 'No Targets. Any survivor may pull any other'] },
+  win:    { label: 'BR, winner', mode: 'Battle Royale', alive: 1, closed: 4, frozen: 1, banner: ['win', 'Mei wins the Battle Royale', 'Last player alive'] },
+};
+
+const q = new URLSearchParams(location.search);
+const st = { variant: q.get('variant') in VARIANTS ? q.get('variant') : 'A', scene: q.get('scene') in SCENES ? q.get('scene') : 'dm', reveal: q.get('reveal') === '1' };
+
+const isDead = (p, s) => p.life >= s.alive;
+const nm = (p, s) => `<span class="${st.reveal && isDead(p, s) ? 'dead' : ''}">${p.name}</span>`;
+const banner = s => s.banner ? `<div class="banner ${s.banner[0]}">${s.banner[1]}<small>${s.banner[2]}</small></div>` : '';
+const timer = s => s.timer ? '<span class="t"></span>' : '<span class="t mute" data-stop>--:--</span>';
+const timerCap = s => s.timer ? (s.scene === 'safe' ? 'until the Final arena' : 'until the next Rotation') : 'clock stopped';
+const zones = s => s.mode !== 'Battle Royale' ? '' : ZONES.map((z, i) => `<span class="zone ${i < s.closed ? 'closed' : s.warn && i === s.closed ? 'closing' : ''}">${z}</span>`).join('');
+const alive = s => s.mode === 'Battle Royale' ? `${s.alive} of ${PLAYERS.length} alive` : s.roundLeft || '';
+const frozen = s => s.frozen ? '<span class="frozen">final</span>' : '';
+
+const render = {
+  // A: every player ranked, small clock in the corner, announcement as a strip
+  A: s => `
+    <div class="row"><div><div class="mode">${s.mode}</div><div class="mute">${alive(s)}</div></div>
+      <div>${zones(s)}</div>
+      <div style="text-align:right">${timer(s)}<div class="mute">${timerCap(s)}</div></div></div>
+    ${banner(s)}
+    <div class="row mute"><span>Kills ${frozen(s)}</span></div>
+    <div class="grid grow">${PLAYERS.map((p, i) => `<div><span><span class="rank">${i + 1}</span>${nm(p, s)}</span><span class="k">${p.kills}</span></div>`).join('')}</div>`,
+
+  // B: the clock is the board and never moves; announcement fills a reserved slot above it; top 8 only
+  B: s => `
+    <div class="row"><div class="mode">${s.mode}</div><div>${zones(s)}</div></div>
+    <div class="cols grow">
+      <div class="hero"><div class="slot">${banner(s)}</div>${timer(s)}<div class="mute cap">${timerCap(s)}</div></div>
+      <div class="side">
+        <div class="big">${alive(s)}</div>
+        <div class="mute">Top Kills ${frozen(s)}</div>
+        ${PLAYERS.slice(0, 8).map(p => `<div class="row">${nm(p, s)}<span class="k">${p.kills}</span></div>`).join('')}
+      </div>
+    </div>`,
+
+  // C: top three and a live Kill feed; announcement covers the whole screen (would clear after ~20 s)
+  C: s => {
+    const [a, b, c] = PLAYERS;
+    const pod = (p, cls, place) => `<div class="${cls}"><div class="mute">${place}</div><div class="n">${nm(p, s)}</div><div class="k">${p.kills} Kills</div></div>`;
+    return `
+    <div class="row"><div class="mode">${s.mode}</div><div>${frozen(s)}</div></div>
+    <div class="podium">${pod(b, '', '2nd')}${pod(a, 'first', '1st')}${pod(c, '', '3rd')}</div>
+    <div class="cols grow">
+      <div class="feed"><div class="mute" style="font-size:1em">Latest Kills</div>
+        ${FEED.map(([k, v, t]) => `<div class="row"><span><b>${k}</b> ${st.reveal ? 'killed ' + v : 'made a Kill'}</span><span class="mute">${t}</span></div>`).join('')}</div>
+      <div class="right">${timer(s)}<div class="mute">${timerCap(s)}</div><div style="font-size:1.8em;font-weight:800;margin:.3em 0">${alive(s)}</div>${zones(s)}</div>
+    </div>
+    ${s.banner ? `<div class="takeover">${banner(s)}</div>` : ''}`;
+  },
+};
+
+function tick() {
+  const left = 300 - Math.floor(Date.now() / 1000 + 73) % 300; // fake Rotation clock looping every five minutes
+  const txt = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  document.querySelectorAll('.t:not([data-stop])').forEach(e => e.textContent = txt);
+}
+function draw() {
+  const stage = document.getElementById('stage');
+  stage.className = st.variant;
+  stage.innerHTML = render[st.variant]({ ...SCENES[st.scene], scene: st.scene });
+  document.getElementById('vlabel').textContent = `${st.variant} (${VARIANTS[st.variant]})`;
+  document.getElementById('slabel').textContent = SCENES[st.scene].label;
+  document.getElementById('reveal').checked = st.reveal;
+  history.replaceState(null, '', `?variant=${st.variant}&scene=${st.scene}&reveal=${st.reveal ? 1 : 0}`);
+  tick();
+}
+function step(key, d) {
+  const keys = Object.keys(key === 'variant' ? VARIANTS : SCENES);
+  st[key] = keys[(keys.indexOf(st[key]) + d + keys.length) % keys.length];
+  draw();
+}
+if (typeof document !== 'undefined') {
+  document.querySelectorAll('#bar button').forEach(b => b.onclick = () => { const [k, d] = b.dataset.d.split(':'); step(k, +d); });
+  document.getElementById('reveal').onchange = e => { st.reveal = e.target.checked; draw(); };
+  addEventListener('keydown', e => {
+    const m = { ArrowLeft: ['variant', -1], ArrowRight: ['variant', 1], ArrowUp: ['scene', -1], ArrowDown: ['scene', 1] }[e.key];
+    if (m) { e.preventDefault(); step(...m); }
+  });
+  setInterval(tick, 1000);
+  draw();
+}
+</script>
+</body>
+</html>

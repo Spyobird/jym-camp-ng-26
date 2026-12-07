@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE: death entry flows</title>
+<style>
+  :root { --bg:#fafaf7; --fg:#1d1d1b; --mute:#6b6b66; --line:#d9d9d2; --card:#fff; --accent:#0b6e4f; --warn:#b3261e; --warnbg:#fdecea; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --fg:#ecece6; --mute:#9a9a92; --line:#3a3a36; --card:#1f1f1d; --accent:#5cc9a0; --warn:#ff8a80; --warnbg:#3a1d1b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 32px 0 8px; }
+  p { margin: 0 0 12px; }
+  .mute { color: var(--mute); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; }
+  .cols { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: 1fr; } }
+  table { border-collapse: collapse; width:100%; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
+  th { font-weight:600; color:var(--mute); font-size:.85rem; }
+  button, select { font: inherit; padding:8px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--fg); }
+  button { cursor:pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.on { background:var(--accent); color:var(--bg); border-color:var(--accent); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  .steps { display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+  .steps button { text-align:left; }
+  .steps button.next { border-color: var(--accent); border-width:2px; }
+  ol.log { margin:0; padding-left:24px; max-height:320px; overflow:auto; }
+  ol.log li { margin-bottom:6px; }
+  ol.log li.field { color: var(--mute); font-style: italic; }
+  ol.log li.warn { color: var(--warn); background:var(--warnbg); padding:2px 6px; border-radius:4px; font-weight:600; }
+  ol.log li:last-child { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+  .pulled { color: var(--warn); font-weight:600; }
+  ul { margin:0; padding-left:20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Death entry flows <span class="mute">(throwaway prototype)</span></h1>
+  <p><strong>The question:</strong> which way of getting a death into the Night Game system feels right on the night? Three flows share one ring of eight players: an <strong>HQ GM enters</strong> the death, the <strong>dead player self-reports</strong> on the bot, or the <strong>Hitman scans a QR code</strong> belonging to the player they pulled. Watch who gets the Kill, when the Hitman gets a new Target, and where the system ends up believing something that did not happen.</p>
+  <p class="mute">Grey italic lines happen on the field and the system cannot see them. Red lines are the system being wrong. Respawning from Jail is left out.</p>
+
+  <h2>Flow</h2>
+  <div class="row" id="flows"></div>
+  <div class="row"><label><input type="checkbox" id="auto"> Credit automatically: the Kill goes to whoever is the dead player's Hitman when the death is entered, nobody is asked who pulled</label></div>
+  <div class="card" id="notes"></div>
+
+  <div class="cols">
+    <div>
+      <h2>What the system believes <span class="mute" id="rot"></span></h2>
+      <div class="card"><table id="ring"></table></div>
+    </div>
+    <div>
+      <h2>What happened, in order</h2>
+      <div class="card"><ol class="log" id="log"></ol></div>
+    </div>
+  </div>
+
+  <h2>Free play</h2>
+  <div class="card">
+    <div class="row">
+      <select id="a" aria-label="First player"></select>
+      <span>and</span>
+      <select id="b" aria-label="Second player"></select>
+    </div>
+    <div class="row" id="actions"></div>
+  </div>
+
+  <h2>Guided walkthroughs</h2>
+  <div class="row" id="tabs"></div>
+  <div class="card">
+    <p id="desc" class="mute">Pick a walkthrough. Each one resets the game and gives you the buttons to press in order.</p>
+    <div class="steps" id="steps"></div>
+  </div>
+</main>
+
+<!-- The portable module: pure, no DOM. -->
+<script>
+const NightGame = (() => {
+  const NAMES = ['Ana', 'Ben', 'Cal', 'Dee', 'Eli', 'Fay', 'Gus', 'Hui'];
+  const clone = s => JSON.parse(JSON.stringify(s));
+  const at = (s, p, d) => { const i = s.ring.indexOf(p), n = s.ring.length; return i < 0 || n < 2 ? null : s.ring[(i + d + n) % n]; };
+  const targetOf = (s, p) => at(s, p, 1);
+  const hitmanOf = (s, p) => at(s, p, -1);
+  const say = (s, text, kind = '') => { s.log.push({ text, kind }); return s; };
+
+  // Record each player's Hitman whenever it changes, so an earlier Hitman can still be credited.
+  function stamp(s) {
+    for (const p of s.ring) {
+      const h = hitmanOf(s, p), l = s.hitmen[p], last = l[l.length - 1];
+      if (h && !(last && last.rotation === s.rotation && last.hitman === h)) l.push({ rotation: s.rotation, hitman: h });
+    }
+  }
+
+  function init(flow = 'hq', auto = false) {
+    const s = { flow, auto, rotation: 0, seed: 7, ring: [...NAMES], hitmen: {}, kills: {}, pulls: [], log: [] };
+    for (const n of NAMES) { s.hitmen[n] = []; s.kills[n] = 0; }
+    stamp(s);
+    return s;
+  }
+
+  // On the field. The system never sees this.
+  function pull(s0, puller, victim) {
+    const s = clone(s0);
+    if (targetOf(s, puller) !== victim) return say(s, `On the field: ${puller} pulls ${victim}'s sash, but ${victim} is not ${puller}'s Target. Not a Kill; GMs on the ground sort it out.`, 'field');
+    if (s.pulls.some(p => p.victim === victim)) return say(s, `On the field: ${victim}'s sash is already pulled.`, 'field');
+    s.pulls.push({ victim, puller, rotation: s.rotation });
+    return say(s, `On the field: ${puller} pulls ${victim}'s sash. The system knows nothing yet.`, 'field');
+  }
+
+  function rotate(s0) {
+    const s = clone(s0), old = s.ring;
+    const rnd = () => (s.seed = (s.seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let tries = 0; tries < 50; tries++) {
+      const r = [...old];
+      for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; }
+      s.ring = r;
+      if (old.length < 3 || old.every(p => at({ ring: old }, p, 1) !== targetOf(s, p))) break;
+    }
+    s.rotation++;
+    stamp(s);
+    return say(s, `Rotation ${s.rotation}: the ring is reshuffled and everyone gets a new Target.`);
+  }
+
+  // Everyone who was the victim's Hitman in this Rotation or the two before, newest first.
+  function creditOptions(s, victim) {
+    const recent = s.hitmen[victim].filter(e => e.rotation >= s.rotation - 2).map(e => e.hitman).reverse();
+    return [...new Set(recent)];
+  }
+
+  function kill(s, victim, credited, how) {
+    const h = hitmanOf(s, victim), t = targetOf(s, victim);
+    s.kills[credited]++;
+    s.ring = s.ring.filter(p => p !== victim);
+    stamp(s);
+    const after = s.ring.length < 2 ? `${s.ring[0]} is the last player alive.` : `${h} now hunts ${t}.`;
+    say(s, `${how}. Kill credited to ${credited}. ${victim} leaves the ring; ${after}`);
+    const i = s.pulls.findIndex(p => p.victim === victim);
+    if (i < 0) say(s, `Nobody actually pulled ${victim}'s sash. The system cannot tell.`, 'warn');
+    else {
+      if (s.pulls[i].puller !== credited) say(s, `Wrong credit: ${s.pulls[i].puller} really pulled ${victim}'s sash, but ${credited} got the Kill.`, 'warn');
+      s.pulls.splice(i, 1);
+    }
+    return s;
+  }
+
+  // Flows "hq" and "self": someone tells the system the victim is dead, naming who pulled them.
+  function enter(s0, victim, named) {
+    const s = clone(s0);
+    if (!s.ring.includes(victim)) return say(s, `${victim} is already registered dead.`);
+    const who = s.flow === 'hq' ? `At HQ a GM registers ${victim}'s death` : `${victim} self-reports their death on the bot`;
+    if (s.auto) return kill(s, victim, hitmanOf(s, victim), `${who} (credit is automatic)`);
+    const opts = creditOptions(s, victim);
+    if (!opts.includes(named)) return say(s, `Not accepted: ${named} was not ${victim}'s Hitman in the last three Rotations. Only ${opts.join(', ')} can be credited.`);
+    return kill(s, victim, named, `${who} and names ${named} as the puller`);
+  }
+
+  // Flow "qr": the Hitman scans the code of the player they just pulled.
+  function scan(s0, scanner, scanned) {
+    const s = clone(s0);
+    if (!s.ring.includes(scanner) || !s.ring.includes(scanned)) return say(s, `Scan rejected: both players must be alive.`);
+    if (targetOf(s, scanner) !== scanned) return say(s, `Scan rejected: ${scanned} is not ${scanner}'s Target. Nothing changes.`);
+    return kill(s, scanned, scanner, `${scanner} scans ${scanned}'s QR code`);
+  }
+
+  return { NAMES, init, pull, rotate, enter, scan, creditOptions, targetOf, hitmanOf };
+})();
+if (typeof module !== 'undefined') module.exports = NightGame;
+</script>
+
+<!-- The throwaway page. -->
+<script>
+if (typeof document !== 'undefined') (() => {
+  const G = NightGame, $ = id => document.getElementById(id);
+  const FLOWS = { hq: 'HQ GM enters', self: 'Player self-reports', qr: 'Hitman scans QR' };
+  const NOTES = {
+    hq: ['Kit: one phone or laptop at each HQ.',
+         'Credit: the GM asks "who pulled you?" and taps one of the dead player\'s recent Hitmen.',
+         'The Hitman has no Target for as long as the dead player takes to walk to HQ.',
+         'Three HQs carry the whole workload, and credit rests on the dead player\'s word.'],
+    self: ['Kit: none beyond the bot.',
+           'Credit: the dead player picks who pulled them from their recent Hitmen.',
+           'Fastest for the Hitman if the dead player reports at once.',
+           'Nothing forces the walk to HQ, a player can simply never report, and a player can "die" to hand a friend a Kill.'],
+    qr: ['Kit: every player needs a code, on their phone (sent by the bot) or printed on a card.',
+         'Credit is automatic: the scanner is the Hitman and the scan time is the pull time, so a Kill can never straddle a Rotation.',
+         'The Hitman gets a new Target on the spot. This overturns the earlier decision that the ring is only repaired at HQ.',
+         'Needs two working phones in the dark, a code can be scanned with no sash pulled, and a refused scan still needs an HQ fallback.'],
+  };
+  const W = (flow, auto, name, desc, steps) => ({ flow, auto, name, desc, steps });
+  const SCENARIOS = [
+    W('hq', false, 'HQ: plain Kill', 'Ana pulls her Target Ben. Watch how long Ana waits for a new Target: nothing moves until Ben reaches HQ.', [
+      ["Ana pulls Ben's sash", s => G.pull(s, 'Ana', 'Ben')],
+      ['Ben reaches HQ; the GM registers him and credits Ana', s => G.enter(s, 'Ben', 'Ana')],
+    ]),
+    W('hq', false, 'HQ: Kill straddles a Rotation', 'Ana pulls Ben just before a Rotation. By the time Ben reaches HQ he has a new Hitman. The GM asks who pulled him and picks Ana from his recent Hitmen. Watch: Ana gets the Kill, Ben\'s new Hitman inherits his Target.', [
+      ["Ana pulls Ben's sash", s => G.pull(s, 'Ana', 'Ben')],
+      ['The Rotation ticks over while Ben is walking', s => G.rotate(s)],
+      ['Ben reaches HQ; the GM registers him and credits Ana', s => G.enter(s, 'Ben', 'Ana')],
+    ]),
+    W('hq', true, 'HQ: same straddle, automatic credit', 'The same three steps, but the system credits Ben\'s current Hitman without asking anyone. Watch the red line.', [
+      ["Ana pulls Ben's sash", s => G.pull(s, 'Ana', 'Ben')],
+      ['The Rotation ticks over while Ben is walking', s => G.rotate(s)],
+      ['Ben reaches HQ; the GM registers him, credit is automatic', s => G.enter(s, 'Ben', 'Ana')],
+    ]),
+    W('self', false, 'Self-report: fast, on honour', 'Ben reports from where he stands, so Ana has a new Target in seconds. Then two things the system cannot stop: Dee gifts a Kill to a friend, and Fay is pulled but never reports, leaving Eli with a Target who is already dead.', [
+      ["Ana pulls Ben's sash", s => G.pull(s, 'Ana', 'Ben')],
+      ['Ben self-reports on the spot and names Ana', s => G.enter(s, 'Ben', 'Ana')],
+      ['Dee, never pulled, self-reports and names her Hitman Cal', s => G.enter(s, 'Dee', 'Cal')],
+      ["Eli pulls Fay's sash; Fay keeps playing and never reports", s => G.pull(s, 'Eli', 'Fay')],
+    ]),
+    W('qr', false, 'QR: instant and automatic', 'Ana pulls Ben and scans his code. The Kill and her new Target arrive at once, and nobody is asked who pulled. Then Cal tries to scan someone who is not his Target.', [
+      ["Ana pulls Ben's sash", s => G.pull(s, 'Ana', 'Ben')],
+      ["Ana scans Ben's QR code", s => G.scan(s, 'Ana', 'Ben')],
+      ["Cal scans Eli's code; Eli is not Cal's Target", s => G.scan(s, 'Cal', 'Eli')],
+    ]),
+    W('qr', false, 'QR: what it cannot catch', 'Cal scans his Target Dee without pulling her sash (friends, or a photo of her code). Then Ana pulls Ben, but Ben\'s phone is dead, so the death has to go through HQ anyway.', [
+      ["Cal scans Dee's code; no sash was pulled", s => G.scan(s, 'Cal', 'Dee')],
+      ["Ana pulls Ben's sash; Ben has no code to show", s => G.pull(s, 'Ana', 'Ben')],
+      ['Fallback: Ben walks to HQ and a GM registers him, crediting Ana', s => ({ ...G.enter({ ...s, flow: 'hq' }, 'Ben', 'Ana'), flow: 'qr' })],
+    ]),
+  ];
+
+  let state = G.init(), scenario = null, step = 0;
+  const act = fn => { state = fn(state); render(); };
+  const btn = (label, onclick, cls = '', disabled = false) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.onclick = onclick; b.className = cls; b.disabled = disabled;
+    return b;
+  };
+
+  for (const id of ['a', 'b']) $(id).innerHTML = G.NAMES.map(n => `<option>${n}</option>`).join('');
+  $('b').value = 'Ben';
+  $('a').onchange = $('b').onchange = () => render();
+  $('auto').onchange = e => act(s => ({ ...s, auto: e.target.checked }));
+
+  function render() {
+    const s = state, a = $('a').value, b = $('b').value;
+    $('flows').replaceChildren(...Object.entries(FLOWS).map(([k, v]) =>
+      btn(v, () => { scenario = null; act(x => ({ ...x, flow: k })); }, s.flow === k ? 'on' : '')));
+    $('auto').checked = s.auto; $('auto').disabled = s.flow === 'qr';
+    $('notes').innerHTML = `<ul>${NOTES[s.flow].map(n => `<li>${n}</li>`).join('')}</ul>`;
+    $('rot').textContent = `(Rotation ${s.rotation})`;
+
+    const dead = G.NAMES.filter(n => !s.ring.includes(n));
+    $('ring').innerHTML = '<tr><th>Player</th><th>Target</th><th>Kills</th><th>On the field</th></tr>' +
+      [...s.ring, ...dead].map(n => {
+        const alive = s.ring.includes(n), pulled = s.pulls.some(p => p.victim === n);
+        return `<tr><td>${n}</td><td>${alive ? (G.targetOf(s, n) || 'none') : '<span class="mute">dead</span>'}</td><td>${s.kills[n]}</td>` +
+          `<td>${pulled ? '<span class="pulled">sash pulled, system does not know</span>' : ''}</td></tr>`;
+      }).join('');
+
+    $('log').innerHTML = s.log.map(l => `<li class="${l.kind}">${l.text}</li>`).join('') || '<li class="mute">Nothing yet.</li>';
+    $('log').scrollTop = $('log').scrollHeight;
+
+    const entry = s.flow === 'hq' ? `${b} reaches HQ; GM registers, credits ${s.auto ? 'automatically' : a}`
+                                  : `${b} self-reports${s.auto ? ', credit automatic' : `, names ${a}`}`;
+    $('actions').replaceChildren(
+      btn(`${a} pulls ${b}'s sash`, () => act(x => G.pull(x, a, b))),
+      s.flow === 'qr' ? btn(`${a} scans ${b}'s QR code`, () => act(x => G.scan(x, a, b)))
+                      : btn(entry, () => act(x => G.enter(x, b, a))),
+      btn('Rotation', () => act(G.rotate)),
+      btn('Reset', () => { scenario = null; act(x => G.init(x.flow, x.auto)); }),
+    );
+
+    $('tabs').replaceChildren(...SCENARIOS.map(sc => btn(sc.name, () => {
+      scenario = sc; step = 0; state = G.init(sc.flow, sc.auto); render();
+    }, sc === scenario ? 'on' : '')));
+    if (scenario) {
+      $('desc').textContent = scenario.desc;
+      $('steps').replaceChildren(...scenario.steps.map(([label, fn], i) =>
+        btn(`${i + 1}. ${label}`, () => { step++; act(fn); }, i === step ? 'next' : '', i !== step)));
+    } else {
+      $('desc').textContent = 'Pick a walkthrough. Each one resets the game and gives you the buttons to press in order.';
+      $('steps').replaceChildren();
+    }
+  }
+  render();
+})();
+</script>
+</body>
+</html>

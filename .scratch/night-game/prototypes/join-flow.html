@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE: join flow</title>
+<style>
+  :root { --bg:#fafaf7; --fg:#1d1d1b; --mute:#6b6b66; --line:#d9d9d2; --card:#fff; --accent:#0b6e4f; --warn:#b3261e; --warnbg:#fdecea; --me:#dcf3e6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --fg:#ecece6; --mute:#9a9a92; --line:#3a3a36; --card:#1f1f1d; --accent:#5cc9a0; --warn:#ff8a80; --warnbg:#3a1d1b; --me:#1f3a2e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 24px 0 8px; }
+  h3 { font-size: .85rem; margin: 16px 0 6px; color:var(--mute); text-transform:uppercase; letter-spacing:.04em; }
+  p { margin: 0 0 12px; }
+  .mute { color: var(--mute); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .cols { display:grid; grid-template-columns: 1fr 1fr; gap:24px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  table { border-collapse: collapse; width:100%; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { font-weight:600; color:var(--mute); font-size:.85rem; }
+  button { font: inherit; padding:8px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; text-align:left; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.on { background:var(--accent); color:var(--bg); border-color:var(--accent); }
+  button.next { border-color: var(--accent); border-width:2px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  .steps { display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+  .chat { display:flex; flex-direction:column; gap:6px; min-height:120px; max-height:300px; overflow:auto; }
+  .msg { max-width:85%; padding:6px 10px; border-radius:12px; border:1px solid var(--line); }
+  .msg.me { align-self:flex-end; background:var(--me); }
+  .msg.gm { align-self:center; border-style:dashed; color:var(--mute); font-style:italic; max-width:100%; }
+  .msg .who { font-size:.75rem; color:var(--mute); display:block; }
+  .photo { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; width:72px; height:72px; border-radius:8px; border:1px solid var(--line); font-size:1.8rem; line-height:1; vertical-align:middle; }
+  .photo small { font-size:.6rem; margin-top:4px; }
+  .photo.selfie { background:#2a2a33; color:#cfcfe0; }
+  .photo.reg { background:#e9f1fb; color:#234; }
+  .photo.bad { background:var(--warnbg); color:var(--warn); }
+  .photo.none { border-style:dashed; color:var(--mute); }
+  .target { display:flex; gap:12px; align-items:center; }
+  .target .photo { width:110px; height:110px; font-size:3rem; }
+  .target .photo small { font-size:.7rem; }
+  .warn { color: var(--warn); background:var(--warnbg); padding:2px 6px; border-radius:4px; font-weight:600; }
+  ul { margin:0; padding-left:20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Join flow <span class="mute">(throwaway prototype)</span></h1>
+  <p><strong>The question:</strong> where do a player's name and photo come from when they join the Roster? <strong>A, self-join</strong>: the player types a name and sends a selfie. <strong>B, claim</strong>: the player picks their name from an imported list that already has their photo. Run the same four cases through each and compare what HQ sees on the admin panel and what a Hitman is later shown.</p>
+  <p class="mute">Photos are stand-ins: a dark tile is a selfie taken tonight, a pale tile is a registration photo collected before camp, a red tile is a photo nobody could hunt from. Dashed lines in the chat are a GM acting on the admin panel.</p>
+
+  <div class="row" id="tabs"></div>
+  <div class="cols" id="cols"></div>
+
+  <h2>What each flow costs outside the night</h2>
+  <div class="cols">
+    <div class="card"><strong>A, self-join</strong><ul>
+      <li>Nothing to prepare. No import, no file format.</li>
+      <li>Every photo is from tonight: same clothes, same hair, same light.</li>
+      <li>HQ must look over 30 to 50 rows once before the first Round to catch pranks and bad selfies.</li>
+    </ul></div>
+    <div class="card"><strong>B, claim</strong><ul>
+      <li>Someone gathers 30 to 50 names and photos before camp and uploads them (a CSV of <code>name,photo_file</code> plus a folder of images).</li>
+      <li>Photos may be months old and show different hair, glasses, clothes.</li>
+      <li>Late sign-ups and misspelt names still need the manual add, so the admin panel needs it either way.</li>
+    </ul></div>
+  </div>
+</main>
+<script>
+// Each case is a pair of step lists, one per flow. A step mutates that flow's state: chat, roster, and (B only) the imported list.
+const P = (cls, emoji, cap) => ({ cls, emoji, cap });
+const SELFIE = P('selfie', '🤳', 'tonight'), REG = n => P('reg', '🪪', n + ', reg.'), NONE = P('none', '?', 'no photo');
+const bot = t => s => s.chat.push({ who: 'Bot', t });
+const me = (who, t, photo) => s => s.chat.push({ who, t, photo, me: true });
+const gm = t => s => s.chat.push({ gm: true, t });
+const row = (tg, name, photo, flag) => s => { const r = s.roster.find(r => r.tg === tg); r ? Object.assign(r, { name, photo, flag }) : s.roster.push({ tg, name, photo, flag }); };
+const drop = tg => s => { s.roster = s.roster.filter(r => r.tg !== tg); };
+const claim = (name, tg) => s => { s.list.find(l => l.name === name).by = tg; };
+const all = (...fs) => s => fs.forEach(f => f(s));
+const LIST = () => ['Aaron Lim', 'Ben Tan', 'Jia Hui Ong', 'Sarah Koh'].map(name => ({ name, by: null }));
+const CODE = 'You are in for tonight. Send /code any time to show your code.';
+
+const CASES = [
+  { name: 'Honest join',
+    A: [
+      ['Jia Hui scans the poster and taps Start', all(me('@jiahui', '/start'), bot('Welcome to the Night Game. What is your name? Use the name people here call you.'), row('@jiahui', '(joining)', NONE, 'unfinished'))],
+      ['She types her name', all(me('@jiahui', 'Jia Hui'), bot('Thanks, Jia Hui. Now send a selfie: face only, no mask, no cap. This is what your Hitman will see.'))],
+      ['She sends a selfie', all(me('@jiahui', '', SELFIE), bot(CODE), row('@jiahui', 'Jia Hui', SELFIE))],
+    ],
+    B: [
+      ['Jia Hui scans the poster and taps Start', all(me('@jiahui', '/start'), bot('Welcome to the Night Game. Who are you? [Aaron Lim] [Ben Tan] [Jia Hui Ong] [Sarah Koh] … 46 more'))],
+      ['She scrolls and taps her name', all(me('@jiahui', 'Jia Hui Ong'), s => s.chat.push({ who: 'Bot', t: 'Is this you? [Yes] [No, go back]', photo: REG('Jia Hui') }))],
+      ['She taps Yes', all(me('@jiahui', 'Yes'), bot(CODE), claim('Jia Hui Ong', '@jiahui'), row('@jiahui', 'Jia Hui Ong', REG('Jia Hui')))],
+    ] },
+  { name: 'Prank',
+    A: [
+      ['Ben joins as "Batman" with a frog picture', all(me('@ben', '/start'), bot('What is your name?'), me('@ben', 'Batman'), bot('Now send a selfie.'), me('@ben', '', P('bad', '🐸', 'meme')), bot(CODE), row('@ben', 'Batman', P('bad', '🐸', 'meme')))],
+      ['A GM spots the row while checking the Roster', gm('The row stands out on sight: the name and the photo are both wrong, and the Telegram handle says who did it.')],
+      ['GM presses "Ask again" on the row', all(gm('GM: Ask again → @ben'), bot('HQ asked you to redo your entry. What is your name?'), row('@ben', 'Batman', P('bad', '🐸', 'meme'), 'asked again'))],
+      ['Ben redoes it properly', all(me('@ben', 'Ben'), me('@ben', '', SELFIE), bot(CODE), row('@ben', 'Ben', SELFIE))],
+    ],
+    B: [
+      ['Ben taps Start and claims "Jia Hui Ong"', all(me('@ben', '/start'), bot('Who are you? [Aaron Lim] [Ben Tan] [Jia Hui Ong] …'), me('@ben', 'Jia Hui Ong'), bot('Is this you? [Yes] [No, go back]'), me('@ben', 'Yes'), bot(CODE), claim('Jia Hui Ong', '@ben'), row('@ben', 'Jia Hui Ong', REG('Jia Hui'), 'looks fine'))],
+      ['Nothing looks wrong on the admin panel', gm('The row has a real name and a real photo. No GM can see that the phone behind it is Ben\'s. If the Round starts now, the Hitman hunting "Jia Hui Ong" pulls the real Jia Hui, who has no code to show, while Ben receives her Targets.')],
+      ['The real Jia Hui taps Start: her name is gone', all(me('@jiahui', '/start'), bot('Who are you? [Aaron Lim] [Ben Tan] [Sarah Koh] … [My name is not here]'), me('@jiahui', 'My name is not here'), bot('Go to HQ and a GM will sort it out.'))],
+      ['GM presses "Unclaim" on the row', all(gm('GM: Unclaim Jia Hui Ong (was @ben)'), s => { s.list[2].by = null; }, drop('@ben'), s => s.chat.push({ who: 'Bot → @ben', t: 'HQ removed your entry. Who are you? [Ben Tan] …' }))],
+      ['Both claim their own names', all(claim('Jia Hui Ong', '@jiahui'), row('@jiahui', 'Jia Hui Ong', REG('Jia Hui')), claim('Ben Tan', '@ben'), row('@ben', 'Ben Tan', REG('Ben')), bot(CODE))],
+    ] },
+  { name: 'Unusable photo',
+    A: [
+      ['Sarah joins with a dark group shot', all(me('@sarah', '/start'), bot('What is your name?'), me('@sarah', 'Sarah'), bot('Now send a selfie.'), me('@sarah', '', P('bad', '👥', 'dark, 4 faces')), bot(CODE), row('@sarah', 'Sarah', P('bad', '👥', 'dark, 4 faces')))],
+      ['Nobody checks; a Round starts', gm('Sarah\'s Hitman gets this photo and cannot tell who to hunt. Scroll down to the Hitman card.')],
+      ['GM presses "Ask again" on the row', all(gm('GM: Ask again (photo only) → @sarah'), bot('HQ asked for a new selfie: face only, good light.'), me('@sarah', '', SELFIE), row('@sarah', 'Sarah', SELFIE))],
+    ],
+    B: [
+      ['Sarah claims her name; her registration photo is two years old', all(me('@sarah', '/start'), bot('Who are you? …'), me('@sarah', 'Sarah Koh'), s => s.chat.push({ who: 'Bot', t: 'Is this you? [Yes] [No, go back]', photo: P('bad', '🪪', '2024, long hair') }), me('@sarah', 'Yes'), bot(CODE), claim('Sarah Koh', '@sarah'), row('@sarah', 'Sarah Koh', P('bad', '🪪', '2024, long hair')))],
+      ['Nobody checks; a Round starts', gm('Sarah\'s Hitman gets a daylight photo of someone with different hair. The player has no way to fix it herself.')],
+      ['GM uploads a new photo by hand at HQ', all(gm('GM: Replace photo on Sarah Koh (takes it on the HQ laptop or phone)'), row('@sarah', 'Sarah Koh', SELFIE))],
+    ] },
+  { name: 'Late or missing player',
+    A: [
+      ['Aaron turns up after the first Round and scans the poster', all(me('@aaron', '/start'), bot('What is your name?'), me('@aaron', 'Aaron'), bot('Now send a selfie.'), me('@aaron', '', SELFIE), bot(CODE + ' You will get a Target when the next Round starts.'), row('@aaron', 'Aaron', SELFIE))],
+      ['Nothing for HQ to do', gm('Same path as everyone else. Whether he enters mid-Round is a GM-controls question, not a join question.')],
+    ],
+    B: [
+      ['Aaron was never on the imported list', all(s => { s.list.shift(); }, me('@aaron', '/start'), bot('Who are you? [Ben Tan] [Jia Hui Ong] [Sarah Koh] … [My name is not here]'), me('@aaron', 'My name is not here'), bot('Go to HQ and a GM will sort it out.'))],
+      ['GM adds him by hand: types the name, takes a photo', all(gm('GM: Add player "Aaron Lim" + photo upload'), s => s.list.unshift({ name: 'Aaron Lim', by: null }))],
+      ['Aaron taps Start again and claims the new entry', all(me('@aaron', 'Aaron Lim'), bot(CODE), claim('Aaron Lim', '@aaron'), row('@aaron', 'Aaron Lim', SELFIE))],
+    ] },
+];
+
+let ci = 0, done = { A: 0, B: 0 };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const photo = p => `<span class="photo ${p.cls}" role="img" aria-label="photo: ${esc(p.cap)}">${p.emoji}<small>${esc(p.cap)}</small></span>`;
+
+function run(f) {
+  const s = { chat: [], roster: [], list: f === 'B' ? LIST() : null };
+  CASES[ci][f].slice(0, done[f]).forEach(([, fn]) => fn(s));
+  return s;
+}
+
+function col(f) {
+  const steps = CASES[ci][f], s = run(f), last = s.roster[s.roster.length - 1];
+  return `<div>
+    <h2>${f === 'A' ? 'A, self-join' : 'B, claim from imported list'}</h2>
+    <div class="steps">${steps.map(([label], i) => `<button data-f="${f}" data-i="${i}" ${i > done[f] ? 'disabled' : ''} class="${i === done[f] ? 'next' : ''}">${i < done[f] ? '✓ ' : ''}${esc(label)}</button>`).join('')}</div>
+    <h3>Telegram chat with the bot</h3>
+    <div class="card chat">${s.chat.map(m => m.gm ? `<div class="msg gm">${esc(m.t)}</div>` : `<div class="msg ${m.me ? 'me' : ''}"><span class="who">${esc(m.who)}</span>${m.photo ? photo(m.photo) + ' ' : ''}${esc(m.t)}</div>`).join('') || '<span class="mute">Nothing yet.</span>'}</div>
+    <h3>Admin panel: Roster</h3>
+    <div class="card"><table><tr><th>Photo</th><th>Name</th><th>Telegram</th><th></th></tr>${s.roster.map(r => `<tr><td>${photo(r.photo)}</td><td>${esc(r.name)}</td><td>${esc(r.tg)}</td><td class="mute">${esc(r.flag || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="mute">Empty.</td></tr>'}</table>
+    ${s.list ? `<p class="mute" style="margin:8px 0 0">Imported list: ${s.list.map(l => esc(l.name) + (l.by ? ` (claimed by ${esc(l.by)})` : ' (unclaimed)')).join(', ')}, … 46 more</p>` : ''}</div>
+    <h3>What this player's Hitman is sent</h3>
+    <div class="card">${last && last.flag !== 'unfinished' ? `<div class="target">${photo(last.photo)}<div><span class="mute">Your Target:</span><br><strong>${esc(last.name)}</strong>${last.photo.cls === 'bad' ? '<br><span class="warn">cannot be hunted from this</span>' : ''}</div></div>` : '<span class="mute">Not on the Roster yet.</span>'}</div>
+  </div>`;
+}
+
+function render() {
+  document.getElementById('tabs').innerHTML = CASES.map((c, i) => `<button data-c="${i}" class="${i === ci ? 'on' : ''}">${esc(c.name)}</button>`).join('');
+  document.getElementById('cols').innerHTML = col('A') + col('B');
+  document.querySelectorAll('.chat').forEach(c => { c.scrollTop = c.scrollHeight; });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.c) { ci = +b.dataset.c; done = { A: 0, B: 0 }; }
+  else if (b.dataset.f) done[b.dataset.f] = +b.dataset.i + 1; // clicking an earlier step rewinds to just after it
+  render();
+});
+render();
+</script>
+</body>
+</html>
