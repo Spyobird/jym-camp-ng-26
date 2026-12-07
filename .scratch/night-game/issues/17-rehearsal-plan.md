@@ -25,3 +25,5 @@ How is the system rehearsed before camp at the end of December 2026? Decide who 
 - The checks named in the Question and in the comment above stand as the rehearsal's checklist: the Android camera scan (Mini App scanner if it fails), a restart mid-Round with HQ on paper, an HQ entry, a Change puller and a Revive, and the lock-screen preview of a Target message on an iPhone and an Android phone.
 
 Not covered by a local rehearsal, and accepted: the Cloud Run deployment under a restart, the venue's internet, and GMs' first use of the admin panel, which will be on the night.
+
+2026-12-08, later: the checklist is written out in [test-checklist.md](../test-checklist.md). It adds a Cloud Run section, so the deployment under a restart is no longer an accepted gap; the venue internet and GM practice still are.
