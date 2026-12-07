@@ -1,91 +1,68 @@
 # Night Game test checklist
 
-Drawn from the decisions on the [map](map.md) on 2026-12-08, as the checklist for [Rehearsal plan](issues/17-rehearsal-plan.md). Tick each line against the ticket it comes from.
+The checklist for [Rehearsal plan](issues/17-rehearsal-plan.md), in the order to run it. Each line is: do this → expect this. The rules behind each line are in the tickets on the [map](map.md).
 
-## 1. Android phones
+Needs: 3 Telegram accounts (A, B, C), one of them on an Android phone, and the admin panel and TV board open.
 
-Run this first: if the camera scan fails, the fallback is the Mini App scanner, which is new build work. Sources: [Real-phone scan test](issues/12-real-phone-scan-test.md), [Scan refusals and code lifetime](issues/13-scan-refusals-and-code-lifetime.md), [Bot message voice](issues/16-bot-message-voice.md).
+## 1. Android phone (do first)
 
-- [ ] Camera scan: the stock camera reads the QR code, opens Telegram, and Start delivers the token to the bot.
-- [ ] Two makes if possible (Samsung, Xiaomi, Pixel): stock camera apps differ, and some need Google Lens or a tap on a small link chip.
-- [ ] Scan in the dark at a dimmed screen, timed. The iPhone took about 5 seconds; a scan more than 30 seconds old is refused.
-- [ ] Screenshot of the code: blocked on iPhone, check Android.
-- [ ] The message date is the time of the tap (the 30-second rule depends on it).
-- [ ] Lock-screen preview of a Target message does not show the name. If it does, try spoiler formatting on the name. Check on an iPhone too.
+If the scan fails here, the Mini App scanner has to be built.
 
-## 2. Cloud Run
+- [ ] Scan a code with the Android camera → Telegram opens, tap Start, the Kill is recorded.
+- [ ] Same scan in the dark at a dimmed screen → works in under 30 seconds.
+- [ ] Screenshot the code → blocked, or note that it isn't.
+- [ ] Receive a Target message with the phone locked → the name is not on the lock screen. Check an iPhone too.
 
-Sources: [Hosting and stack](issues/04-hosting-and-stack.md), [Outage recovery](issues/10-outage-recovery.md).
+## 2. Joining
 
-- [ ] Restart mid-Round (redeploy or kill the instance): the Rotation clock resumes on the original five-minute grid from the stored Round start, with no missed or doubled Target messages. HQ keeps a paper log meanwhile.
-- [ ] Clock while idle: a Round runs with nobody touching the panel and Rotations still fire on time. Needs one always-on instance with CPU always allocated, since Cloud Run can throttle CPU outside requests.
-- [ ] Single instance: it never scales to two, which would double every Rotation.
-- [ ] Bot connection: Telegram updates reach the deployed service and replies come back at normal speed, including after a cold start.
-- [ ] Rotation burst: 50 Target messages sent at once all arrive within a few seconds, without hitting Telegram's rate limit.
-- [ ] TV board stays live for a full Round length and reconnects by itself after the restart.
-- [ ] Admin panel: shared passcode works on the real URL from the HQ laptop, with two GMs entering at once (first write wins).
-- [ ] Firestore: the deployed service account can read and write, and state survives the restart.
+- [ ] A sends Start and types a name → joined, appears on the Roster.
+- [ ] B types the same name as A → refused, asked for full surname.
+- [ ] GM presses "Ask again" on A → A is asked for a name again.
+- [ ] GM renames B to A's name → refused.
 
-## 3. Game logic
+## 3. Deathmatch Round
 
-Mostly cheaper as automated tests on the ring and Round logic than as phone drills.
+Start a Deathmatch with A, B and C.
 
-### Ring and Rotations
+- [ ] Round starts → each player gets one Target, never themselves; the TV board shows the timer and count alive.
+- [ ] Wait 5 minutes → everyone gets a new Target.
+- [ ] A's Target shows their code, A scans it → A gets the Kill with the right count and a new Target; the board's Kills go up; the board does not name the victim.
+- [ ] A scans the same code again → refused.
+- [ ] Someone who is not the Hitman scans a code → refused, both phones told why.
+- [ ] Mint a code, wait over 2 minutes, scan → refused.
+- [ ] Mint a code, wait for a Rotation, scan → refused.
+- [ ] A dead player scans their Target's code → refused.
+- [ ] GM presses Returned for the dead player → they get a Target at the next Rotation.
+- [ ] GM makes an HQ entry with a recent Hitman as puller → Kill credited.
+- [ ] GM makes an HQ entry with "no Kill" → death recorded, nobody credited.
+- [ ] GM uses Change puller on that death → the Kill moves.
+- [ ] GM uses Revive on a death → the player is back at the next Rotation.
+- [ ] Two GMs enter the same death at once → one death, one Kill.
+- [ ] GM presses Pause → no Targets, scans refused, clock stopped. Resume → play continues.
+- [ ] A new account joins mid-Round → gets a Target at the next Rotation.
+- [ ] GM removes a player → their Hitman gets a new Target, nobody gets a Kill.
+- [ ] Time limit runs out → Wrap-up: no Targets, HQ can still enter and correct deaths.
+- [ ] GM confirms the result → most Kills wins; nothing can be changed after.
 
-Source: [Target assignment rules](issues/01-target-assignment-rules.md).
+## 4. Battle Royale Round
 
-- [ ] Every living player has exactly one Target and one Hitman, and nobody targets themselves.
-- [ ] A Rotation reshuffles the ring, including with only 2 or 3 players alive.
-- [ ] A Kill by scan credits the Hitman, passes the dead player's Target to them, and shows the right running count.
-- [ ] Two players who are each other's Target, and one dies.
+Start a Battle Royale with two Zones and one arena. The Roster should carry over; Kills should not.
 
-### Scan refusals
+- [ ] Round starts → each player gets one Target; the board shows the Zones.
+- [ ] One Rotation before a Zone closes → warning sent. On the closing Rotation → Zone shown closed.
+- [ ] A scans their Target → Target is dead for good, no Returned button.
+- [ ] A new account joins mid-Round → told they are in from the next Round.
+- [ ] Safe period starts → nobody has a Target, scans refused.
+- [ ] Final arena starts → no Targets; a GM records deaths; no Kills are counted.
+- [ ] GM confirms the winner → Round ends with the last player alive as winner.
 
-Source: [Scan refusals and code lifetime](issues/13-scan-refusals-and-code-lifetime.md).
+## 5. Cloud Run
 
-- [ ] Refused: after two minutes.
-- [ ] Refused: scanned by anyone but the Hitman at mint time.
-- [ ] Refused: after a Rotation has changed the Hitman.
-- [ ] Refused: the scan is over 30 seconds old.
-- [ ] Refused: the Hitman is dead.
-- [ ] Only a Kill uses a code up.
-- [ ] Each refusal tells both phones why and what next.
+On the deployed service, not localhost.
 
-### HQ
-
-Source: [Death registration at HQ](issues/02-death-registration-at-hq.md).
-
-- [ ] HQ entry with each puller choice: a recent Hitman, someone else, no Kill.
-- [ ] Change puller moves the Kill.
-- [ ] Revive returns the player at the next Rotation.
-- [ ] A scan and an HQ entry for the same death: first write wins, no double Kill.
-- [ ] Returned ends a Jail spell, and the respawned player joins at the next Rotation.
-
-### Modes and Round controls
-
-Sources: [Battle Royale additions](issues/05-battle-royale-additions.md), [GM round controls](issues/14-gm-round-controls.md), [Outage recovery](issues/10-outage-recovery.md).
-
-- [ ] Deathmatch: the time limit ends play, and the most Kills wins.
-- [ ] Battle Royale: Zones close on their preset Rotations with a warning one Rotation ahead.
-- [ ] Battle Royale: the Safe period gives no Targets and no Kills.
-- [ ] Battle Royale: in the Final arena the ring stops, pulls are not Kills, and a GM confirms the winner.
-- [ ] Pause halts the clock and Targets, and resuming keeps the grid sensible.
-- [ ] Wrap-up: deaths can still be entered and corrected until a GM confirms, and nothing changes afterwards.
-- [ ] Late joiner enters Deathmatch at the next Rotation and Battle Royale at the next Round.
-- [ ] Remove repairs the ring with no Kill.
-- [ ] Next Round: only the Roster carries over.
-
-### Roster
-
-Sources: [Join flow](issues/09-join-flow.md), [Same and unknown names](issues/15-same-and-unknown-names.md).
-
-- [ ] A duplicate name is refused at join and at a GM rename.
-- [ ] "Ask again" works.
-- [ ] A rename mid-Round messages nobody.
-
-### TV board
-
-Source: [TV board content](issues/07-tv-board-content.md).
-
-- [ ] Shows the top 8 Kills, the count alive, the Zones and the timer.
-- [ ] Never shows a victim's name or who hunts whom.
+- [ ] Send Start to the bot after it has sat idle → reply within a few seconds.
+- [ ] Start a Round and touch nothing for 15 minutes → all three Rotations fire on time.
+- [ ] Redeploy mid-Round → the next Rotation fires at the original time, no missed or doubled Target messages, the board reconnects by itself, all Kills still there.
+- [ ] Check the instance count during a Round → always exactly one.
+- [ ] Send 50 messages in one burst (a test script is fine) → all arrive within a few seconds.
+- [ ] Open the admin panel on the HQ laptop → the passcode works on the real URL.
