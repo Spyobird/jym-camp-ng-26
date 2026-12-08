@@ -1,7 +1,7 @@
 # Wrap-up (time limit, End Round now) and Confirm result for Deathmatch
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 24
 
 ## Goal
@@ -80,11 +80,11 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: with a 45-minute limit, no Rotation fires at `endsAt`; the Round enters Wrap-up at `endsAt`, mid-Rotation if the limit is not on the grid.
-- [ ] Unit test: at boot with `endsAt` in the past, the Round enters Wrap-up and no collapsed tick fires.
-- [ ] Unit test: End Round now is refused in Wrap-up and accepted In play and Paused; a second press is refused as stale.
-- [ ] Unit test: ranking with ties (1, 2, 2, 4), a removed player keeping their place, and the bot's lines for the top 3 positions plus "Your count".
-- [ ] Unit test: every control is refused on an Ended Round.
+- [x] Unit test: with a 45-minute limit, no Rotation fires at `endsAt`; the Round enters Wrap-up at `endsAt`, mid-Rotation if the limit is not on the grid.
+- [x] Unit test: at boot with `endsAt` in the past, the Round enters Wrap-up and no collapsed tick fires.
+- [x] Unit test: End Round now is refused in Wrap-up and accepted In play and Paused; a second press is refused as stale.
+- [x] Unit test: ranking with ties (1, 2, 2, 4), a removed player keeping their place, and the bot's lines for the top 3 positions plus "Your count".
+- [x] Unit test: every control is refused on an Ended Round.
 - [ ] Integration test (emulator): two GMs press Confirm result at once → one result, one set of messages.
 - [ ] Integration test: after Confirm result, a new Start gives everyone zero Kills.
 - [ ] Manual, localhost (a short time limit is fine), [test-checklist.md](../test-checklist.md) line 44: time limit runs out → everyone gets the Wrap-up message, no Targets; HQ entry and Change puller still work.
@@ -94,3 +94,22 @@ In [spec.md](../spec.md):
 
 - **Ties and removed players in the result** (spec Open questions, engine 10, admin 8, bot 17): build to this default: rank by Kills descending; equal Kills share a position number; removed players keep their place with their Kills counted; the bot shows the top 3 positions plus `Your count`; the board shows the top 8. A default the user may overturn.
 - **End Round now while Paused and in the Final arena** (engine 11): build to the spec's reading: allowed. A default the user may overturn.
+
+## Comments
+
+Built without the Firestore emulator (Java here is 1.8) and without Telegram. Pure commands in `src/engine/wrapUp.ts`: `enterWrapUp(game, 'time limit' | 'end Round now', now)`, `confirmResult(game)`, `rankDeathmatch(game)`; messages `wrapUp()` and `resultDeathmatch(lines, ownKills)` in `src/bot/messages.ts`. The driver's end check is in `driverPass` (`src/driver.ts`), before the Rotation check. Routes `POST /api/admin/end-round-now` and `POST /api/admin/confirm-result` (409 `{ error }` on refusal); `/api/admin/state` carries `lastResult`. Panel: both controls under the Round bar with one confirm tap; the Last result area lists the ranking.
+
+Not verified:
+- **Firestore code never run.** The emulator test (two GMs Confirm at once, one result and one set of messages; then a new Start gives everyone zero Kills) is in `src/store/rounds.test.ts` and skips without `FIRESTORE_EMULATOR_HOST`; both integration boxes stay unticked. The same races pass against in-memory stand-ins (driver and route tests). The zero-Kills half also rests on participants living under `rounds/{roundId}` and Start writing every participant fresh (already unit-tested in `round.test.ts`).
+- The live cache now follows `currentRoundId ?? lastRoundId` (`src/store/live.ts`), so between Rounds the board and the panel see the last Ended Round. Not run against Firestore.
+- Manual lines 44 and 45 not run (need Telegram). The panel builds; not looked at in a browser.
+
+Decisions for later tickets:
+- **Confirm result clears `config/current.currentRoundId` by writing `null`** and sets `lastRoundId`. `Config.currentRoundId` is `string | null`. `runCommand` then reads no Round, so every control on the Ended Round sees No Round. Use `null` (not `undefined`) to clear a field in a merge write: `pausedAt` is cleared the same way (End Round now from Paused writes `pausedAt: null`); `Round.pausedAt` is `number | null`, and the board checks `pausedAt != null`.
+- `round.result` = `ResultLine[]` = `{ playerId, name, kills, position }` for every participant, removed included, most Kills first, ties by name, shared positions with skips (1, 2, 2, 4). Names are fixed at Confirm.
+- `Game.names` (every player's name, on the Roster or not) is filled by the store read, which now reads all `players` and filters the Roster in code. Used to name a removed player in the result.
+- Kills are read from `participant.kills`, not counted from death records. A puller with no participant doc (Not in this Round, for example joined during Wrap-up and then credited by HQ entry) is missing from the result; tickets 28/32 should give such a puller a participant doc or switch `rankDeathmatch` to count `game.deaths`.
+- Result message lines: top 3 positions, players with no Kill left out of the lines (default, not in the spec), so a Round with no Kills sends just `🏆 Round over.` and `Your count: 0.`. Everyone on the Roster gets it, any state.
+- The refusal text for both commands is `Not offered: the Round is <panel state>.`
+- `enterWrapUp` with `time limit` also re-checks `now >= endsAt` in the transaction, so a Resume that moved `endsAt` (ticket 31) wins over a stale driver read. Ticket 35 adds `last alive` and the Battle Royale result; ticket 38 the Final arena Confirm (`confirmResult` refuses anything but Wrap-up today).
+- The admin Round bar still shows Time left counting down in Wrap-up (clamped at 0:00); after an early End Round now it keeps running to the old `endsAt`.

@@ -20,7 +20,7 @@ const players = {
   askAgain: async (id) => onRoster.find((p) => p.id === id)?.chatId,
 } as Players;
 const sent: [number, string][] = [];
-// In-memory stand-in for the Round store. shortcut: an outcome replaces the stored Game instead of merging, enough for Start.
+// In-memory stand-in for the Round store: an outcome's writes are merged one level deep.
 let game: Game = { participants: {}, roster: [{ ...roster[0], chatId: 42 }] };
 const outbound: Outbound[] = [];
 const rounds: Rounds = {
@@ -28,7 +28,12 @@ const rounds: Rounds = {
   runCommand: async (command) => {
     const outcome = command(game);
     if ('refusal' in outcome) return outcome;
-    game = { ...game, config: outcome.config, round: outcome.round as Round, participants: outcome.participants as Game['participants'] };
+    game = {
+      ...game,
+      config: { ...game.config, ...outcome.config },
+      round: { ...game.round, ...outcome.round } as Round,
+      participants: { ...game.participants, ...outcome.participants } as Game['participants'],
+    };
     outbound.push(...outcome.messages);
     return outcome;
   },
@@ -164,4 +169,25 @@ it('/api/board is open, served from the cache: mode, timer end, Round end, Top K
     topKills: [{ name: 'Ana L', kills: 2 }],
     serverTime: now,
   });
+});
+
+it('End Round now and Confirm result: one press each, a second press refused with the current state; the Last result shows until the next Start', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }] };
+  await post('/api/admin/start-round', { timeLimitMinutes: 45 });
+  game.participants['7'].kills = 2;
+  outbound.length = 0;
+
+  expect((await state()).controls).toContain('End Round now');
+  expect(await post('/api/admin/end-round-now')).toEqual({ status: 200, body: { ok: true } });
+  expect(await post('/api/admin/end-round-now')).toEqual({ status: 409, body: { error: 'Not offered: the Round is Wrap-up.' } });
+  expect(await state()).toMatchObject({ round: { state: 'Wrap-up' }, controls: expect.arrayContaining(['Confirm result', 'HQ entry']) });
+
+  expect(await post('/api/admin/confirm-result')).toEqual({ status: 200, body: { ok: true } });
+  expect(await post('/api/admin/confirm-result')).toEqual({ status: 409, body: { error: 'Not offered: the Round is No Round.' } });
+  const after = await state();
+  expect(after.round).toBeUndefined();
+  expect(after.lastResult.map((l: { name: string; position: number }) => [l.position, l.name])).toEqual([[1, 'Sarah T'], [2, 'Ana L']]);
+  expect(outbound).toHaveLength(4); // the Wrap-up message and the result, to each player once
 });

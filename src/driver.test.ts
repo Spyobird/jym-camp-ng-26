@@ -4,6 +4,7 @@ import { driverPass } from './driver.ts';
 import { ROTATION_MS } from './engine/clock.ts';
 import type { Game, Round } from './engine/round.ts';
 import type { Outbound } from './bot/sendQueue.ts';
+import { wrapUp } from './bot/messages.ts';
 import type { Rounds } from './store/rounds.ts';
 import { currentRound, roundStore } from './store/rounds.ts';
 
@@ -53,7 +54,7 @@ it('does not run the step in Paused, Final arena, Wrap-up or Ended', async () =>
 it('fires no tick at or after the Deathmatch endsAt', async () => {
   const store = memoryStore({ endsAt: NOW + 2 * ROTATION_MS, currentRotation: 1 });
   await store.pass(NOW + 2 * ROTATION_MS);
-  expect(store.sent).toEqual([]);
+  expect(store.sent.filter((m) => m.targetRotation !== undefined)).toEqual([]); // only the Wrap-up message
 });
 
 it('two drivers running the same due step at once commit it once and send one message per player', async () => {
@@ -73,6 +74,36 @@ it('after a stop mid-Round and a restart past a Rotation boundary, ticks fire on
   expect(store.game.round!.currentRotation).toBe(1);
   await store.pass(NOW + 2 * ROTATION_MS);
   expect(store.game.round).toMatchObject({ currentRotation: 2, anchorAt: NOW, anchorRotation: 0 });
+});
+
+it('with a 45-minute limit no Rotation fires at endsAt: the Round enters Wrap-up there, and everyone gets the Wrap-up message', async () => {
+  const store = memoryStore({ currentRotation: 8 });
+  await store.pass(NOW + 45 * 60_000 - 1);
+  expect(store.sent).toEqual([]);
+  await store.pass(NOW + 45 * 60_000); // Rotation 9's time
+  expect(store.game.round).toMatchObject({ state: 'Wrap-up', wrapUpReason: 'time limit', currentRotation: 8 });
+  expect(store.sent.map((m) => [m.playerId, m.text, m.targetRotation])).toEqual(ids.map((id) => [id, wrapUp(), undefined]));
+  await store.pass(NOW + 50 * 60_000);
+  expect(store.sent).toHaveLength(4);
+});
+
+it('a limit off the grid enters Wrap-up mid-Rotation', async () => {
+  const store = memoryStore({ currentRotation: 8, endsAt: NOW + 42 * 60_000 });
+  await store.pass(NOW + 42 * 60_000);
+  expect(store.game.round).toMatchObject({ state: 'Wrap-up', currentRotation: 8 });
+});
+
+it('at boot with endsAt in the past, the Round enters Wrap-up and no collapsed tick fires', async () => {
+  const store = memoryStore({ currentRotation: 3 });
+  await store.pass(NOW + 2 * 60 * 60_000);
+  expect(store.game.round).toMatchObject({ state: 'Wrap-up', wrapUpReason: 'time limit', currentRotation: 3 });
+  expect(store.sent.every((m) => m.text === wrapUp())).toBe(true);
+});
+
+it('two drivers past endsAt at once enter Wrap-up once', async () => {
+  const store = memoryStore({});
+  await Promise.all([store.pass(NOW + 45 * 60_000), store.pass(NOW + 45 * 60_000)]);
+  expect(store.sent).toHaveLength(4);
 });
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/driver.test.ts

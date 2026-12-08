@@ -1,5 +1,6 @@
-import { dueTick, tickMayFire } from './engine/clock.ts';
+import { dueTick, isDeathmatchOver, tickMayFire } from './engine/clock.ts';
 import { rotationStep } from './engine/round.ts';
+import { enterWrapUp } from './engine/wrapUp.ts';
 import type { Round } from './engine/round.ts';
 import type { Rounds } from './store/rounds.ts';
 
@@ -7,7 +8,11 @@ import type { Rounds } from './store/rounds.ts';
 export async function driverPass(currentRound: () => Promise<Round | undefined>, rounds: Rounds, now: number, rng: () => number) {
   const round = await currentRound();
   if (!round) return;
-  // Ticket 30: the Deathmatch end check goes here, before the Rotation check.
+  // The end check comes first, so no tick fires at endsAt, and a Round past endsAt at boot enters Wrap-up instead of a collapsed tick.
+  if (round.mode === 'Deathmatch' && round.state === 'In play' && isDeathmatchOver(round.endsAt, now)) {
+    await rounds.runCommand((game) => enterWrapUp(game, 'time limit', now));
+    return;
+  }
   const due = dueTick(round, now);
   if (due !== null && tickMayFire(round, due)) await rounds.runCommand((game) => rotationStep(game, due, rng));
 }

@@ -10,6 +10,7 @@ import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { boardView } from '../engine/board.ts';
 import { startDeathmatch } from '../engine/round.ts';
+import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { countdownEnd } from '../engine/clock.ts';
 import { availableControls } from '../engine/controls.ts';
 import { panelState } from '../engine/phase.ts';
@@ -74,12 +75,23 @@ export function createApp({
       },
       controls: Object.keys(availableControls(state, live?.mode ?? 'Deathmatch', { arenaPending: false, returnedRotationFired: false })),
       lastSettings: config?.lastSettings ?? {},
+      lastResult: round?.state === 'Ended' ? round.result : undefined, // until the next Start
     });
   });
 
   app.post('/api/admin/start-round', async (c) => {
     const { timeLimitMinutes } = await c.req.json().catch(() => ({}));
     const outcome = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes }, Date.now(), Math.random));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  app.post('/api/admin/end-round-now', async (c) => {
+    const outcome = await rounds.runCommand((game) => enterWrapUp(game, 'end Round now', Date.now()));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  app.post('/api/admin/confirm-result', async (c) => {
+    const outcome = await rounds.runCommand(confirmResult);
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 

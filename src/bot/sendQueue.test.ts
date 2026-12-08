@@ -49,3 +49,16 @@ it('sends a message with a qr as a protected PNG photo captioned with its text',
   expect(sent[0]).toMatchObject({ method: 'sendPhoto', payload: { chat_id: 102, caption, protect_content: true, photo: expect.any(InputFile) } });
   expect(qrPng('x').subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 });
+
+it('adds the [Show my code] button to a message that asks for it', async () => {
+  const api = new Api('123:test');
+  const sent: unknown[] = [];
+  api.config.use(async (_prev, _method, payload) => {
+    sent.push(payload);
+    return { ok: true, result: {} } as never;
+  });
+  const text = '❌ Your code burned out. Tap Show my code again.';
+  createSendQueue(api, async () => {}).send([{ playerId: '2', roundId: 'r1', chatId: 102, text, showMyCode: true }]);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toEqual({ chat_id: 102, text, reply_markup: { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] } });
+});

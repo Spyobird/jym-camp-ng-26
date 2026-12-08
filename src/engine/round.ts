@@ -16,9 +16,13 @@ export type Round = Phase & {
   anchorAt: number;
   anchorRotation: number;
   currentRotation: number;
-  pausedAt?: number; // set while Paused (ticket 31)
+  pausedAt?: number | null; // set while Paused (ticket 31); null once cleared
   ring: string[];
+  result?: ResultLine[]; // fixed at Confirm result
 };
+
+// One player's place in a Deathmatch result: most Kills first; equal Kills share a position, the next skips (1, 2, 2, 4).
+export type ResultLine = { playerId: string; name: string; kills: number; position: number };
 
 // rounds/{roundId}/participants/{telegramUserId}. In ring exactly when the id is in round.ring.
 export type Participant = {
@@ -28,28 +32,41 @@ export type Participant = {
   targetSentRotation?: number; // written by the send queue on delivery
 };
 
-// config/current
-export type Config = { currentRoundId?: string; lastSettings?: { Deathmatch?: { timeLimitMinutes: number } } };
+// config/current. currentRoundId is null between Rounds; lastRoundId is the last Ended Round, for its result.
+export type Config = {
+  currentRoundId?: string | null;
+  lastRoundId?: string;
+  lastSettings?: { Deathmatch?: { timeLimitMinutes: number } };
+};
 
 // What every command is given, read in its transaction: the current Round (possibly Ended), its participants, the Roster.
+// names: every player's name, on the Roster or not (a removed player keeps their place in the result).
 export type Game = {
   config?: Config;
   round?: Round;
   participants: Record<string, Participant>;
   roster: { id: string; name: string; chatId: number; awaitingName?: boolean }[];
+  names?: Record<string, string>;
+  deaths?: Record<string, Death>; // the Round's death records by id
+  code?: Code; // the code looked up by the token passed to runCommand, if it exists
 };
 
 // codes/{token}. hitman is the mint-time Hitman, '' for a player alone in the ring.
-export type Code = { token: string; owner: string; hitman: string; round: string; mintedAt: number; state: 'live' | 'cancelled' };
+export type Code = { token: string; owner: string; hitman: string; round: string; mintedAt: number; state: 'live' | 'cancelled' | 'used' };
 
-// A refusal writes nothing. Otherwise the writes are merged into rounds/{roundId}, its participants and config/current,
-// a new code is created (cancelling the owner's earlier live codes), and the messages go to the send queue after the commit.
+// rounds/{roundId}/deaths/{deathId}. pullerId is null for no Kill.
+export type Death = { playerId: string; pullerId: string | null; source: 'scan' | 'HQ' | 'arena'; recordedAt: number; rotation: number };
+
+// A refusal writes nothing, but may still send messages (a scan refusal tells both phones). Otherwise the writes are
+// merged into rounds/{roundId}, its participants, deaths and config/current, the code is written (a new live code
+// cancels the owner's earlier live codes), and the messages go to the send queue after the commit.
 export type Outcome =
-  | { refusal: string }
+  | { refusal: string; messages?: Outbound[] }
   | {
       roundId: string;
       round?: Partial<Round>;
       participants?: Record<string, Partial<Participant>>;
+      deaths?: Record<string, Death>;
       config?: Config;
       code?: Code;
       messages: Outbound[];

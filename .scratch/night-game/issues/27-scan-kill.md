@@ -1,7 +1,7 @@
 # Death by scan: checks, Kill, ring repair, refusals on both phones
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 26
 
 ## Goal
@@ -96,11 +96,11 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit tests (pure) for `recordDeath`: credit and new count; no-Kill death; refused on an already dead player with the existing record returned; ring repair for rings of 3+, 2 and 1; the spec's worked case (Ana pulls Ben, the Rotation gives Ben Hitman Cal and Target Dee, Ben recorded with Ana as puller → Ana gets the Kill, Cal inherits Dee); Inherited Target only in a phase with Targets; death message by mode.
-- [ ] Unit tests for each refusal branch, and the order: a late scan of a used code gets "Scan arrived late"; an expired code scanned in a Pause gets "Code expired or used"; a wrong scanner in a Pause gets "Safe period, Pause or Wrap-up"; a dead scanner who is not the mint-time Hitman gets "Not your Target".
-- [ ] Unit test: unknown token sends the scanner line only; own code sends both lines to one chat.
-- [ ] Unit test: a replay after a Kill gets "Code expired or used".
-- [ ] Unit test: mint-time Hitman scanning after a Rotation gets the Kill line only; the owner's current Hitman gets the Inherited Target.
+- [x] Unit tests (pure) for `recordDeath`: credit and new count; no-Kill death; refused on an already dead player with the existing record returned; ring repair for rings of 3+, 2 and 1; the spec's worked case (Ana pulls Ben, the Rotation gives Ben Hitman Cal and Target Dee, Ben recorded with Ana as puller → Ana gets the Kill, Cal inherits Dee); Inherited Target only in a phase with Targets; death message by mode.
+- [x] Unit tests for each refusal branch, and the order: a late scan of a used code gets "Scan arrived late"; an expired code scanned in a Pause gets "Code expired or used"; a wrong scanner in a Pause gets "Safe period, Pause or Wrap-up"; a dead scanner who is not the mint-time Hitman gets "Not your Target".
+- [x] Unit test: unknown token sends the scanner line only; own code sends both lines to one chat.
+- [x] Unit test: a replay after a Kill gets "Code expired or used".
+- [x] Unit test: mint-time Hitman scanning after a Rotation gets the Kill line only; the owner's current Hitman gets the Inherited Target.
 - [ ] Integration test (emulator): a scan and an HQ-style `recordDeath` on the same player at once record one death and one Kill.
 - [ ] Manual, localhost, three accounts, [test-checklist.md](../test-checklist.md) line 29 (bot half): A's Target shows their code, A scans and taps Start → A gets the Kill with the right count and a new Target; the Target gets the death message.
 - [ ] Manual, line 30: A scans the same code again → refused as "Code expired or used" on both phones.
@@ -115,3 +115,23 @@ In [spec.md](../spec.md):
 - **Expiry timestamp** (bot 2): build to the proposal: the 2-minute lifetime is judged at the tap (`date` field). A default the user may overturn.
 - **Owner told "still alive" on a post-Rotation code** (bot 5): build to the settled wording (`❌ That scan didn't count. You're still alive. Move.`). A default the user may overturn.
 - **Ring of one** (bot 16): build to this default: no Target is sent; the scanner gets the Kill line only. A default the user may overturn.
+
+## Comments
+
+Built without the Firestore emulator (Java here is 1.8) and without Telegram. Shared core `recordDeath(game, { playerId, pullerId, source, at })` in `src/engine/death.ts`; the scan checks and accept `scan(game, { scannerId, scannerChatId, tapAt, now })` in `src/engine/scan.ts`; the `/start <token>` handler in `src/bot/bot.ts`; message texts `inheritedTarget`, `killByScan`, `death(mode)` and `scanRefused` in `src/bot/messages.ts`.
+
+Not verified:
+- **Firestore code never run**: the new reads and writes in `runCommand` (`src/store/rounds.ts`): `codes/{token}` and the Round's `deaths` read in the transaction, death records written, a used code written without cancelling anything. The emulator race test (scan and HQ-style `recordDeath` at once: one death, one Kill) is written in `src/store/rounds.test.ts` and skips without `FIRESTORE_EMULATOR_HOST`, so that box stays unticked. First write wins rests on the transaction reading the owner's participant and the code before writing.
+- **Manual lines 29 to 34 not run** (they need real Telegram accounts and phones).
+
+Decisions for later tickets:
+- `recordDeath` returns `{ refusal: 'Already dead', existing?: Death }` (the player's latest death record) or a normal Outcome plus `kills` (the puller's new count), `hitmanId` and `inheritedTargetId`. Strip those three before returning it from a command (runCommand ignores them anyway). It sends the death message for the mode and, in Playing only, the Inherited Target to the dead player's Hitman, except when `source` is `scan` and that Hitman is the puller. The caller adds its own Kill message (HQ entry: "Kill recorded at HQ", ticket 28). It does not check Waiting/Returned or removed players: HQ entry (28) does its own refusals first.
+- Death records: `rounds/{roundId}/deaths/{playerId}-{recordedAt}` = `Death` `{ playerId, pullerId | null, source: 'scan' | 'HQ' | 'arena', recordedAt, rotation }` (type in `src/engine/round.ts`). `Game.deaths` holds them by id; `Outcome.deaths` writes them (plain `set`). Revive (29) can delete by id once the store supports deletes.
+- Kill counts: `participant.kills` is bumped in the death's transaction; Change puller and Revive (29) must adjust it the same way.
+- `runCommand(command, codeToken?)`: with a token it also reads `codes/{token}` into `game.code` (only for a token matching `[A-Za-z0-9_-]{1,64}`, since anyone can type a payload). `Code.state` now includes `used`; only a new `live` code cancels the owner's earlier live codes.
+- A refusal Outcome may now carry `messages`; `runCommand` sends them (scan refusals reach both phones through the queue). The scan handler sends no direct reply.
+- `Outbound.showMyCode`: the queue adds the inline `[Show my code]` button. `showMyCodeButton` moved to `src/bot/sendQueue.ts`.
+- `tapAt` is the message `date` in ms (`date * 1000`); `now` is taken when the handler runs. A scan with no current Round gets "Code expired or used" with an empty `roundId` on its messages.
+- A code owner no longer on the Roster (removed) is named "That player" in the scanner's line and is not told (`shortcut:` comment in `scan.ts`); Remove (32) may want to cancel their live codes.
+- `src/store/live.ts`: `LiveState.deaths` is now typed `Record<string, Death>` (was `DocumentData`), to match `Game.deaths`.
+

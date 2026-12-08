@@ -4,6 +4,9 @@ import { roundStore } from './rounds.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { showMyCode } from '../engine/code.ts';
+import { recordDeath } from '../engine/death.ts';
+import { scan } from '../engine/scan.ts';
+import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Start at once start exactly one Round; the second is refused with the current state', async () => {
@@ -40,4 +43,56 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Show my code stores the mint-ti
     { token: 'A'.repeat(22), owner: ring[1], hitman: ring[0], round: start.roundId, mintedAt: 1000, state: 'cancelled' },
     { token: 'B'.repeat(22), owner: ring[1], hitman: ring[0], round: start.roundId, mintedAt: 2000, state: 'live' },
   ]);
+});
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Confirm result at once give one result and one set of messages; the next Start gives everyone zero Kills', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  const sent: Outbound[] = [];
+  const rounds = roundStore(db, (messages) => sent.push(...messages));
+  const start = () => rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
+  const first = await start();
+  if ('refusal' in first) throw new Error(first.refusal);
+  await db.doc(`rounds/${first.roundId}/participants/1`).update({ kills: 3 });
+  await rounds.runCommand((game) => enterWrapUp(game, 'end Round now', Date.now()));
+  sent.length = 0;
+
+  const outcomes = await Promise.all([rounds.runCommand(confirmResult), rounds.runCommand(confirmResult)]);
+  expect(outcomes.filter((o) => 'refusal' in o)).toEqual([{ refusal: 'Not offered: the Round is No Round.' }]);
+  expect(sent).toHaveLength(3);
+  expect((await db.doc(`rounds/${first.roundId}`).get()).data()).toMatchObject({ state: 'Ended', result: [{ playerId: '1', kills: 3, position: 1 }, {}, {}] });
+  expect((await db.doc('config/current').get()).data()).toMatchObject({ currentRoundId: null, lastRoundId: first.roundId });
+
+  await new Promise((resolve) => setTimeout(resolve, 5)); // a distinct Round id (the Start time)
+  const second = await start();
+  if ('refusal' in second) throw new Error(second.refusal);
+  expect(Object.values((await rounds.current()).participants).map((p) => p.kills)).toEqual([0, 0, 0]);
+});
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a scan and an HQ-style recordDeath of the same player at once record one death and one Kill', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  const rounds = roundStore(db, () => {});
+  const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
+  if ('refusal' in start) throw new Error(start.refusal);
+  const [hitman, owner] = start.round!.ring!;
+  const token = 'A'.repeat(22);
+  await rounds.runCommand((game) => showMyCode(game, owner, token, Date.now(), 'night_game_bot'));
+
+  const now = Date.now();
+  const hq = rounds.runCommand((game) => {
+    const recorded = recordDeath(game, { playerId: owner, pullerId: hitman, source: 'HQ', at: now });
+    if ('refusal' in recorded) return recorded;
+    const { kills: _k, hitmanId: _h, inheritedTargetId: _t, ...outcome } = recorded;
+    return outcome;
+  });
+  const scanned = rounds.runCommand((game) => scan(game, { scannerId: hitman, scannerChatId: Number(hitman), tapAt: now, now }), token);
+  await Promise.all([hq, scanned]);
+
+  const game = await rounds.current();
+  expect(Object.values(game.deaths!)).toHaveLength(1);
+  expect(game.participants[hitman].kills).toBe(1);
+  expect(game.participants[owner].state).toBe('dead');
 });

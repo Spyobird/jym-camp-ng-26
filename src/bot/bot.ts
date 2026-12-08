@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { Bot, InlineKeyboard } from 'grammy';
+import { Bot } from 'grammy';
 import type { Context } from 'grammy';
 import { showMyCode } from '../engine/code.ts';
+import { scan } from '../engine/scan.ts';
 import type { Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import { askAgain, joined, joinPrompt, nameAcceptedAfterAskAgain, nameTaken } from './messages.ts';
-
-const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code');
+import { showMyCodeButton } from './sendQueue.ts';
 
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
 export const newToken = () => randomBytes(16).toString('base64url');
@@ -28,9 +28,15 @@ export function createBot(token: string, players: Players, rounds: Rounds) {
     await code(ctx);
   });
 
-  // A /start payload is a deep link (a scan), not a join. On the Roster already: no reply.
+  // A /start payload is a scan, from anyone; both phones hear back through the send queue. The tap time is the
+  // message date. Without a payload it is a join; on the Roster already: no reply.
   bot.command('start', async (ctx) => {
-    if (ctx.match || !(await players.startJoin(String(ctx.from!.id), ctx.chat.id))) return;
+    if (ctx.match) {
+      const scanner = { scannerId: String(ctx.from!.id), scannerChatId: ctx.chat.id, tapAt: ctx.msg.date * 1000, now: Date.now() };
+      await rounds.runCommand((game) => scan(game, scanner), ctx.match);
+      return;
+    }
+    if (!(await players.startJoin(String(ctx.from!.id), ctx.chat.id))) return;
     await ctx.reply(joinPrompt());
   });
 

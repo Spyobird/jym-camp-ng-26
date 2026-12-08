@@ -54,7 +54,7 @@ export function boardView(input: BoardInput, now: number): BoardView {
     timerEndsAt: running ? countdownEnd(round) : null,
     caption: running ? 'until the next Rotation' : 'clock stopped',
     roundEndsAt: dm && running ? round.endsAt : null,
-    roundTimeLeft: dm && round.state === 'Paused' && round.pausedAt !== undefined ? round.endsAt - round.pausedAt : null,
+    roundTimeLeft: dm && round.state === 'Paused' && round.pausedAt != null ? round.endsAt - round.pausedAt : null,
     topKills: kills.slice(0, 8),
     final: round?.state === 'Ended',
     serverTime: now,

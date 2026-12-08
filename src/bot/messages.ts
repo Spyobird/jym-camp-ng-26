@@ -32,3 +32,36 @@ export const roundStartDeathmatch = (timeLimitMinutes: number, target: string) =
   `Your Target: ${target}`;
 
 export const newTarget = (target: string) => `🎯 New Target\n${target}`;
+
+export const inheritedTarget = (target: string) => `🎯 Your last Target is already down. New Target\n${target}`;
+
+export const killByScan = (dead: string, kills: number, target?: string) =>
+  `✅ ${dead} is down. That's ${kills}.` + (target ? `\n${newTarget(target)}` : '');
+
+export const death = (mode: 'Deathmatch' | 'Battle Royale') =>
+  mode === 'Deathmatch'
+    ? "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."
+    : "💀 You're down.\nReport to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.";
+
+// Scan refusals: [line to the scanner, line to the code's owner]. owner is the code owner's name.
+export const scanRefused = {
+  'Not your Target': (owner: string) => [`❌ No Kill. ${owner} is not your Target. Leave them be.`, "❌ That scan didn't count. You're still alive. Move."],
+  'Code expired or used': () => ['❌ That code is dead. Have them show a fresh one.', '❌ Your code burned out. Tap Show my code again.'],
+  'Safe period, Pause or Wrap-up': () => [
+    '❌ No Kill. Nobody is fair game right now.',
+    "❌ That scan didn't count. If your sash was pulled before the stop, report to HQ.",
+  ],
+  'Scan arrived late': (owner: string) => [
+    `❌ That scan reached me too late. Take ${owner} to HQ to make it count.`,
+    '❌ A scan of your code came in too late. If your sash was pulled, report to HQ.',
+  ],
+  'You are dead': () => [
+    "❌ No Kill. You're down yourself. If you pulled first, take it up with HQ.",
+    "❌ That scan didn't count. If your sash was pulled, report to HQ.",
+  ],
+} satisfies Record<string, (owner: string) => [string, string]>;
+
+export const wrapUp = () => '⏹ Time. Stand down. If your sash was pulled and never scanned, report to HQ now. Results soon.';
+
+export const resultDeathmatch = (lines: { position: number; name: string; kills: number }[], ownKills: number) =>
+  ['🏆 Round over.', ...lines.map((l) => `${l.position}. ${l.name}, ${l.kills}`), `Your count: ${ownKills}.`].join('\n');

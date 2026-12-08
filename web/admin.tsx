@@ -6,7 +6,13 @@ type State = { roster: { id: string; name: string; state?: string }[] };
 
 // The Round bar's Round, absent when there is no Round. Times are epoch milliseconds; nextRotationAt is null when the clock is stopped.
 type Round = { mode: string; state: string; currentRotation: number; nextRotationAt: number | null; endsAt: number };
-type PanelData = State & { round?: Round; controls: string[]; lastSettings: { Deathmatch?: { timeLimitMinutes: number } } };
+type ResultLine = { playerId: string; name: string; kills: number; position: number };
+type PanelData = State & {
+  round?: Round;
+  controls: string[];
+  lastSettings: { Deathmatch?: { timeLimitMinutes: number } };
+  lastResult?: ResultLine[];
+};
 
 const POLL_MS = 3000;
 
@@ -61,6 +67,12 @@ function Admin() {
       <section className="area round-bar">
         <h2>Round bar</h2>
         {state && <RoundBar round={state.round} />}
+        {state?.controls.includes('End Round now') && (
+          <ConfirmControl label="End Round now" question="End the Round now? Play stops and the Round goes to Wrap-up." path="end-round-now" refresh={load} />
+        )}
+        {state?.controls.includes('Confirm result') && (
+          <ConfirmControl label="Confirm result" question="Confirm the result? The ranking is fixed, announced and locked." path="confirm-result" refresh={load} />
+        )}
       </section>
       <section className="area hq-desk">
         <h2>HQ desk</h2>
@@ -77,6 +89,7 @@ function Admin() {
       </section>
       <section className="area">
         <h2>Last result</h2>
+        {state?.lastResult && <LastResult result={state.lastResult} />}
       </section>
     </div>
   );
@@ -264,6 +277,64 @@ function RoundSetup({ rosterCount, lastTimeLimit, refresh }: { rosterCount: numb
       )}
       {notice && <p role="alert">{notice}</p>}
     </form>
+  );
+}
+
+// A Round control with one confirm tap; a refusal (such as another GM's earlier press) is shown with the current state.
+function ConfirmControl({ label, question, path, refresh }: { label: string; question: string; path: string; refresh: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  async function press() {
+    const res = await fetch(`/api/admin/${path}`, { method: 'POST' }).catch(() => undefined);
+    setConfirming(false);
+    refresh();
+    setNotice(res?.ok ? '' : res ? ((await res.json().catch(() => ({}))).error ?? 'Something went wrong.') : 'No connection. Try again.');
+  }
+
+  return (
+    <div className="control">
+      {confirming ? (
+        <div className="confirm">
+          <p>{question}</p>
+          <button type="button" onClick={press}>
+            Confirm {label}
+          </button>
+          <button type="button" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => { setNotice(''); setConfirming(true); }}>
+          {label}
+        </button>
+      )}
+      {notice && <p role="alert">{notice}</p>}
+    </div>
+  );
+}
+
+function LastResult({ result }: { result: ResultLine[] }) {
+  if (!result.length) return <p className="empty">Nobody played.</p>;
+  return (
+    <table className="roster">
+      <thead>
+        <tr>
+          <th>Place</th>
+          <th>Name</th>
+          <th>Kills</th>
+        </tr>
+      </thead>
+      <tbody>
+        {result.map((l) => (
+          <tr key={l.playerId}>
+            <td>{l.position}</td>
+            <td>{l.name}</td>
+            <td>{l.kills}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

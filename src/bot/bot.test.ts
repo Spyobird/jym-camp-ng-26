@@ -39,12 +39,13 @@ function memoryPlayers() {
 }
 
 // In-memory stand-in for runCommand: runs the command on a fixed Round state with the Roster from the player docs.
+// state.code is looked up only by its own token.
 function memoryRounds(docs = new Map<string, Player>(), state: Omit<Game, 'roster'> = { participants: {} }) {
   const outcomes: Outcome[] = [];
   const rounds: Rounds = {
-    runCommand: async (command) => {
+    runCommand: async (command, codeToken) => {
       const roster = [...docs].filter(([, p]) => p.onRoster).map(([id, p]) => ({ id, name: p.name!, chatId: p.chatId, awaitingName: p.joinState === 'awaitingName' }));
-      outcomes.push(command({ ...state, roster }));
+      outcomes.push(command({ ...state, code: state.code?.token === codeToken ? state.code : undefined, roster }));
       return outcomes.at(-1)!;
     },
     current: async () => {
@@ -207,4 +208,16 @@ it('Show my code in play mints a code with a 22-character base64url token and se
   for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
   expect(tokens[0]).not.toBe(tokens[1]);
   expect(outcomes[0]).toMatchObject({ code: { owner: '42', hitman: '1', round: 'r1', state: 'live' }, messages: [{ qr: `https://t.me/night_game_bot?start=${tokens[0]}` }] });
+});
+
+it('/start <token> is a scan from anyone: the code is looked up by the token, the tap time is the message date, nothing is sent directly', async () => {
+  const { docs } = memoryPlayers();
+  docs.set('2', { chatId: 2, name: 'Ben K', onRoster: true, joinState: 'joined' });
+  const code = { token: 'T'.repeat(22), owner: '2', hitman: '42', round: 'r1', mintedAt: 0, state: 'live' as const };
+  const { outcomes, rounds } = memoryRounds(docs, { config: { currentRoundId: 'r1' }, participants: {}, code });
+  const send = testBot(memoryPlayers().players, rounds);
+  expect(await send(42, `/start ${code.token}`)).toEqual([]); // the update's date is 0: long before now
+  expect(outcomes[0]).toMatchObject({ refusal: 'Scan arrived late', messages: [{ chatId: 42 }, { chatId: 2 }] });
+  expect(await send(42, '/start garbage')).toEqual([]);
+  expect(outcomes[1]).toEqual({ refusal: 'Code expired or used', messages: [{ playerId: '42', roundId: 'r1', chatId: 42, text: '❌ That code is dead. Have them show a fresh one.' }] });
 });
