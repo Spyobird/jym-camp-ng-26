@@ -1,0 +1,147 @@
+:root {
+  --bg: #f4f2ee;
+  --card: #ffffff;
+  --ink: #1d1d1f;
+  --muted: #6b6b70;
+  --line: #dcd8d0;
+  --accent: #8b1e2d;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+}
+
+h1,
+h2 {
+  margin: 0;
+}
+
+h2 {
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Admin panel */
+
+.login {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 20rem;
+  margin: 18vh auto 0;
+  padding: 2rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.login input,
+.login button {
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.login button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+.login [role='alert'] {
+  margin: 0;
+  color: var(--accent);
+}
+
+.panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  grid-template-columns: 2fr 1fr;
+}
+
+.area {
+  min-height: 8rem;
+  padding: 1rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.round-bar {
+  grid-column: 1 / -1;
+  min-height: 4rem;
+}
+
+.hq-desk {
+  grid-row: span 3;
+  min-height: 60vh;
+}
+
+@media (max-width: 700px) {
+  .panel {
+    grid-template-columns: 1fr;
+  }
+  .hq-desk {
+    grid-row: auto;
+  }
+}
+
+/* TV board */
+
+body.tv {
+  --bg: #0d0d10;
+  --ink: #f2f0ea;
+  --muted: #8d8a94;
+  --line: #26252c;
+  color: var(--ink);
+}
+
+.board {
+  display: grid;
+  grid-template-columns: 3fr 1fr;
+  grid-template-rows: auto 1fr;
+  gap: 2vh 2vw;
+  height: 100vh;
+  padding: 3vh 3vw;
+}
+
+.top-strip {
+  grid-column: 1 / -1;
+  min-height: 6vh;
+  border-bottom: 1px solid var(--line);
+}
+
+.main-area {
+  display: grid;
+  grid-template-rows: 12vh auto 6vh;
+  align-content: center;
+  justify-items: center;
+}
+
+.timer {
+  font-size: 28vh;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.caption {
+  font-size: 3vh;
+  color: var(--muted);
+}
+
+.side-column {
+  padding-left: 2vw;
+  border-left: 1px solid var(--line);
+}

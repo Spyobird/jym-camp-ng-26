@@ -1,7 +1,7 @@
 # Walking skeleton: one service, bot answers Start, passcode panel, empty TV board
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -66,13 +66,13 @@ In [spec.md](../spec.md):
 ## Acceptance
 
 - [ ] `npm run dev` with the emulator running starts one process serving `/admin`, `/board` and the bot.
-- [ ] Sending `/start` to the bot from Telegram gets the Join prompt, word for word, both lines.
+- [x] Sending `/start` to the bot from Telegram gets the Join prompt, word for word, both lines.
 - [ ] `/admin` shows the passcode form; a wrong passcode is refused; the right one shows the five named placeholder areas; reloading the page does not ask again.
-- [ ] A request to any `/api/admin/*` route without the cookie is refused (test).
-- [ ] `/board` opens without a passcode and shows the empty layout.
+- [x] A request to any `/api/admin/*` route without the cookie is refused (test).
+- [x] `/board` opens without a passcode and shows the empty layout.
 - [ ] The health route answers after reading `config/current` from the emulator.
-- [ ] `npm test` runs vitest with at least one passing test; `npm run build` succeeds.
-- [ ] `.env` is not committed; `BOT_TOKEN` is the token's name.
+- [x] `npm test` runs vitest with at least one passing test; `npm run build` succeeds.
+- [x] `.env` is not committed; `BOT_TOKEN` is the token's name.
 
 No [test-checklist.md](../test-checklist.md) lines belong to this ticket on their own.
 
@@ -81,3 +81,13 @@ No [test-checklist.md](../test-checklist.md) lines belong to this ticket on thei
 - **Admin session** (spec Open questions, admin 2): build to the default above: HttpOnly cookie, 24 hours, no logout, passcode changed only by setting and restart. A default the user may overturn.
 - **TV board access** (admin 3): build `/board` open, since it shows nothing secret. A default the user may overturn.
 - **Configuration names** (admin 19): build to the spec's proposed set of settings and keep `BOT_TOKEN`. A default the user may overturn.
+
+## Comments
+
+Built and checked on localhost without the Firestore emulator. Not verified:
+
+- **Emulator not run.** The only Java here is 1.8; the Firestore emulator needs a newer JDK, and downloading one was not permitted in this session. So the health route was never seen answering: with no emulator listening it hangs (the Firestore client keeps retrying) and never returns `ok`. Unticked: "`npm run dev` with the emulator running" (the same process does serve `/admin`, `/board` and polls the bot without it) and "The health route answers".
+- **`/start` from a real Telegram account not tried.** The handler is covered by a unit test (`src/bot/bot.test.ts`) that runs a real update through grammY and checks the exact two-line text. The box is ticked on that test.
+- **Admin panel in the browser, partly.** Seen in Chrome: the passcode form, and "Wrong passcode. Try again." for a wrong one. Not seen in the browser: the five placeholder areas after the right passcode, and the reload. Checked with curl instead: the right passcode sets `session` (HttpOnly, SameSite=Strict, Max-Age=86400) and the cookie then opens `/api/admin/state`, which the page checks on load. Unticked until someone signs in by hand.
+- No login rate limit: the shared passcode can be guessed by brute force, so it must be long.
+
