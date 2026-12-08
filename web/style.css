@@ -525,6 +525,17 @@ body.tv {
   object-fit: contain;
 }
 
+.join-qr {
+  width: 100%;
+  image-rendering: pixelated;
+}
+
+.joined {
+  margin: 0;
+  font-size: 1.4rem;
+  text-align: center;
+}
+
 .no-photo {
   color: var(--muted);
   font-size: 0.85rem;

@@ -295,15 +295,17 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [shrunk, setShrunk] = useState<Blob>(); // the picked picture, shrunk, until saved
+  const [showJoinLink, setShowJoinLink] = useState(false);
   const preview = useMemo(() => shrunk && URL.createObjectURL(shrunk), [shrunk]);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview);
   }, [preview]);
+  const entry = entries.find((e) => e.id === entryId);
   useEffect(() => {
     setShrunk(undefined);
     setNotice('');
+    setShowJoinLink(entry?.photoAt === null); // an entry with no photo shows its join link straight away
   }, [entryId]);
-  const entry = entries.find((e) => e.id === entryId);
   const matches = entries.filter((e) => e.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
 
   // A desk action; a refusal is shown to the GM. True on success.
@@ -330,6 +332,7 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
     if (!(await act(`namelist/${e.id}/photo`, shrunk!, 'image/jpeg'))) return;
     setShrunk(undefined);
     setNotice(`Photo of ${e.name} saved.`);
+    setShowJoinLink(true);
   }
 
   async function add(event: FormEvent<HTMLFormElement>) {
@@ -349,7 +352,7 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
       {entry ? (
         <section className="area">
           <h3>{entry.name}</h3>
-          <p className="count">{entry.account ? `joined as ${accountText(entry.account)}` : 'not joined'}</p>
+          {!entry.account && <p className="count">not joined</p>}
           {preview ? <img className="photo large" src={preview} alt={`New photo of ${entry.name}`} /> : <EntryPhoto entry={entry} large />}
           <label className="take">
             {entry.photoAt === null ? 'Take photo' : 'Retake photo'}
@@ -361,7 +364,16 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
             </button>
           )}
           {notice && <p className="notice" role="status">{notice}</p>}
-          {/* ticket 46: the join link QR goes here, once the photo is saved */}
+          {/* The join link, until the claim lands (the panel's polling); then, or for an entry already claimed, the holder. */}
+          {entry.account ? (
+            <p className="joined">Joined as {accountText(entry.account)}</p>
+          ) : showJoinLink ? (
+            <img className="join-qr" src={`/api/admin/namelist/${entry.id}/join-qr`} alt={`Join link for ${entry.name}: scan with the phone camera`} />
+          ) : (
+            <button type="button" className="take" onClick={() => setShowJoinLink(true)}>
+              Show join link
+            </button>
+          )}
         </section>
       ) : (
         <section className="area">

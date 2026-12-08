@@ -15,6 +15,8 @@ export const saidNo = () => '🕶 Then give me your name again, the way you sign
 
 export const alreadyClaimed = () => "🕶 Someone already holds that file. See HQ and they'll sort it out.";
 
+export const badJoinLink = () => '🕶 That link is no good. Type your name instead.';
+
 export const alreadyOnRoster = (name: string) => `🕶 You're already on the books as ${name}. If that's wrong, see HQ.`;
 
 export const askAgain = () => "🕶 HQ can't match you to your file. Give me your name again, the way you signed up.";

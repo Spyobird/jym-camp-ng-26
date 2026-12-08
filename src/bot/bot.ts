@@ -7,7 +7,7 @@ import type { Account, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { searchNamelist } from '../store/namelist.ts';
-import { alreadyClaimed, alreadyOnRoster, isThisYou, joinPrompt, noMatch, saidNo, tooManyMatches, whichOne } from './messages.ts';
+import { alreadyClaimed, alreadyOnRoster, badJoinLink, isThisYou, joinPrompt, noMatch, saidNo, tooManyMatches, whichOne } from './messages.ts';
 import { showMyCodeButton } from './sendQueue.ts';
 
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
@@ -51,9 +51,26 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     return ctx.reply(isThisYou(entry.name), { reply_markup: { inline_keyboard: buttons } });
   };
 
-  // A /start payload is a scan, from anyone; both phones hear back through the send queue. The tap time is the
+  // The claim's reply: Joined (or a late joiner's) with [Show my code], or a refusal. badEntry is the caller's.
+  async function claim(ctx: Context, entryId: string) {
+    const decision = await players.claim(account(ctx), entryId);
+    if (decision.result === 'onRoster') await ctx.reply(alreadyOnRoster(decision.name));
+    if (decision.result === 'alreadyClaimed') await ctx.reply(alreadyClaimed());
+    // The Round state when the entry was claimed chose the reply (Joined, or a late joiner's).
+    if (decision.result === 'joined') await ctx.reply(decision.reply, { reply_markup: showMyCodeButton });
+    return decision.result;
+  }
+
+  // A /start join_<entryId> payload is a join link: it claims at once, with no Is this you? (the desk GM watches).
+  // Any other payload is a scan, from anyone; both phones hear back through the send queue. The tap time is the
   // message date. Without a payload it is the Join prompt; on the Roster already: no reply.
   bot.command('start', async (ctx) => {
+    if (ctx.match.startsWith('join_')) {
+      const entryId = ctx.match.slice(5);
+      // Only a well-formed ID becomes a document path.
+      if (!/^[\w-]{1,64}$/.test(entryId) || (await claim(ctx, entryId)) === 'badEntry') await ctx.reply(badJoinLink());
+      return;
+    }
     if (ctx.match) {
       const scanner = { scannerId: String(ctx.from!.id), scannerChatId: ctx.chat.id, tapAt: ctx.msg.date * 1000, now: Date.now() };
       await rounds.runCommand((game) => scan(game, scanner), ctx.match);
@@ -88,12 +105,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     const [, action, entryId] = ctx.match;
     if (!action) return ctx.reply(saidNo());
     if (action === 'pick') return askIsThisYou(ctx, entryId);
-    const decision = await players.claim(account(ctx), entryId);
-    if (decision.result === 'badEntry') await ctx.reply(noMatch());
-    if (decision.result === 'onRoster') await ctx.reply(alreadyOnRoster(decision.name));
-    if (decision.result === 'alreadyClaimed') await ctx.reply(alreadyClaimed());
-    // The Round state when the entry was claimed chose the reply (Joined, or a late joiner's).
-    if (decision.result === 'joined') await ctx.reply(decision.reply, { reply_markup: showMyCodeButton });
+    if ((await claim(ctx, entryId)) === 'badEntry') await ctx.reply(noMatch());
   });
 
   bot.catch((err) => console.error('Bot handler failed:', err.error));

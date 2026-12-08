@@ -26,6 +26,7 @@ import { countdownEnd } from '../engine/clock.ts';
 import { availableControls } from '../engine/controls.ts';
 import { countTriggerHolds } from '../engine/living.ts';
 import { panelState } from '../engine/phase.ts';
+import { qrPng } from '../bot/qr.ts';
 
 const SESSION_SECONDS = 24 * 60 * 60;
 const MAX_PHOTO_BYTES = 700 * 1024; // the desk page sends 800 px at quality 0.8, typically under 150 KB
@@ -57,6 +58,7 @@ export function createApp({
   photos,
   rounds,
   cache,
+  botUsername,
 }: {
   adminPasscode: string;
   db: Firestore;
@@ -64,6 +66,7 @@ export function createApp({
   photos: Photos;
   rounds: Rounds;
   cache: Live;
+  botUsername: () => string | undefined; // undefined until the boot's getMe succeeds
 }) {
   const app = new Hono();
 
@@ -185,6 +188,15 @@ export function createApp({
     const photo = await photos.get(c.req.param('id'));
     if (!photo) return c.json({ error: 'No photo.' }, 404);
     return c.body(new Uint8Array(photo.jpeg), 200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=31536000, immutable' });
+  });
+
+  // The entry's join link as a QR code, for the desk page. The link never expires and is not secret.
+  app.get('/api/admin/namelist/:id/join-qr', (c) => {
+    const id = c.req.param('id');
+    if (!cache.state().namelist[id]) return c.json({ error: 'No such Namelist entry.' }, 404);
+    const username = botUsername();
+    if (!username) return c.json({ error: 'The bot is not connected yet. Try again in a minute.' }, 503);
+    return c.body(new Uint8Array(qrPng(`https://t.me/${username}?start=join_${id}`)), 200, { 'content-type': 'image/png' });
   });
 
   app.post('/api/admin/start-round', async (c) => {

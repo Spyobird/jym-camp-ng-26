@@ -1,7 +1,7 @@
 # Join link at the registration desk
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 44, 45
 
 ## Goal
@@ -47,14 +47,27 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Bot test (stand-ins, stubbed API): `/start join_<id>` for an unclaimed entry from a new account → claimed, Joined sent, no Is this you?.
-- [ ] Bot test: the same link from a second account → Already claimed and a flag; from an account on the Roster → Already on the Roster; `join_nonsense` → Bad join link.
-- [ ] Bot test: a 22-character token payload still goes to scan handling.
-- [ ] Route test: the QR route returns a PNG for a known entry, 404 for an unknown one, 401 without the session; the PNG decodes to the join link (or the test checks the text passed to `qrPng`).
-- [ ] Manual, Chrome device mode with a stand-in: save a photo, see the QR; mark the entry claimed in the stand-in and see "Joined as" within a few seconds; a claimed entry shows its holder.
-- [ ] Existing tests still pass.
+- [x] Bot test (stand-ins, stubbed API): `/start join_<id>` for an unclaimed entry from a new account → claimed, Joined sent, no Is this you?.
+- [x] Bot test: the same link from a second account → Already claimed and a flag; from an account on the Roster → Already on the Roster; `join_nonsense` → Bad join link.
+- [x] Bot test: a 22-character token payload still goes to scan handling.
+- [x] Route test: the QR route returns a PNG for a known entry, 404 for an unknown one, 401 without the session; the PNG decodes to the join link (or the test checks the text passed to `qrPng`).
+- [x] Manual, Chrome device mode with a stand-in: save a photo, see the QR; mark the entry claimed in the stand-in and see "Joined as" within a few seconds; a claimed entry shows its holder.
+- [x] Existing tests still pass.
 
 ## Open questions
 
 - **No Is this you? on the join link** (spec Open questions, Namelist and photos 5): does not block; build the spec's default.
 - **New join wording** (Namelist and photos 8): does not block; carry the "(draft)" lines as written.
+
+## Comments
+
+2026-12-08: Built.
+
+- **Bot**: `/start join_<entryId>` checks the ID against `/^[\w-]{1,64}$/`, then runs `players.claim` with no Is this you?. Replies: Joined (or a late joiner's) with [Show my code]; Already claimed (the claim flags the entry); Already on the Roster; Bad join link for a malformed ID or `badEntry`. The claim's replies are a shared `claim(ctx, entryId)` helper in `src/bot/bot.ts`, also used by the `yes:` button. New message `badJoinLink()` in `src/bot/messages.ts`. Any other payload is still a scan: the existing 22-character token test covers it, and the join test checks that no scan command runs.
+- **Bot username**: `src/main.ts` awaits `bot.init()` (getMe) before `createApp` and logs a failure. `createApp` takes `botUsername: () => string | undefined`, which main reads from `bot.isInited()`. If boot's getMe fails, polling's `bot.start` or the first webhook update runs init again, and the username shows up then.
+- **Route**: `GET /api/admin/namelist/:id/join-qr` (behind the session) returns 404 for an entry not in the live cache, 503 until the username is known, otherwise `image/png` from `qrPng('https://t.me/<username>?start=join_<id>')`.
+- **Desk page**: an unclaimed entry shows the QR at once if it has no photo, after a save, or after a Show join link tap. A claimed entry shows "Joined as <Telegram name @username>" in place of the QR and the button. Polling replaces the QR when the claim lands. The "not joined" line shows only while unclaimed.
+- **Old updates**: a replayed `/start join_<id>` runs the same claim transaction against the state at the time it is handled. If the entry is still unclaimed, it claims it as a fresh scan would; otherwise it gets Already claimed (plus a flag) or Already on the Roster. It can never make a second claim.
+- **Manual check** (Chrome, `createApp` on in-memory stand-ins, bot username stubbed): an entry with no photo showed the QR straight away. An entry with a photo showed Show join link; saving a new photo showed the QR, and Chrome's BarcodeDetector read it as `https://t.me/night_game_bot?start=join_e2`. Marking the entry claimed in the stand-in brought up "Joined as Johnny Doe @jdoe" after 3 s. An already-claimed entry showed its holder with no QR or button. Not seen at phone width (the window would not narrow; ticket 48's phone check). No real phone scan (checklist section 2).
+- **Unverified**: `bot.init()` at boot never ran, since the real Telegram API is off limits. `players.claim`'s Firestore transaction is still untested, as noted on ticket 45.
+- **Caveat**: the desk decides "no photo, show the QR at once" when it opens an entry, from the last poll. An entry whose photo was saved elsewhere less than one poll earlier may open with its QR showing. That is harmless.

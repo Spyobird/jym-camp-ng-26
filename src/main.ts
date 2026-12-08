@@ -24,7 +24,11 @@ const rounds = roundStore(db, (messages) => queue.send(messages)); // the queue 
 const bot = createBot(setting('BOT_TOKEN'), playerStore(db), rounds, cache);
 const queue = createSendQueue(bot.api, (m) => recordTargetSent(db, m), (m) => targetsHeld(db, m), () => rounds.current());
 startDriver(() => cache.state().round, rounds, () => queue.resend()); // the re-send runs after the driver's boot run
-const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, namelist: namelistStore(db), photos: photoStore(db), rounds, cache });
+// The bot's username, for the desk's join links. A failure is logged: polling or the first webhook update retries it,
+// and the join-QR route answers 503 until then.
+await bot.init().catch((err) => console.error('getMe failed:', err));
+const botUsername = () => (bot.isInited() ? bot.botInfo.username : undefined);
+const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, namelist: namelistStore(db), photos: photoStore(db), rounds, cache, botUsername });
 await startTransport(bot, app, process.env); // before serve: it adds the webhook route
 const port = Number(process.env.PORT ?? 3000);
 serve({ fetch: app.fetch, port }, () => console.log(`Night Game on http://localhost:${port} (/admin, /board)`));

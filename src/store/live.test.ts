@@ -16,7 +16,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a write to a participant's kill
   await db.doc('config/current').set({ currentRoundId: 'r1' });
 
   // The app gets no usable Firestore or Rounds: the board can only come from the cache.
-  const app = createApp({ adminPasscode: 'x', db: {} as Firestore, namelist: {} as Namelist, photos: {} as Photos, rounds: {} as Rounds, cache: liveCache(db) });
+  const app = createApp({ adminPasscode: 'x', db: {} as Firestore, namelist: {} as Namelist, photos: {} as Photos, rounds: {} as Rounds, cache: liveCache(db), botUsername: () => undefined });
   const board = async () => (await app.request('/api/board')).json();
   await vi.waitFor(async () => expect((await board()).mode).toBe('Deathmatch'));
 

@@ -187,3 +187,18 @@ it('/start <token> is a scan from anyone: the code is looked up by the token, th
   expect(await send(42, '/start garbage', 0)).toEqual([]);
   expect(outcomes[1]).toEqual({ refusal: 'Code expired or used', messages: [{ playerId: '42', roundId: 'r1', chatId: 42, text: '❌ That code is dead. Have them show a fresh one.' }] });
 });
+
+it('/start join_<id> claims at once with no Is this you?; a second account → Already claimed and a flag; on the Roster → Already on the Roster; a bad ID → Bad join link', async () => {
+  const world = memoryWorld(['John Doe', 'Ana Lim']);
+  const { outcomes, rounds } = memoryRounds(world);
+  const send = testBot(world, rounds);
+  expect(await send(42, '/start join_e2')).toEqual(reply(42, JOINED('Ana Lim'), { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] }));
+  expect(world.entries.e2.claimedBy).toBe('42');
+  expect(await send(7, '/start join_e2')).toEqual(reply(7, "🕶 Someone already holds that file. See HQ and they'll sort it out."));
+  expect(world.entries.e2.claimFlags).toEqual([{ at: 1, telegramName: 'Ana Lim', username: 'ana_l' }]);
+  expect(await send(42, '/start join_e1')).toEqual(reply(42, "🕶 You're already on the books as Ana Lim. If that's wrong, see HQ."));
+  expect(world.entries.e1.claimedBy).toBeNull();
+  const bad = reply(7, '🕶 That link is no good. Type your name instead.');
+  for (const payload of ['join_nonsense', 'join_', 'join_a/b']) expect(await send(7, `/start ${payload}`)).toEqual(bad);
+  expect(outcomes).toEqual([]); // never a scan
+});

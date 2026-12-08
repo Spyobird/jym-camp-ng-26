@@ -9,6 +9,7 @@ import type { Rounds } from '../store/rounds.ts';
 import type { Game, Round } from '../engine/round.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
 import { targetOf } from '../engine/ring.ts';
+import { qrPng } from '../bot/qr.ts';
 
 // No Firestore needed for these routes; the Roster comes from a stand-in.
 const roster = [{ id: '42', name: 'Ana L' }];
@@ -78,7 +79,8 @@ const photos: Photos = {
 // The listener cache stand-in serves the same Game and Namelist, and the claiming accounts.
 const accounts: Record<string, Player> = {};
 const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), players: accounts, deaths: game.deaths ?? {}, namelist: entries }) };
-const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, namelist, photos, rounds, cache });
+let botUsername: string | undefined = 'night_game_bot';
+const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, namelist, photos, rounds, cache, botUsername: () => botUsername });
 
 const login = (passcode: unknown) =>
   app.request('/api/login', {
@@ -202,6 +204,21 @@ it('the photo routes need a session', async () => {
   expect((await app.request('/api/admin/namelist/p1/photo', { method: 'POST', body: new Uint8Array([0xff, 0xd8, 0xff]) })).status).toBe(401);
   expect((await app.request('/api/admin/namelist/p1/photo', { method: 'POST', body: new Uint8Array(800 * 1024) })).status).toBe(401);
   expect((await app.request('/api/admin/namelist/p1/photo')).status).toBe(401);
+});
+
+it('the join-QR route: a PNG of the entry\'s join link; 404 unknown entry; 503 until the bot username is known; 401 without a session', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  entries.q1 = newEntry('Quinn Q');
+  const qr = (id: string) => app.request(`/api/admin/namelist/${id}/join-qr`, { headers: { cookie } });
+  const res = await qr('q1');
+  expect(res.status).toBe(200);
+  expect(res.headers.get('content-type')).toBe('image/png');
+  expect(Buffer.from(await res.arrayBuffer())).toEqual(qrPng('https://t.me/night_game_bot?start=join_q1')); // qrPng is deterministic
+  expect((await qr('nope')).status).toBe(404);
+  botUsername = undefined;
+  expect((await qr('q1')).status).toBe(503);
+  botUsername = 'night_game_bot';
+  expect((await app.request('/api/admin/namelist/q1/join-qr')).status).toBe(401);
 });
 
 it('the Namelist routes need a session', async () => {
