@@ -158,3 +158,65 @@ Fix pass (webhook): grammY rethrows handler errors in webhook mode (`bot.catch` 
 2026-12-08: scope change from [48](48-registration-day-and-after-camp.md): deploy before registration day (day 1), maximum one instance, may scale to zero until the night; 48 appends the registration-day and after-camp (photo deletion) steps to the runbook here. [42](42-test-checklist-namelist-and-photos.md) changes section 5 (burst of Target photos by `file_id`, desk page over mobile data) and shifts line numbers; [47](47-target-photos-and-kill-split.md) touches `scripts/burst.ts`.
 
 2026-12-08: checklist line numbers after [42](42-test-checklist-namelist-and-photos.md): 63 → 72, 64 → 73, 65 → 74, 66 → 75, 67 → 76 (now a burst of Target photos sent by `file_id`), 68 → 77. New line 78: the desk page takes and saves a photo on a phone over mobile data.
+
+2026-12-08: runbook additions from [48](48-registration-day-and-after-camp.md). Written by a coding agent that ran none of them and ran no `gcloud` command at all: every command below is unverified, including whether its flags exist in your installed `gcloud` version (`gcloud components update` first, and `gcloud <command> --help` if one is refused). The console route next to each is the fallback.
+
+### Registration-day deploy (before day 1)
+
+Same runbook as above, with one change: the service may scale to zero until the night, the maximum stays one.
+
+```sh
+# Steps 1-7 above, but in step 6 deploy with --min-instances 0 instead of 1 (keep --max-instances 1 and --no-cpu-throttling).
+# Or, if the service was already deployed with minimum 1, drop it to zero (no Round is running):
+gcloud run services update night-game --region us-west1 --min-instances 0
+
+# Check: maximum one, minimum zero (look for autoscaling.knative.dev/maxScale: '1'; minScale absent or '0')
+gcloud run services describe night-game --region us-west1 --format='yaml(spec.template.metadata.annotations)'
+```
+
+Console fallback for both: Cloud Run, night-game, Edit and deploy new revision, Revision scaling: minimum 0, maximum 1, Deploy. The service page's YAML tab shows the same annotations.
+
+Which minimum applies when:
+
+| When | Minimum | Why |
+| --- | --- | --- |
+| Deploy before registration day, registration day itself, the days between | 0 | No Round runs. A desk page load or a webhook call (a player tapping Start) wakes the instance; the first reply after idle can take a few seconds. |
+| A test Round (ticket 48's photo Target check, a deployed rehearsal) | 1, then back to 0 after the Round ends | The Rotation clock only runs while the instance is up. |
+| Before the night, until after the last Round | 1 | Same. Use the "Back to one" command above, then check the instance count is one (operator notes). |
+
+Never flip to 0 while a Round is in play or paused.
+
+On the day: log in at `<PUBLIC_BASE_URL>/admin` with the passcode on each desk phone, then open the Registration desk page (the "Open the Registration desk" link, or `<PUBLIC_BASE_URL>/admin#desk`). The join link QR needs the bot's username, which the service fetches at boot; if the desk shows no QR (503), send the bot any message to wake it and retry.
+
+Before the night, with minimum 1: the burst test (checklist line 76) can carry a Target photo. From a laptop, with Firestore credentials for the project (unverified: `gcloud auth application-default login`):
+
+```sh
+BURST_CHAT_IDS=111111,222222 BURST_ENTRY_ID=<a test entry with a photo> FIRESTORE_PROJECT_ID=PROJECT_ID node --env-file=.env scripts/burst.ts
+```
+
+The entry ID is the last part of `#desk/<entryId>` when that entry is open on the desk page. With Firestore open the script may need Ctrl-C to exit after the summary line.
+
+### After camp (within one week of the night)
+
+Deletes the campers' photos, names and Telegram accounts from Firestore. Telegram's own copies in players' chats cannot be deleted (spec, Photos and privacy). Do it after the last Round is confirmed and nothing more from the database is wanted; export anything you want to keep (results) first, by hand from the panel or console.
+
+Either delete the three collections, photos first:
+
+```sh
+# Each starts a long-running delete and asks for confirmation. Database (default).
+gcloud firestore bulk-delete --collection-ids=photos
+gcloud firestore bulk-delete --collection-ids=namelist,players
+gcloud firestore operations list   # wait until each bulk delete shows done
+```
+
+Or, if nothing in the database is kept (Rounds, results, codes, config included), delete the whole database:
+
+```sh
+gcloud firestore databases delete --database='(default)'
+```
+
+Console fallback: Firestore, Databases, (default), Firestore Studio (or Data): on the `photos` collection open its menu and choose Delete collection, then the same for `namelist` and `players`. For the whole database: Firestore, Databases, the (default) row's menu, Delete. Menu names may differ from these.
+
+Optionally scale the service to zero (or delete it: Cloud Run, night-game, Delete) so nothing writes again.
+
+Last: in the Firestore console, check that `photos` is empty (or that the database is gone), and record the date on ticket 48.

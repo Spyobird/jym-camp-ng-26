@@ -51,7 +51,7 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Runbook additions appended to ticket 40 (coding agent).
+- [x] Runbook additions appended to ticket 40 (coding agent).
 - [ ] Consent confirmed by the organisers, recorded here with who and when.
 - [ ] Sign-ups imported; skipped list handled.
 - [ ] Deployed before registration day; instance maximum one.
@@ -66,3 +66,11 @@ In [spec.md](../spec.md):
 - **Registration-day instance** (Namelist and photos 11): does not block; build the spec's default (maximum one, may scale to zero until the night).
 - **Deleting photos after camp** (Namelist and photos 12): does not block; by hand within one week, unless the organisers set another deadline.
 - **Who may see photos** (Namelist and photos 13): does not block; anyone with the passcode.
+
+## Comments
+
+2026-12-08: Agent part done. Appended to [Deploy to Cloud Run](40-cloud-run-deploy.md)'s `## Comments`, after its runbook: "Registration-day deploy" (deploy with minimum 0, maximum 1; a table of which minimum applies when: 0 until the night, 1 for a test Round and from before the night; the desk URL `/admin#desk`; the burst with `BURST_ENTRY_ID`) and "After camp" (`gcloud firestore bulk-delete` of `photos`, then `namelist,players`, or `gcloud firestore databases delete`, with console routes, ending with the check that `photos` is empty). Ticket 40's body is unchanged.
+
+Unverified: no `gcloud` command was run, so none of the commands or flags were checked against an installed `gcloud` (`run services update --min-instances`, `run services describe --format`, `firestore bulk-delete`, `firestore operations list`, `firestore databases delete`, `auth application-default login`); console menu names are from memory. No code changed.
+
+Left for the human: steps 1-9 above (consent, import, deploy, phone checks, test Round, registration day, after-camp deletion) and the remaining acceptance boxes.
