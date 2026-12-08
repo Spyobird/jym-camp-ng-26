@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { mmss } from './countdown.ts';
+import { shrinkPhoto } from './photo.ts';
 
 // hitmen: the "Who pulled them?" choices, for a player who can be entered dead. deaths: this Round's, newest first.
 // returned: a Deathmatch player marked Returned, waiting for the next Rotation. Each listed death carries its Change puller choices.
@@ -22,7 +23,7 @@ type PanelData = State & {
   lastResult?: ResultLine[] | { winner: string | null }; // Battle Royale: the winner's name, null for no winner
   namelist: Entry[];
 };
-type Entry = { id: string; name: string; joined: boolean };
+type Entry = { id: string; name: string; joined: boolean; photoAt: number | null };
 type Skipped = { row: number; name: string; reason: string };
 
 const POLL_MS = 3000;
@@ -31,6 +32,12 @@ function Admin() {
   const [signedIn, setSignedIn] = useState<boolean>();
   const [error, setError] = useState('');
   const [state, setState] = useState<PanelData>();
+  const [hash, setHash] = useState(location.hash); // #desk, or #desk/<entryId>: the Registration desk page
+  useEffect(() => {
+    const follow = () => setHash(location.hash);
+    addEventListener('hashchange', follow);
+    return () => removeEventListener('hashchange', follow);
+  }, []);
 
   // Polls while signed in, and right after a GM action; a lapsed session drops back to the passcode form.
   async function load() {
@@ -77,6 +84,8 @@ function Admin() {
       </form>
     );
   }
+
+  if (hash.startsWith('#desk')) return state ? <RegistrationDesk entries={state.namelist} entryId={hash.split('/')[1]} refresh={refresh} /> : null;
 
   return (
     <div className="panel">
@@ -204,6 +213,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
           ))}
         </ul>
       )}
+      <a href="#desk">Open the Registration desk</a>
       <label>
         <input type="checkbox" checked={notJoinedOnly} onChange={(e) => setNotJoinedOnly(e.target.checked)} /> Not joined only
       </label>
@@ -214,6 +224,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
         <table className="roster">
           <thead>
             <tr>
+              <th>Photo</th>
               <th>Name</th>
               <th>Joined</th>
               <th>Actions</th>
@@ -222,6 +233,9 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
           <tbody>
             {rows.map((e) => (
               <tr key={e.id}>
+                <td>
+                  <EntryPhoto entry={e} />
+                </td>
                 <td>
                   {editing === e.id ? (
                     <form className="rename" onSubmit={(event) => editName(event, e)}>
@@ -240,6 +254,9 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
                   <button type="button" onClick={() => setEditing(e.id)}>
                     Edit name
                   </button>
+                  <button type="button" onClick={() => (location.hash = `desk/${e.id}`)}>
+                    Take photo
+                  </button>
                 </td>
               </tr>
             ))}
@@ -247,6 +264,111 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
         </table>
       )}
     </>
+  );
+}
+
+// The photo's time in the URL: a retake changes it, so the browser fetches the new photo and caches each one for good.
+function EntryPhoto({ entry, large }: { entry: Entry; large?: boolean }) {
+  if (entry.photoAt === null) return <span className="no-photo">no photo</span>;
+  return <img className={large ? 'photo large' : 'photo'} loading="lazy" src={`/api/admin/namelist/${entry.id}/photo?t=${entry.photoAt}`} alt={`Photo of ${entry.name}`} />;
+}
+
+// The Registration desk, a phone page: find an entry (or add one), then take, check and save its photo. A retake replaces it.
+function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; entryId?: string; refresh: () => void }) {
+  const [search, setSearch] = useState('');
+  const [notice, setNotice] = useState('');
+  const [shrunk, setShrunk] = useState<Blob>(); // the picked picture, shrunk, until saved
+  const preview = useMemo(() => shrunk && URL.createObjectURL(shrunk), [shrunk]);
+  useEffect(() => () => {
+    if (preview) URL.revokeObjectURL(preview);
+  }, [preview]);
+  useEffect(() => {
+    setShrunk(undefined);
+    setNotice('');
+  }, [entryId]);
+  const entry = entries.find((e) => e.id === entryId);
+  const matches = entries.filter((e) => e.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
+
+  // A desk action; a refusal is shown to the GM. True on success.
+  async function act(path: string, body: BodyInit, type: string) {
+    const res = await fetch(`/api/admin/${path}`, { method: 'POST', headers: { 'content-type': type }, body }).catch(() => undefined);
+    refresh();
+    if (!res?.ok) setNotice(!res ? 'No connection. Try again.' : ((await res.json().catch(() => ({}))).error ?? 'Something went wrong.'));
+    return !!res?.ok;
+  }
+
+  async function pick(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = ''; // the same picture can be picked again
+    if (!file) return;
+    setNotice('');
+    try {
+      setShrunk(await shrinkPhoto(file));
+    } catch {
+      setNotice('Could not read that picture. Try another.');
+    }
+  }
+
+  async function save(e: Entry) {
+    if (!(await act(`namelist/${e.id}/photo`, shrunk!, 'image/jpeg'))) return;
+    setShrunk(undefined);
+    setNotice(`Photo of ${e.name} saved.`);
+  }
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get('name')).trim();
+    if (!(await act('namelist', JSON.stringify({ name }), 'application/json'))) return;
+    form.reset();
+    setSearch(name); // the new entry shows below once the panel refreshes
+    setNotice(`Added ${name}.`);
+  }
+
+  return (
+    <div className="desk">
+      <a href={entry ? '#desk' : '#'}>{entry ? 'Back to the search' : 'Back to the panel'}</a>
+      <h2>Registration desk</h2>
+      {entry ? (
+        <section className="area">
+          <h3>{entry.name}</h3>
+          <p className="count">not joined</p>
+          {preview ? <img className="photo large" src={preview} alt={`New photo of ${entry.name}`} /> : <EntryPhoto entry={entry} large />}
+          <label className="take">
+            {entry.photoAt === null ? 'Take photo' : 'Retake photo'}
+            <input type="file" accept="image/*" onChange={(e) => pick(e.currentTarget)} />
+          </label>
+          {shrunk && (
+            <button type="button" className="save" onClick={() => save(entry)}>
+              Save photo
+            </button>
+          )}
+          {notice && <p className="notice" role="status">{notice}</p>}
+          {/* ticket 46: the join link QR goes here, once the photo is saved */}
+        </section>
+      ) : (
+        <section className="area">
+          <input className="search" type="search" placeholder="Search the Namelist" aria-label="Search the Namelist" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
+          <form className="rename" onSubmit={add}>
+            <input name="name" aria-label="New entry's name" placeholder="Not on the Namelist? Their name" required />
+            <button>Add entry</button>
+          </form>
+          {notice && <p className="notice" role="status">{notice}</p>}
+          <ul className="matches">
+            {matches.map((e) => (
+              <li key={e.id}>
+                <a href={`#desk/${e.id}`}>
+                  <EntryPhoto entry={e} />
+                  <span>{e.name}</span>
+                  <span className="count">not joined</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          {!matches.length && <p className="empty">{entries.length ? 'No name matches.' : 'The Namelist is empty.'}</p>}
+        </section>
+      )}
+    </div>
   );
 }
 

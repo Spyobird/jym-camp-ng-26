@@ -43,6 +43,12 @@ it('planning the same file twice adds nothing the second time', () => {
   expect(planImport(file, entries)).toMatchObject({ added: [], skipped: [{ row: 2 }, { row: 3 }] });
 });
 
+it('planner: a garbled (not UTF-8) file and an unclosed quote are refused whole; blank rows do not count toward the cap', () => {
+  expect(planImport('name\nRen\uFFFD Tan\n', {})).toHaveProperty('refusal');
+  expect(planImport('name\nO"Brien\nAna L\n', {})).toHaveProperty('refusal');
+  expect(planImport(`name\nAna L\n${',\n'.repeat(500)}`, {})).toMatchObject({ added: ['Ana L'] });
+});
+
 it('planner: more than 400 rows is refused whole', () => {
   expect(planImport(`name\n${Array.from({ length: 401 }, (_, i) => `P${i}`).join('\n')}`, {})).toHaveProperty('refusal');
 });

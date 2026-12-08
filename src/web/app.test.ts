@@ -4,6 +4,7 @@ import { createApp } from './app.ts';
 import { checkName } from '../store/players.ts';
 import { checkEntryName, newEntry, planImport } from '../store/namelist.ts';
 import type { Entry, Namelist } from '../store/namelist.ts';
+import type { Photo, Photos } from '../store/photos.ts';
 import type { Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Game, Round } from '../engine/round.ts';
@@ -63,9 +64,20 @@ const namelist: Namelist = {
     return check;
   },
 };
+// In-memory stand-in for the photo store: a save sets the entry's photoAt and clears its file_id, as the transaction does.
+const stored: Record<string, Photo> = {};
+const photos: Photos = {
+  save: async (id, jpeg) => {
+    if (!entries[id]) return undefined;
+    stored[id] = { jpeg, takenAt: Date.now() };
+    entries[id] = { ...entries[id], photoAt: stored[id].takenAt, photoFileId: null };
+    return stored[id].takenAt;
+  },
+  get: async (id) => stored[id],
+};
 // The listener cache stand-in serves the same Game and Namelist.
 const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), deaths: game.deaths ?? {}, namelist: entries }) };
-const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, namelist, send: (m) => sent.push(...m), rounds, cache });
+const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, namelist, photos, send: (m) => sent.push(...m), rounds, cache });
 
 const login = (passcode: unknown) =>
   app.request('/api/login', {
@@ -165,15 +177,52 @@ it('Import Namelist, Add entry and Edit name answer with the added count, skippe
   const state = async () => (await (await app.request('/api/admin/state', { headers: { cookie } })).json()).namelist;
   const ana = (await state()).find((e: { name: string }) => e.name === 'Ana L');
   expect(await state()).toEqual([
-    { id: ana.id, name: 'Ana L', joined: false },
-    { id: expect.any(String), name: 'Sarah T', joined: false },
+    { id: ana.id, name: 'Ana L', joined: false, photoAt: null },
+    { id: expect.any(String), name: 'Sarah T', joined: false, photoAt: null },
   ]);
   expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'SARAH t' })).toEqual({ status: 409, body: { error: 'Sarah T already has that name.' } });
   expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: '' })).toEqual({ status: 400, body: { error: 'Type a name.' } });
   expect(await post('/api/admin/namelist/nope/name', { name: 'Bo K' })).toEqual({ status: 404, body: { error: 'No such Namelist entry.' } });
   expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'ana l' })).toEqual({ status: 200, body: { ok: true } });
   expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'Ana Lim' })).toEqual({ status: 200, body: { ok: true } });
-  expect((await state())[0]).toEqual({ id: ana.id, name: 'Ana Lim', joined: false });
+  expect((await state())[0]).toEqual({ id: ana.id, name: 'Ana Lim', joined: false, photoAt: null });
+});
+
+it('Take photo: over 700 KB, a PNG and an unknown entry are refused; a saved photo sets photoAt, clears the file_id and reads back with a cache header', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  entries.p1 = { ...newEntry('Pia P'), photoFileId: 'old' };
+  const upload = async (id: string, body: Uint8Array<ArrayBuffer>) => {
+    const res = await app.request(`/api/admin/namelist/${id}/photo`, { method: 'POST', headers: { cookie, 'content-type': 'image/jpeg' }, body });
+    return { status: res.status, body: await res.json() };
+  };
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const big = new Uint8Array(700 * 1024 + 1);
+  big.set([0xff, 0xd8, 0xff]);
+  const photo = (q = '') => app.request(`/api/admin/namelist/p1/photo${q}`, { headers: { cookie } });
+
+  expect((await photo()).status).toBe(404); // no photo yet
+  expect(await upload('p1', big)).toEqual({ status: 413, body: { error: 'The photo is over 700 KB.' } });
+  expect(await upload('p1', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]))).toEqual({ status: 400, body: { error: 'The photo is not a JPEG.' } });
+  expect(await upload('nope', jpeg)).toEqual({ status: 404, body: { error: 'No such Namelist entry.' } });
+  expect(entries.p1).toMatchObject({ photoAt: null, photoFileId: 'old' });
+
+  const saved = await upload('p1', jpeg);
+  expect(saved).toEqual({ status: 200, body: { photoAt: expect.any(Number) } });
+  expect(entries.p1).toMatchObject({ photoAt: saved.body.photoAt, photoFileId: null });
+  const state = (await (await app.request('/api/admin/state', { headers: { cookie } })).json()).namelist;
+  expect(state.find((e: { id: string }) => e.id === 'p1')).toMatchObject({ photoAt: saved.body.photoAt });
+
+  const res = await photo(`?t=${saved.body.photoAt}`);
+  expect(res.status).toBe(200);
+  expect(res.headers.get('content-type')).toBe('image/jpeg');
+  expect(res.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+  expect(new Uint8Array(await res.arrayBuffer())).toEqual(jpeg);
+});
+
+it('the photo routes need a session', async () => {
+  expect((await app.request('/api/admin/namelist/p1/photo', { method: 'POST', body: new Uint8Array([0xff, 0xd8, 0xff]) })).status).toBe(401);
+  expect((await app.request('/api/admin/namelist/p1/photo', { method: 'POST', body: new Uint8Array(800 * 1024) })).status).toBe(401);
+  expect((await app.request('/api/admin/namelist/p1/photo')).status).toBe(401);
 });
 
 it('the Namelist routes need a session', async () => {

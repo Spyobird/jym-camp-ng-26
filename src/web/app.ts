@@ -1,12 +1,14 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { bodyLimit } from 'hono/body-limit';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Firestore } from '@google-cloud/firestore';
 import { readConfigCurrent } from '../store/config.ts';
 import type { Players } from '../store/players.ts';
 import { MAX_NAME } from '../store/namelist.ts';
 import type { NameCheck, Namelist } from '../store/namelist.ts';
+import type { Photos } from '../store/photos.ts';
 import { askAgain } from '../bot/messages.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
 import type { Rounds } from '../store/rounds.ts';
@@ -29,6 +31,7 @@ import { countTriggerHolds } from '../engine/living.ts';
 import { panelState } from '../engine/phase.ts';
 
 const SESSION_SECONDS = 24 * 60 * 60;
+const MAX_PHOTO_BYTES = 700 * 1024; // the desk page sends 800 px at quality 0.8, typically under 150 KB
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
 type Send = (messages: Outbound[]) => void; // the send queue's send
@@ -57,6 +60,7 @@ export function createApp({
   db,
   players,
   namelist,
+  photos,
   send,
   rounds,
   cache,
@@ -65,6 +69,7 @@ export function createApp({
   db: Firestore;
   players: Players;
   namelist: Namelist;
+  photos: Photos;
   send: Send;
   rounds: Rounds;
   cache: Live;
@@ -128,7 +133,7 @@ export function createApp({
       lastSettings: config?.lastSettings ?? {},
       // until the next Start: the Deathmatch ranking, or the Battle Royale winner's name (null: no winner)
       lastResult: round?.state !== 'Ended' || !round.result ? undefined : Array.isArray(round.result) ? round.result : { winner: round.result.winnerId && (names[round.result.winnerId] ?? '') },
-      namelist: Object.entries(game.namelist).map(([id, e]) => ({ id, name: e.name, joined: false })), // nobody claims an entry until ticket 45
+      namelist: Object.entries(game.namelist).map(([id, e]) => ({ id, name: e.name, joined: false, photoAt: e.photoAt ?? null })), // nobody claims an entry until ticket 45
     });
   });
 
@@ -151,6 +156,25 @@ export function createApp({
     if (check.result === 'unknown') return c.json({ error: 'No such Namelist entry.' }, 404);
     const { body, status } = nameAnswer(check);
     return c.json(body, status);
+  });
+
+  // Take photo: the body is the shrunk JPEG. A retake replaces it; nobody is messaged.
+  app.post(
+    '/api/admin/namelist/:id/photo',
+    bodyLimit({ maxSize: MAX_PHOTO_BYTES, onError: (c) => c.json({ error: 'The photo is over 700 KB.' }, 413) }),
+    async (c) => {
+      const jpeg = new Uint8Array(await c.req.arrayBuffer());
+      if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8 || jpeg[2] !== 0xff) return c.json({ error: 'The photo is not a JPEG.' }, 400);
+      const photoAt = await photos.save(c.req.param('id'), jpeg);
+      return photoAt === undefined ? c.json({ error: 'No such Namelist entry.' }, 404) : c.json({ photoAt });
+    },
+  );
+
+  // The panel asks with ?t=<photoAt>, which changes on a retake, so the browser may keep each URL's photo for good.
+  app.get('/api/admin/namelist/:id/photo', async (c) => {
+    const photo = await photos.get(c.req.param('id'));
+    if (!photo) return c.json({ error: 'No photo.' }, 404);
+    return c.body(new Uint8Array(photo.jpeg), 200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=31536000, immutable' });
   });
 
   app.post('/api/admin/start-round', async (c) => {

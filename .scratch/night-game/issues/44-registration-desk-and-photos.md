@@ -1,7 +1,7 @@
 # Registration desk page: find an entry and take its photo
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 43
 
 ## Goal
@@ -44,15 +44,24 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: a pure size function fits 4032x3024 to 800x600 and 3024x4032 to 600x800, and leaves 640x480 alone.
-- [ ] Route test: a body over 700 KB is refused; a PNG is refused; an unknown entry is 404; all are 401 without the session.
-- [ ] Route test: a saved photo sets `photoAt` and clears `photoFileId`; GET returns the same bytes with the cache header; GET with no photo is 404.
+- [x] Unit test: a pure size function fits 4032x3024 to 800x600 and 3024x4032 to 600x800, and leaves 640x480 alone.
+- [x] Route test: a body over 700 KB is refused; a PNG is refused; an unknown entry is 404; all are 401 without the session.
+- [x] Route test: a saved photo sets `photoAt` and clears `photoFileId`; GET returns the same bytes with the cache header; GET with no photo is 404.
 - [ ] Emulator test written (skips without `FIRESTORE_EMULATOR_HOST`): save, retake, read back. Unticked until run.
 - [ ] Manual, Chrome device mode at phone width: find an entry, pick a large portrait JPEG, see it shrunk and upright, save; the Namelist row shows it; a retake replaces it.
-- [ ] Existing tests still pass.
+- [x] Existing tests still pass.
 
 ## Open questions
 
 - **Photo size** (spec Open questions, Namelist and photos 10): does not block; build the spec's default (800 px, quality 0.8, refuse over 700 KB).
 - **Who may see photos** (Namelist and photos 13): does not block; anyone with the passcode.
 - **Consent** (Namelist and photos 1): does not block building; it blocks registration day (ticket 48). Use test photos.
+
+## Comments
+
+2026-12-08: Built. `src/store/photos.ts`: `Photo = {jpeg: Uint8Array, takenAt: number}` and `photoStore(db)` with `save(entryId, jpeg)` (one transaction: refuses an unknown entry with `undefined`; writes `photos/{entryId}` `{jpeg, takenAt}` and sets the entry's `photoAt = takenAt`, `photoFileId = null`; answers the new `photoAt`) and `get(entryId)`. `createApp` takes a new `photos: Photos`. Routes: `POST /api/admin/namelist/:id/photo` (raw JPEG body; 413 `{error}` over 700 KB via Hono's `bodyLimit`, 400 not starting `FF D8 FF`, 404 unknown entry, 200 `{photoAt}`); `GET /api/admin/namelist/:id/photo?t=<photoAt>` (the JPEG, `cache-control: private, max-age=31536000, immutable`; 404 no photo; `t` is only a cache key, not checked). `/api/admin/state` namelist rows gain `photoAt` (epoch ms or null).
+
+- Desk page: `web/admin.tsx` `RegistrationDesk`, reached by `#desk` (Find, Add entry) and `#desk/<entryId>` (Take photo); a link in the Namelist area opens it, and each Namelist row has a photo column (lazy `<img>`, or "no photo") and a Take photo button. The shrink is `web/photo.ts` (`fitSize`, tested; `shrinkPhoto(file)`, browser only). After a save the desk stays on the entry showing the saved photo and "Photo of <name> saved."; ticket 46's join link QR goes where the comment marks it. "not joined" is hard-coded until ticket 45.
+- 700 KB is 700 x 1024 bytes.
+- Manual check, Chrome against `createApp` on an in-memory stand-in store: search "SAR" found Sarah T; a 4032x3024 JPEG tagged Rotate 90 CW (1.3 MB) became a 600x800 JPEG of 31 KB (upright: the raw pixels were landscape); saved; the Namelist row showed it; a retake (3000x2000) replaced it with a new `?t=`; Take photo on a row opened the desk on that entry; Add entry on the desk refused a taken name and added a new one. The Chrome window would not narrow, so the page was not seen at phone width: that box stays unticked for ticket 48's phone check.
+- Unverified: the Firestore code (`photoStore.save` transaction and `photoStore.get`) never ran; the emulator test in `src/store/photos.test.ts` is written and skips without `FIRESTORE_EMULATOR_HOST`. Not tried: a real phone camera or HEIC library picture (ticket 48).

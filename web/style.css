@@ -506,3 +506,93 @@ body.tv {
 .who-pulled input[type='search'] {
   margin: 0.5rem 0 0.25rem;
 }
+
+/* Namelist photos and the Registration desk (a phone page) */
+
+.photo {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.photo.large {
+  width: 100%;
+  height: auto;
+  max-height: 60vh;
+  object-fit: contain;
+}
+
+.no-photo {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.desk {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.desk .area {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.desk h3 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.matches {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.matches a {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+
+.matches .count {
+  margin-left: auto;
+}
+
+.take,
+.save {
+  display: block;
+  font: inherit;
+  font-size: 1.1rem;
+  padding: 0.8rem;
+  text-align: center;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.take {
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.take input {
+  display: block;
+  margin: 0.5rem auto 0;
+  max-width: 100%;
+}
+
+.save {
+  width: 100%;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+}

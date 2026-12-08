@@ -39,7 +39,8 @@ export function checkEntryName(typed: string, entries: Record<string, Pick<Entry
 }
 
 // RFC 4180 records: quoted fields may hold commas, line breaks and doubled quotes; CRLF or LF; a leading BOM is dropped.
-export function parseCsv(text: string): string[][] {
+// Undefined: a quote was never closed, which would swallow every later row into one field.
+export function parseCsv(text: string): string[][] | undefined {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -64,16 +65,20 @@ export function parseCsv(text: string): string[][] {
       field = '';
     } else field += c;
   }
+  if (quoted) return undefined;
   if (field || row.length) rows.push([...row, field]); // no final line break
   return rows;
 }
 
 // Which rows of a CSV import add an entry; the rest are skipped with their row number (the header is row 1) and reason.
 export function planImport(text: string, entries: Record<string, Pick<Entry, 'name' | 'nameKey'>>): ImportPlan {
-  const [header = [], ...rows] = parseCsv(text);
+  // Excel's plain "CSV (Comma delimited)" is not UTF-8: its accented names arrive garbled, and there is no delete control.
+  if (text.includes('\uFFFD')) return { refusal: 'The file is not UTF-8. Save it as "CSV UTF-8" and import again. Nothing was imported.' };
+  const parsed = parseCsv(text);
+  if (!parsed) return { refusal: 'The file has a quote that is never closed. Nothing was imported.' };
+  const [header = [], ...rows] = parsed;
   const column = header.findIndex((h) => h.trim().toLowerCase() === 'name');
   if (column < 0) return { refusal: 'The file has no name column. Nothing was imported.' };
-  if (rows.length > MAX_ROWS) return { refusal: `The file has ${rows.length} rows; import at most ${MAX_ROWS} at a time. Nothing was imported.` };
   const added: string[] = [];
   const skipped: Skipped[] = [];
   const earlier = new Map<string, number>(); // nameKey -> the row that added it
@@ -90,6 +95,8 @@ export function planImport(text: string, entries: Record<string, Pick<Entry, 'na
       added.push(check.name);
     }
   });
+  // Counted after planning, so an export's trailing blank rows do not count.
+  if (added.length > MAX_ROWS) return { refusal: `The file adds ${added.length} names; import at most ${MAX_ROWS} at a time. Nothing was imported.` };
   return { added, skipped };
 }
 

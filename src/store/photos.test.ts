@@ -1,0 +1,23 @@
+import { expect, it } from 'vitest';
+import { Firestore } from '@google-cloud/firestore';
+import { photoStore } from './photos.ts';
+import { newEntry } from './namelist.ts';
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('save, retake and read back a photo; a retake clears the file_id; an unknown entry is refused', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const photos = photoStore(db);
+  await db.doc('namelist/e1').set({ ...newEntry('Ana L'), photoFileId: 'old' });
+
+  const first = await photos.save('e1', new Uint8Array([0xff, 0xd8, 0xff, 1]));
+  expect(await photos.get('e1')).toEqual({ jpeg: Buffer.from([0xff, 0xd8, 0xff, 1]), takenAt: first });
+  expect((await db.doc('namelist/e1').get()).data()).toMatchObject({ photoAt: first, photoFileId: null });
+
+  await db.doc('namelist/e1').update({ photoFileId: 'sent' });
+  const retake = await photos.save('e1', new Uint8Array([0xff, 0xd8, 0xff, 2]));
+  expect(await photos.get('e1')).toEqual({ jpeg: Buffer.from([0xff, 0xd8, 0xff, 2]), takenAt: retake });
+  expect((await db.doc('namelist/e1').get()).data()).toMatchObject({ photoAt: retake, photoFileId: null });
+
+  expect(await photos.save('nope', new Uint8Array([0xff, 0xd8, 0xff]))).toBeUndefined();
+  expect((await db.doc('photos/nope').get()).exists).toBe(false);
+});
