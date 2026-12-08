@@ -9,7 +9,7 @@ A player in their role as the one hunting an assigned Target.
 _Avoid_: Killer, assassin
 
 **Target**:
-The one player a Hitman is currently allowed to kill.
+The one player a Hitman is currently allowed to kill, sent to the Hitman by name and, when there is one, registration photo.
 _Avoid_: Victim
 
 **Kill**:
@@ -65,7 +65,19 @@ _Avoid_: Closing (Zones close), ended (an ended Round is final)
 The last phase of a Battle Royale Round, in which Targets no longer apply and any surviving player may pull any other.
 
 **Roster**:
-The players taking part in the night's Rounds, each joined once for the whole night under a name no other player has.
+The players taking part in the night's Rounds: every Namelist entry claimed by a Telegram account, each joined once for the whole night.
+
+**Namelist**:
+The list of people signed up for camp, imported before camp, each entry with a name no other entry has and, once taken, a registration photo.
+_Avoid_: Roster (the Roster is only the claimed entries)
+
+**Registration photo**:
+The photo a GM takes of a person against their Namelist entry at the registration desk on day 1, shown to their Hitman with their name.
+_Avoid_: Mugshot, avatar
+
+**Claim**:
+The link between one Telegram account and one Namelist entry, made by the join link or the bot's name search, which puts the entry on the Roster.
+_Avoid_: Registration (registration is the desk on day 1), sign-up
 
 **GM**:
 A staff member who runs the game and never plays.
