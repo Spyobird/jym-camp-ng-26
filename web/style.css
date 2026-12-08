@@ -145,3 +145,68 @@ body.tv {
   padding-left: 2vw;
   border-left: 1px solid var(--line);
 }
+
+/* HQ desk */
+
+.hq-desk {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.search {
+  font: inherit;
+  font-size: 1.1rem;
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.search:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  background: var(--card);
+}
+
+.count,
+.empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.empty {
+  padding: 2rem 0;
+  text-align: center;
+}
+
+.roster {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.roster th {
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 0.5rem 0.4rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.roster td {
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.roster td:first-child {
+  font-weight: 500;
+}
+
+.roster tbody tr:hover {
+  background: var(--bg);
+}

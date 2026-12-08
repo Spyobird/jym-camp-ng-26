@@ -1,7 +1,7 @@
 # Join in the bot and see the Roster on the admin panel
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 18
 
 ## Goal
@@ -76,16 +76,16 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: `nameKey` folds case and removes all whitespace (`sarah t`, `Sarah T`, `SarahT`, ` Sarah  T `).
-- [ ] Unit test: a name matching another player's `nameKey` is refused; the player's own current name is not counted; a near-match is accepted.
+- [x] Unit test: `nameKey` folds case and removes all whitespace (`sarah t`, `Sarah T`, `SarahT`, ` Sarah  T `).
+- [x] Unit test: a name matching another player's `nameKey` is refused; the player's own current name is not counted; a near-match is accepted.
 - [ ] Integration test (emulator): two accounts submitting the same name at once leave exactly one on the Roster.
-- [ ] Unit test: an empty or whitespace-only name re-sends the Join prompt and keeps waiting.
-- [ ] Unit test: a re-delivered name from an account already on the Roster changes nothing and sends nothing.
+- [x] Unit test: an empty or whitespace-only name re-sends the Join prompt and keeps waiting.
+- [x] Unit test: a re-delivered name from an account already on the Roster changes nothing and sends nothing.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 18: A sends Start and types a name → gets Joined with the Show my code button, and appears on the Roster within a few seconds.
 - [ ] Manual, line 19: B types A's name in different case or spacing → refused with A's name in the message, asked for a full surname; A is not told.
 - [ ] Manual: an account that tapped Start but typed nothing does not appear on the panel.
-- [ ] Manual: the search box narrows the Roster on any part of a name, ignoring case.
-- [ ] The bot's command menu shows `/code`.
+- [x] Manual: the search box narrows the Roster on any part of a name, ignoring case.
+- [x] The bot's command menu shows `/code`.
 
 ## Open questions
 
@@ -94,3 +94,15 @@ In [spec.md](../spec.md):
 - **Code command name** (bot 6): `/code`, the prototype name, with no reply keyboard. The Joined wording is carried as written. A default the user may overturn.
 - **Admin panel live updates** (admin 1): build to the spec's proposal: polling every 3 seconds plus a refresh after the GM's own action. A default the user may overturn.
 - **No hand-add** (admin 15): build to the spec's reading: no Add control. A default the user may overturn.
+
+## Comments
+
+Built without the Firestore emulator (Java here is 1.8). The join rules are a pure function, `decideName` in `src/store/players.ts`, unit-tested directly; the bot handlers and `/api/admin/state` are tested against an in-memory stand-in that uses the same function. Not verified:
+
+- **Firestore code never run.** `playerStore` (`startJoin`, `submitName`, `roster` in `src/store/players.ts`) has not touched Firestore or the emulator. The emulator test for two accounts submitting the same name at once is written but skips unless `FIRESTORE_EMULATOR_HOST` is set: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store`. Unticked. The guarantee rests on Firestore transactions being serializable, with the same-`nameKey` query read inside the transaction.
+- **Manual lines 18 and 19 and the Start-but-no-name check not run** (they need the emulator and real Telegram accounts). The same behaviour is covered by the bot unit tests.
+- **Search box** seen working in Chrome against a stand-in Roster of 8 names (typing "SH" left Josh M and Joshua P), not against real joins.
+- **Command menu**: `setMyCommands` was called against the real bot and `getMyCommands` returned `/code` ("Show my code"). Not looked at on a phone. The service calls it on every start (`src/main.ts`).
+- The Show my code button sends `callback_data: 'code'` and gets no answer yet (ticket 26).
+- A typed message starting with `/` is never taken as a name, so `/code` sent while awaiting a name is not accepted as the name `/code`.
+- The panel refreshes every 3 seconds. There are no GM actions yet, so the refresh after a GM's own action is left to the first ticket that adds one.

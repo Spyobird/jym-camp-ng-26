@@ -3,3 +3,9 @@
 export const joinPrompt = () =>
   '🕶 The agency has been expecting you.\n' +
   'What do they call you around camp? First name and surname initial, like "Sarah T".';
+
+export const nameTaken = (holder: string) => `🕶 We already have a ${holder} on file. Give me your name again, with your full surname.`;
+
+export const joined = (name: string) =>
+  `🕶 You're on the books, ${name}.\n` +
+  'Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.';

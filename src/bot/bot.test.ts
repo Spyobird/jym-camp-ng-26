@@ -1,43 +1,125 @@
 import { expect, it } from 'vitest';
 import { createBot } from './bot.ts';
+import { decideName } from '../store/players.ts';
+import type { Player, Players } from '../store/players.ts';
+
+const JOIN_PROMPT =
+  '🕶 The agency has been expecting you.\nWhat do they call you around camp? First name and surname initial, like "Sarah T".';
+
+// In-memory stand-in for the Firestore player store, applying the same join rules.
+function memoryPlayers() {
+  const docs = new Map<string, Player>();
+  const players: Players = {
+    startJoin: async (userId, chatId) => {
+      if (docs.get(userId)?.onRoster) return false;
+      docs.set(userId, { ...docs.get(userId), chatId, onRoster: false, joinState: 'awaitingName' });
+      return true;
+    },
+    submitName: async (userId, typed) => {
+      const decision = decideName(userId, typed, docs.get(userId), [...docs].map(([id, p]) => ({ id, ...p })));
+      if (decision.result === 'accepted') {
+        docs.set(userId, { ...docs.get(userId)!, name: decision.name, nameKey: decision.nameKey, onRoster: true, joinState: 'joined' });
+      }
+      return decision;
+    },
+    roster: async () => [...docs].filter(([, p]) => p.onRoster).map(([id, p]) => ({ id, name: p.name! })),
+  };
+  return { docs, players };
+}
 
 // Runs updates through the real handlers; outgoing API calls are captured instead of sent to Telegram.
-async function send(text: string) {
-  const bot = createBot('123:test');
+function testBot(players = memoryPlayers().players) {
+  const bot = createBot('123:test', players);
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Night Game', username: 'night_game_bot' } as typeof bot.botInfo;
-  const calls: { method: string; payload: unknown }[] = [];
+  let calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload });
     return { ok: true, result: true } as never;
   });
-  const command = text.startsWith('/') ? [{ type: 'bot_command' as const, offset: 0, length: text.split(' ')[0].length }] : undefined;
-  await bot.handleUpdate({
-    update_id: 1,
-    message: {
-      message_id: 1,
-      date: 0,
-      chat: { id: 42, type: 'private', first_name: 'Ana' },
-      from: { id: 42, is_bot: false, first_name: 'Ana' },
-      text,
-      entities: command,
-    },
-  });
-  return calls;
+  return async (from: number, text: string) => {
+    calls = [];
+    const command = text.startsWith('/') ? [{ type: 'bot_command' as const, offset: 0, length: text.split(' ')[0].length }] : undefined;
+    await bot.handleUpdate({
+      update_id: 1,
+      message: {
+        message_id: 1,
+        date: 0,
+        chat: { id: from, type: 'private', first_name: 'Ana' },
+        from: { id: from, is_bot: false, first_name: 'Ana' },
+        text,
+        entities: command,
+      },
+    });
+    return calls;
+  };
 }
 
-it('/start replies with the Join prompt, word for word', async () => {
-  expect(await send('/start')).toEqual([
+const reply = (chat_id: number, text: string) => [{ method: 'sendMessage', payload: { chat_id, text } }];
+
+it('/start replies with the Join prompt, word for word, and waits for a name', async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players);
+  expect(await send(42, '/start')).toEqual(reply(42, JOIN_PROMPT));
+  expect(docs.get('42')).toEqual({ chatId: 42, onRoster: false, joinState: 'awaitingName' });
+});
+
+it('a typed name is accepted with Joined and the Show my code button', async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players);
+  await send(42, '/start');
+  expect(await send(42, '  Ana L ')).toEqual([
     {
       method: 'sendMessage',
       payload: {
         chat_id: 42,
-        text: '🕶 The agency has been expecting you.\nWhat do they call you around camp? First name and surname initial, like "Sarah T".',
+        text: "🕶 You're on the books, Ana L.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.",
+        reply_markup: { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] },
       },
     },
   ]);
+  expect(docs.get('42')).toMatchObject({ name: 'Ana L', nameKey: 'anal', onRoster: true, joinState: 'joined' });
 });
 
-it('/start with a payload and typed text get no reply yet', async () => {
-  expect(await send('/start abc123')).toEqual([]);
-  expect(await send('Sarah T')).toEqual([]);
+it("a name taken in another case or spacing is refused with the holder's name; the holder is not told", async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players);
+  await send(1, '/start');
+  await send(1, 'Sarah T');
+  await send(2, '/start');
+  const calls = await send(2, 'sarah  t');
+  expect(calls).toEqual(reply(2, '🕶 We already have a Sarah T on file. Give me your name again, with your full surname.'));
+  expect(docs.get('2')).toMatchObject({ onRoster: false, joinState: 'awaitingName' });
+  expect(docs.get('1')).toMatchObject({ name: 'Sarah T', onRoster: true });
+  expect((await send(2, 'Sarah Tan'))[0].payload).toMatchObject({ text: expect.stringContaining('Sarah Tan.') });
+});
+
+it('an empty or whitespace-only name re-sends the Join prompt and keeps waiting', async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players);
+  await send(42, '/start');
+  expect(await send(42, '   ')).toEqual(reply(42, JOIN_PROMPT));
+  expect(docs.get('42')).toEqual({ chatId: 42, onRoster: false, joinState: 'awaitingName' });
+});
+
+it('a re-delivered name or /start from a player on the Roster changes nothing and sends nothing', async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players);
+  await send(42, '/start');
+  await send(42, 'Ana L');
+  const before = structuredClone(docs.get('42'));
+  expect(await send(42, 'Ana L')).toEqual([]);
+  expect(await send(42, 'Someone Else')).toEqual([]);
+  expect(await send(42, '/start')).toEqual([]);
+  expect(docs.get('42')).toEqual(before);
+});
+
+it('/start with a payload, typed text before /start, and a command while awaiting a name get no reply', async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players);
+  expect(await send(42, '/start abc123')).toEqual([]);
+  expect(await send(42, 'Sarah T')).toEqual([]);
+  expect(docs.size).toBe(0);
+  await send(42, '/start');
+  expect(await send(42, '/code')).toEqual([]);
+  expect(docs.get('42')?.onRoster).toBe(false);
 });

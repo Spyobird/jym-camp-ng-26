@@ -4,11 +4,12 @@ import { getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Firestore } from '@google-cloud/firestore';
 import { readConfigCurrent } from '../store/config.ts';
+import type { Players } from '../store/players.ts';
 
 const SESSION_SECONDS = 24 * 60 * 60;
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
-export function createApp({ adminPasscode, db }: { adminPasscode: string; db: Firestore }) {
+export function createApp({ adminPasscode, db, players }: { adminPasscode: string; db: Firestore; players: Players }) {
   const app = new Hono();
 
   app.post('/api/login', async (c) => {
@@ -32,7 +33,8 @@ export function createApp({ adminPasscode, db }: { adminPasscode: string; db: Fi
     if (!expiresAt || Number(expiresAt) <= Date.now()) return c.json({ error: 'Not signed in' }, 401);
     await next();
   });
-  app.get('/api/admin/state', (c) => c.json({}));
+  // What the admin panel shows. shortcut: reads Firestore on every poll; ticket 25's listener cache replaces it.
+  app.get('/api/admin/state', async (c) => c.json({ roster: await players.roster() }));
 
   app.get('/health', async (c) => {
     await readConfigCurrent(db);

@@ -1,10 +1,27 @@
-import { Bot } from 'grammy';
-import { joinPrompt } from './messages.ts';
+import { Bot, InlineKeyboard } from 'grammy';
+import type { Players } from '../store/players.ts';
+import { joined, joinPrompt, nameTaken } from './messages.ts';
 
-export function createBot(token: string) {
+const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code');
+
+export function createBot(token: string, players: Players) {
   const bot = new Bot(token);
-  // A /start payload is a deep link (a scan), not a join.
-  bot.command('start', (ctx) => (ctx.match ? undefined : ctx.reply(joinPrompt())));
+
+  // A /start payload is a deep link (a scan), not a join. On the Roster already: no reply.
+  bot.command('start', async (ctx) => {
+    if (ctx.match || !(await players.startJoin(String(ctx.from!.id), ctx.chat.id))) return;
+    await ctx.reply(joinPrompt());
+  });
+
+  bot.on('message:text', async (ctx) => {
+    if (ctx.msg.text.startsWith('/')) return; // a command is never a name
+    const decision = await players.submitName(String(ctx.from.id), ctx.msg.text);
+    if (decision.result === 'empty') await ctx.reply(joinPrompt());
+    if (decision.result === 'taken') await ctx.reply(nameTaken(decision.holder));
+    // The one place the reply is chosen by Round state: no Round yet; late joiners come with ticket 32.
+    if (decision.result === 'accepted') await ctx.reply(joined(decision.name), { reply_markup: showMyCodeButton });
+  });
+
   bot.catch((err) => console.error('Bot handler failed:', err.error));
   return bot;
 }

@@ -1,9 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Firestore } from '@google-cloud/firestore';
 import { createApp } from './app.ts';
+import type { Players } from '../store/players.ts';
 
-// No Firestore needed for these routes.
-const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore });
+// No Firestore needed for these routes; the Roster comes from a stand-in.
+const roster = [{ id: '42', name: 'Ana L' }];
+const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players: { roster: async () => roster } as Players });
 
 const login = (passcode: unknown) =>
   app.request('/api/login', {
@@ -41,6 +43,11 @@ it('the right passcode sets an HttpOnly 24-hour session that opens /api/admin/*'
 
   const state = await app.request('/api/admin/state', { headers: { cookie: sessionCookie(res) } });
   expect(state.status).toBe(200);
+});
+
+it('/api/admin/state returns the Roster', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  expect(await (await app.request('/api/admin/state', { headers: { cookie } })).json()).toEqual({ roster });
 });
 
 it('refuses a session after 24 hours', async () => {
