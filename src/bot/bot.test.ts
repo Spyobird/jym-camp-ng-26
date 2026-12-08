@@ -1,52 +1,49 @@
 import { expect, it } from 'vitest';
+import { Timestamp } from '@google-cloud/firestore';
 import { createBot } from './bot.ts';
-import { decideName } from '../store/players.ts';
-import { joinRound } from '../engine/roster.ts';
+import { decideClaim } from '../store/players.ts';
+import { newEntry } from '../store/namelist.ts';
+import type { Entry } from '../store/namelist.ts';
 import type { Player, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
+import type { Live, LiveState } from '../store/live.ts';
 import type { Game, Outcome } from '../engine/round.ts';
 
-const JOIN_PROMPT =
-  '🕶 The agency has been expecting you.\nWhat do they call you around camp? First name and surname initial, like "Sarah T".';
+const JOIN_PROMPT = "🕶 The agency has been expecting you.\nWhat's your name? Type it the way you signed up for camp.";
+const JOINED = (name: string) =>
+  `🕶 You're on the books, ${name}.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.`;
 
-// In-memory stand-in for the Firestore player store, applying the same join rules.
-function memoryPlayers() {
+// In-memory stand-ins for the Namelist, the player documents and the live cache, with the claim on the same pure rule (no Round).
+function memoryWorld(names: string[] = []) {
+  const entries: Record<string, Entry> = Object.fromEntries(names.map((name, i) => [`e${i + 1}`, newEntry(name)]));
   const docs = new Map<string, Player>();
   const players: Players = {
-    startJoin: async (userId, chatId) => {
-      if (docs.get(userId)?.onRoster) return false;
-      docs.set(userId, { ...docs.get(userId), chatId, onRoster: false, joinState: 'awaitingName' });
-      return true;
-    },
-    submitName: async (userId, typed) => {
-      const decision = decideName(userId, typed, docs.get(userId), [...docs].map(([id, p]) => ({ id, ...p })));
-      if (decision.result === 'accepted') {
-        docs.set(userId, { ...docs.get(userId)!, name: decision.name, nameKey: decision.nameKey, onRoster: true, joinState: 'joined' });
-        if (!decision.askedAgain) return { ...decision, reply: joinRound(undefined, undefined, decision.name).reply }; // no Round
+    claim: async (account, entryId) => {
+      const decision = decideClaim(account.userId, entries[entryId], docs.get(account.userId), undefined, undefined);
+      if (decision.result === 'alreadyClaimed') entries[entryId].claimFlags.push({ at: 1, telegramName: account.telegramName, username: account.username });
+      if (decision.result === 'joined') {
+        entries[entryId].claimedBy = account.userId;
+        const { chatId, telegramName, username } = account;
+        docs.set(account.userId, { chatId, entryId, name: entries[entryId].name, telegramName, username, onRoster: true, joinedAt: Timestamp.now() });
       }
       return decision;
     },
-    rename: async () => {
-      throw new Error('not used by the bot');
-    },
-    askAgain: async (userId) => {
-      const player = docs.get(userId);
-      if (!player?.onRoster) return undefined;
-      docs.set(userId, { ...player, joinState: 'awaitingName' });
-      return player.chatId;
+    flag: async (account, ids) => {
+      for (const id of ids) entries[id].claimFlags.push({ at: 1, telegramName: account.telegramName, username: account.username });
     },
   };
-  return { docs, players };
+  const roster = () => [...docs].filter(([, p]) => p.onRoster).map(([id, p]) => ({ id, name: p.name, chatId: p.chatId, entryId: p.entryId ?? undefined }));
+  const cache: Live = { state: () => ({ participants: {}, roster: roster(), names: {}, players: {}, deaths: {}, namelist: entries }) as LiveState };
+  return { entries, docs, players, cache, roster };
 }
 
-// In-memory stand-in for runCommand: runs the command on a fixed Round state with the Roster from the player docs.
+// In-memory stand-in for runCommand: runs the command on a fixed Round state with the Roster from the world.
 // state.code is looked up only by its own token.
-function memoryRounds(docs = new Map<string, Player>(), state: Omit<Game, 'roster'> = { participants: {} }) {
+function memoryRounds(world: ReturnType<typeof memoryWorld>, state: Omit<Game, 'roster'> = { participants: {} }) {
   const outcomes: Outcome[] = [];
   const rounds: Rounds = {
     runCommand: async (command, codeToken) => {
-      const roster = [...docs].filter(([, p]) => p.onRoster).map(([id, p]) => ({ id, name: p.name!, chatId: p.chatId, awaitingName: p.joinState === 'awaitingName' }));
-      outcomes.push(command({ ...state, code: state.code?.token === codeToken ? state.code : undefined, roster }));
+      outcomes.push(command({ ...state, code: state.code?.token === codeToken ? state.code : undefined, roster: world.roster() }));
       return outcomes.at(-1)!;
     },
     current: async () => {
@@ -57,9 +54,9 @@ function memoryRounds(docs = new Map<string, Player>(), state: Omit<Game, 'roste
 }
 
 // Runs updates through the real handlers; outgoing API calls are captured instead of sent to Telegram.
-// The text '[Show my code]' taps the inline button instead of sending a message.
-function testBot(players = memoryPlayers().players, rounds = memoryRounds().rounds) {
-  const bot = createBot('123:test', players, rounds);
+// Text in brackets taps an inline button with that callback data ('[Show my code]' is the code button) instead of sending a message.
+function testBot(world = memoryWorld(), rounds = memoryRounds(world).rounds) {
+  const bot = createBot('123:test', world.players, rounds, world.cache);
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Night Game', username: 'night_game_bot' } as typeof bot.botInfo;
   let calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
@@ -70,138 +67,102 @@ function testBot(players = memoryPlayers().players, rounds = memoryRounds().roun
     calls = [];
     const command = text.startsWith('/') ? [{ type: 'bot_command' as const, offset: 0, length: text.split(' ')[0].length }] : undefined;
     const chat = { id: from, type: 'private' as const, first_name: 'Ana' };
-    const user = { id: from, is_bot: false, first_name: 'Ana' };
+    const user = { id: from, is_bot: false, first_name: 'Ana', last_name: 'Lim', username: 'ana_l' };
+    const data = text === '[Show my code]' ? 'code' : text.slice(1, -1);
     await bot.handleUpdate(
-      text === '[Show my code]'
-        ? { update_id: 1, callback_query: { id: 'cb1', from: user, chat_instance: 'c', data: 'code', message: { message_id: 1, date, chat, text: 'Joined' } } }
+      text.startsWith('[')
+        ? { update_id: 1, callback_query: { id: 'cb1', from: user, chat_instance: 'c', data, message: { message_id: 1, date, chat, text: 'Joined' } } }
         : { update_id: 1, message: { message_id: 1, date, chat, from: user, text, entities: command } },
     );
     return calls;
   };
 }
 
-const reply = (chat_id: number, text: string) => [{ method: 'sendMessage', payload: { chat_id, text } }];
+const reply = (chat_id: number, text: string, reply_markup?: unknown) => [{ method: 'sendMessage', payload: reply_markup ? { chat_id, text, reply_markup } : { chat_id, text } }];
+const answered = { method: 'answerCallbackQuery', payload: { callback_query_id: 'cb1' } };
+const isThisYou = (chatId: number, name: string, id: string) =>
+  reply(chatId, `🕶 Is this you?\n${name}`, { inline_keyboard: [[{ text: 'Yes', callback_data: `yes:${id}` }, { text: 'No', callback_data: 'no' }]] });
 
-it('/start replies with the Join prompt, word for word, and waits for a name', async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players);
+it('/start replies with the Join prompt, word for word, and writes nothing', async () => {
+  const world = memoryWorld(['John Doe']);
+  const send = testBot(world);
   expect(await send(42, '/start')).toEqual(reply(42, JOIN_PROMPT));
-  expect(docs.get('42')).toEqual({ chatId: 42, onRoster: false, joinState: 'awaitingName' });
+  expect(world.docs.size).toBe(0);
 });
 
-it('a typed name is accepted with Joined and the Show my code button', async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players);
-  await send(42, '/start');
-  expect(await send(42, '  Ana L ')).toEqual([
-    {
-      method: 'sendMessage',
-      payload: {
-        chat_id: 42,
-        text: "🕶 You're on the books, Ana L.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.",
-        reply_markup: { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] },
-      },
-    },
-  ]);
-  expect(docs.get('42')).toMatchObject({ name: 'Ana L', nameKey: 'anal', onRoster: true, joinState: 'joined' });
-});
-
-it("a name taken in another case or spacing is refused with the holder's name; the holder is not told", async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players);
-  await send(1, '/start');
-  await send(1, 'Sarah T');
-  await send(2, '/start');
-  const calls = await send(2, 'sarah  t');
-  expect(calls).toEqual(reply(2, '🕶 We already have a Sarah T on file. Give me your name again, with your full surname.'));
-  expect(docs.get('2')).toMatchObject({ onRoster: false, joinState: 'awaitingName' });
-  expect(docs.get('1')).toMatchObject({ name: 'Sarah T', onRoster: true });
-  expect((await send(2, 'Sarah Tan'))[0].payload).toMatchObject({ text: expect.stringContaining('Sarah Tan.') });
-});
-
-it('an empty or whitespace-only name re-sends the Join prompt and keeps waiting', async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players);
-  await send(42, '/start');
-  expect(await send(42, '   ')).toEqual(reply(42, JOIN_PROMPT));
-  expect(docs.get('42')).toEqual({ chatId: 42, onRoster: false, joinState: 'awaitingName' });
-});
-
-it('a re-delivered name or /start from a player on the Roster changes nothing and sends nothing', async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players);
-  await send(42, '/start');
-  await send(42, 'Ana L');
-  const before = structuredClone(docs.get('42'));
-  expect(await send(42, 'Ana L')).toEqual([]);
-  expect(await send(42, 'Someone Else')).toEqual([]);
+it('type a name → Is this you? → No → Said no; type again → Yes → Joined with Show my code; the account is on the Roster', async () => {
+  const world = memoryWorld(['John Doe', 'Ana Lim']);
+  const send = testBot(world);
+  expect(await send(42, '  ana ')).toEqual(isThisYou(42, 'Ana Lim', 'e2'));
+  expect(await send(42, '[no]')).toEqual([answered, ...reply(42, '🕶 Then give me your name again, the way you signed up. Not on my list? See HQ.')]);
+  expect(await send(42, 'lim')).toEqual(isThisYou(42, 'Ana Lim', 'e2'));
+  expect(await send(42, '[yes:e2]')).toEqual([answered, ...reply(42, JOINED('Ana Lim'), { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] })]);
+  expect(world.docs.get('42')).toMatchObject({ chatId: 42, entryId: 'e2', name: 'Ana Lim', telegramName: 'Ana Lim', username: 'ana_l', onRoster: true });
+  expect(world.entries.e2.claimedBy).toBe('42');
+  // On the Roster: /start and typed text get no reply.
   expect(await send(42, '/start')).toEqual([]);
-  expect(docs.get('42')).toEqual(before);
+  expect(await send(42, 'John')).toEqual([]);
 });
 
-it('/start with a payload, typed text before /start, and a command while awaiting a name get no reply', async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players);
-  expect(await send(42, '/start abc123')).toEqual([]);
-  expect(await send(42, 'Sarah T')).toEqual([]);
-  expect(docs.size).toBe(0);
-  await send(42, '/start');
-  expect(await send(42, '/code')).toEqual([]);
-  expect(docs.get('42')?.onRoster).toBe(false);
+it('several matches → Which one is you? with one pick: button each; a button → Is this you?', async () => {
+  const send = testBot(memoryWorld(['John Doe', 'John Cena', 'Ana Lim']));
+  expect(await send(42, 'john')).toEqual(
+    reply(42, '🕶 A few files match. Which one is you?', {
+      inline_keyboard: [[{ text: 'John Cena', callback_data: 'pick:e2' }], [{ text: 'John Doe', callback_data: 'pick:e1' }]],
+    }),
+  );
+  expect(await send(42, '[pick:e1]')).toEqual([answered, ...isThisYou(42, 'John Doe', 'e1')]);
+  expect(await send(42, '[pick:gone]')).toEqual([answered, ...reply(42, '🕶 Nobody by that name on my list. Try again the way you signed up, or see HQ.')]);
 });
 
-it('after Ask again, retyping the same name is accepted with the confirmation, sent only to that player', async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players);
-  await send(42, '/start');
-  await send(42, 'Ana L');
-  expect(await players.askAgain('42')).toBe(42);
-  expect(docs.get('42')).toMatchObject({ name: 'Ana L', onRoster: true, joinState: 'awaitingName' });
-  expect(await send(42, '/start')).toEqual([]); // on the Roster: no reply; the typed text is the name
-  expect(await send(42, ' ana  l ')).toEqual(reply(42, "🕶 Got it. You're on the books as ana  l."));
-  expect(docs.get('42')).toMatchObject({ name: 'ana  l', nameKey: 'anal', onRoster: true, joinState: 'joined' });
+it('a join button from an account on the Roster → Already on the Roster, with its name', async () => {
+  const world = memoryWorld(['John Doe', 'Ana Lim']);
+  const send = testBot(world);
+  await send(42, '[yes:e2]');
+  const already = [answered, ...reply(42, "🕶 You're already on the books as Ana Lim. If that's wrong, see HQ.")];
+  for (const button of ['[yes:e1]', '[pick:e1]', '[no]']) expect(await send(42, button)).toEqual(already);
+  expect(world.entries.e1.claimedBy).toBeNull();
 });
 
-it("after Ask again, another player's name is refused and the player keeps waiting under the old name", async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players);
-  await send(1, '/start');
-  await send(1, 'Sarah T');
-  await send(42, '/start');
-  await send(42, 'Ana L');
-  await players.askAgain('42');
-  expect(await send(42, 'SARAH T')).toEqual(reply(42, '🕶 We already have a Sarah T on file. Give me your name again, with your full surname.'));
-  expect(await send(42, '  ')).toEqual(reply(42, "🕶 HQ can't read your file. Give me your name again: first name and surname initial."));
-  expect(docs.get('42')).toMatchObject({ name: 'Ana L', onRoster: true, joinState: 'awaitingName' });
-  expect(docs.get('1')).toMatchObject({ name: 'Sarah T', onRoster: true });
+it('only claimed matches → Already claimed and each is flagged; a claimed entry\'s Yes is refused and flagged; too many and none', async () => {
+  const world = memoryWorld(['John Doe', 'John Cena', ...Array.from({ length: 9 }, (_, i) => `Kid${i} Smith`)]);
+  const send = testBot(world);
+  await send(1, '[yes:e1]');
+  await send(2, '[yes:e2]');
+  const claimed = reply(42, "🕶 Someone already holds that file. See HQ and they'll sort it out.");
+  expect(await send(42, 'john')).toEqual(claimed);
+  expect(world.entries.e1.claimFlags).toEqual([{ at: 1, telegramName: 'Ana Lim', username: 'ana_l' }]);
+  expect(world.entries.e2.claimFlags).toHaveLength(1);
+  expect(await send(42, '[yes:e1]')).toEqual([answered, ...claimed]);
+  expect(world.entries.e1.claimFlags).toHaveLength(2);
+  expect(world.entries.e1.claimedBy).toBe('1');
+  expect(await send(42, 'smith')).toEqual(reply(42, '🕶 Too many files match that. Give me more of your name.'));
+  expect(await send(42, 'jo')).toEqual(reply(42, '🕶 Too many files match that. Give me more of your name.'));
+  expect(await send(42, 'zed')).toEqual(reply(42, '🕶 Nobody by that name on my list. Try again the way you signed up, or see HQ.'));
+  expect(world.entries.e1.claimFlags).toHaveLength(2); // "jo" flagged nothing
 });
 
 it('Show my code before any Round answers the button and refuses with the Roster name; /code does the same', async () => {
-  const { docs, players } = memoryPlayers();
-  const send = testBot(players, memoryRounds(docs).rounds);
-  await send(42, '/start');
-  await send(42, 'Ana L');
+  const world = memoryWorld(['Ana L']);
+  const send = testBot(world, memoryRounds(world).rounds);
+  await send(42, '[yes:e1]');
   const noRound = "🕶 No Round is running. You're on the books as Ana L.";
-  expect(await send(42, '[Show my code]')).toEqual([
-    { method: 'answerCallbackQuery', payload: { callback_query_id: 'cb1' } },
-    ...reply(42, noRound),
-  ]);
+  expect(await send(42, '[Show my code]')).toEqual([answered, ...reply(42, noRound)]);
   expect(await send(42, '/code')).toEqual(reply(42, noRound));
 });
 
 it('Show my code in play mints a code with a 22-character base64url token and sends nothing directly (the queue sends the photo)', async () => {
-  const { docs, players } = memoryPlayers();
+  const world = memoryWorld(['Ana L']);
   const state = {
     config: { currentRoundId: 'r1' },
     round: { mode: 'Deathmatch', state: 'In play', ring: ['1', '42'] } as Game['round'],
     participants: {},
   };
-  const { outcomes, rounds } = memoryRounds(docs, state);
-  const send = testBot(players, rounds);
-  await send(42, '/start');
-  await send(42, 'Ana L');
+  const { outcomes, rounds } = memoryRounds(world, state);
+  const send = testBot(world, rounds);
+  await send(42, '[yes:e1]');
   expect(await send(42, '/code')).toEqual([]);
-  expect(await send(42, '[Show my code]')).toEqual([{ method: 'answerCallbackQuery', payload: { callback_query_id: 'cb1' } }]);
+  expect(await send(42, '[Show my code]')).toEqual([answered]);
   const tokens = outcomes.map((o) => ('code' in o ? o.code!.token : ''));
   for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
   expect(tokens[0]).not.toBe(tokens[1]);
@@ -216,11 +177,11 @@ it('Show my code in play mints a code with a 22-character base64url token and se
 });
 
 it('/start <token> is a scan from anyone: the code is looked up by the token, the tap time is the message date, nothing is sent directly', async () => {
-  const { docs } = memoryPlayers();
-  docs.set('2', { chatId: 2, name: 'Ben K', onRoster: true, joinState: 'joined' });
+  const world = memoryWorld();
+  world.docs.set('2', { chatId: 2, entryId: 'e9', name: 'Ben K', telegramName: 'Ben', username: null, onRoster: true, joinedAt: Timestamp.now() });
   const code = { token: 'T'.repeat(22), owner: '2', hitman: '42', round: 'r1', mintedAt: 0, state: 'live' as const };
-  const { outcomes, rounds } = memoryRounds(docs, { config: { currentRoundId: 'r1' }, participants: {}, code });
-  const send = testBot(memoryPlayers().players, rounds);
+  const { outcomes, rounds } = memoryRounds(world, { config: { currentRoundId: 'r1' }, participants: {}, code });
+  const send = testBot(world, rounds);
   expect(await send(42, `/start ${code.token}`, 0)).toEqual([]); // the update's date is 0: long before now
   expect(outcomes[0]).toMatchObject({ refusal: 'Scan arrived late', messages: [{ chatId: 42 }, { chatId: 2 }] });
   expect(await send(42, '/start garbage', 0)).toEqual([]);

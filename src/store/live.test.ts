@@ -2,7 +2,6 @@ import { expect, it, vi } from 'vitest';
 import { Firestore } from '@google-cloud/firestore';
 import { liveCache } from './live.ts';
 import { createApp } from '../web/app.ts';
-import type { Players } from './players.ts';
 import type { Namelist } from './namelist.ts';
 import type { Photos } from './photos.ts';
 import type { Rounds } from './rounds.ts';
@@ -11,13 +10,13 @@ import type { Rounds } from './rounds.ts';
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a write to a participant's kills shows in /api/board within one listener update; /api/board reads nothing from Firestore", async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
   const now = Date.now();
-  await db.doc('players/1').set({ chatId: 1, name: 'Ana L', onRoster: true, joinState: 'joined' });
+  await db.doc('players/1').set({ chatId: 1, name: 'Ana L', onRoster: true });
   await db.doc('rounds/r1').set({ mode: 'Deathmatch', state: 'In play', settings: { timeLimitMinutes: 45 }, startedAt: now, endsAt: now + 45 * 60_000, anchorAt: now, anchorRotation: 0, currentRotation: 0, ring: ['1'] });
   await db.doc('rounds/r1/participants/1').set({ state: 'alive', kills: 0, recentHitmen: [] });
   await db.doc('config/current').set({ currentRoundId: 'r1' });
 
-  // The app gets no usable Firestore, Players or Rounds: the board can only come from the cache.
-  const app = createApp({ adminPasscode: 'x', db: {} as Firestore, players: {} as Players, namelist: {} as Namelist, photos: {} as Photos, send: () => {}, rounds: {} as Rounds, cache: liveCache(db) });
+  // The app gets no usable Firestore or Rounds: the board can only come from the cache.
+  const app = createApp({ adminPasscode: 'x', db: {} as Firestore, namelist: {} as Namelist, photos: {} as Photos, rounds: {} as Rounds, cache: liveCache(db) });
   const board = async () => (await app.request('/api/board')).json();
   await vi.waitFor(async () => expect((await board()).mode).toBe('Deathmatch'));
 

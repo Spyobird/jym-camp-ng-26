@@ -24,8 +24,8 @@ const TABLE = {
   Returned: [['In play', 'Paused'], false, 'Deathmatch'],
   'Undo Returned': [['In play', 'Paused'], false, 'Deathmatch'],
   'Confirm result': [['Final arena', 'Wrap-up'], true],
-  Rename: [ALL, false],
-  'Ask again': [ALL, false],
+  'Edit name': [ALL, false],
+  'Ask again': [ALL, true],
   Remove: [ALL, true],
 } satisfies Record<string, Row>;
 

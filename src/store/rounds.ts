@@ -25,7 +25,7 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
       config,
       round,
       participants: Object.fromEntries(participants.map((d) => [d.id, d.data() as Participant])),
-      roster: roster.map((d) => ({ id: d.id, name: d.data().name, chatId: d.data().chatId, awaitingName: d.data().joinState === 'awaitingName' })),
+      roster: roster.map((d) => ({ id: d.id, name: d.data().name, chatId: d.data().chatId, entryId: d.data().entryId })),
       names: Object.fromEntries(everyone.flatMap((d) => (d.data().name ? [[d.id, d.data().name]] : []))),
       deaths: Object.fromEntries(deaths.map((d) => [d.id, d.data() as Death])),
       code,
@@ -37,7 +37,7 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
       const outcome = await db.runTransaction(async (t) => {
         const outcome = command(await read(t, codeToken));
         if ('refusal' in outcome) return outcome;
-        const { roundId, round, participants = {}, deaths = {}, config, code, players = {} } = outcome;
+        const { roundId, round, participants = {}, deaths = {}, config, code, players = {}, namelist = {} } = outcome;
         // One live code per owner: a new live code cancels the owner's earlier live ones. Read before any write.
         const codes = db.collection('codes');
         const live = code?.state === 'live' ? (await t.get(codes.where('owner', '==', code.owner).where('state', '==', 'live'))).docs : [];
@@ -52,6 +52,7 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
         }
         if (config) t.set(db.doc('config/current'), config, { merge: true });
         for (const [id, p] of Object.entries(players)) t.set(db.doc(`players/${id}`), p, { merge: true });
+        for (const [id, e] of Object.entries(namelist)) t.set(db.doc(`namelist/${id}`), e, { merge: true });
         return outcome;
       });
       if (outcome.messages) send(outcome.messages);

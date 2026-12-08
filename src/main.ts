@@ -19,13 +19,12 @@ function setting(name: string) {
 
 // With FIRESTORE_EMULATOR_HOST set, the client talks to the emulator.
 const db = new Firestore({ projectId: setting('FIRESTORE_PROJECT_ID') });
-const players = playerStore(db);
+const cache = liveCache(db); // before the bot, which searches its Namelist
 const rounds = roundStore(db, (messages) => queue.send(messages)); // the queue needs the bot, which needs rounds
-const bot = createBot(setting('BOT_TOKEN'), players, rounds);
+const bot = createBot(setting('BOT_TOKEN'), playerStore(db), rounds, cache);
 const queue = createSendQueue(bot.api, (m) => recordTargetSent(db, m), (m) => targetsHeld(db, m), () => rounds.current());
-const cache = liveCache(db);
 startDriver(() => cache.state().round, rounds, () => queue.resend()); // the re-send runs after the driver's boot run
-const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, players, namelist: namelistStore(db), photos: photoStore(db), send: (messages) => queue.send(messages), rounds, cache });
+const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, namelist: namelistStore(db), photos: photoStore(db), rounds, cache });
 await startTransport(bot, app, process.env); // before serve: it adds the webhook route
 const port = Number(process.env.PORT ?? 3000);
 serve({ fetch: app.fetch, port }, () => console.log(`Night Game on http://localhost:${port} (/admin, /board)`));

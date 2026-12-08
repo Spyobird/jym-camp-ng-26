@@ -1,11 +1,11 @@
 import type { Outbound } from '../bot/sendQueue.ts';
-import { joined, lateJoinerClosed, lateJoinerDeathmatch, removedFromRoster } from '../bot/messages.ts';
+import { askAgain, joined, lateJoinerClosed, lateJoinerDeathmatch, removedFromRoster } from '../bot/messages.ts';
 import { repairRing } from './death.ts';
 import { stopAtLastAlive } from './living.ts';
 import type { Game, Outcome, Participant, Round } from './round.ts';
 
-// A name accepted on a first join (or a comeback after Remove): the Round state at that moment decides the reply and
-// the participant to write (spec, Join flow: Name prompt). A Deathmatch late joiner is waiting, for the next Rotation;
+// A claimed Namelist entry (a first join, or a comeback after Remove): the Round state at that moment decides the reply and
+// the participant to write (spec, Join flow: Joined confirmation). A Deathmatch late joiner is waiting, for the next Rotation;
 // a removed participant keeps their Kills (default, Open questions admin 16). In Battle Royale or any Wrap-up the
 // player is Not in this Round: no participant, or one that stays removed.
 export function joinRound(round: Round | undefined, participant: Participant | undefined, name: string): { reply: string; participant?: Participant } {
@@ -14,16 +14,18 @@ export function joinRound(round: Round | undefined, participant: Participant | u
   return { reply: lateJoinerDeathmatch(name), participant: { kills: 0, recentHitmen: [], ...participant, state: 'waiting', returnedAt: null } };
 }
 
-// Remove, any time and in any player state: off the Roster with any name wait cleared, the participant (if any) removed,
-// and an In-ring player's ring repaired as at a death, with no death record and no Kill.
-export function removePlayer(game: Game, playerId: string, now: number): Outcome {
+// Remove, any time and in any player state: off the Roster with the claim on their Namelist entry released, the participant
+// (if any) removed, and an In-ring player's ring repaired as at a death, with no death record and no Kill.
+// Ask again is the same Remove with the Ask again message.
+export function removePlayer(game: Game, playerId: string, now: number, asked = false): Outcome {
   const player = game.roster.find((p) => p.id === playerId);
   if (!player) return { refusal: 'Not on the Roster.' };
   const roundId = game.config?.currentRoundId ?? '';
   const round = game.round;
   const participants: Record<string, Partial<Participant>> = game.participants[playerId] ? { [playerId]: { state: 'removed' } } : {};
-  const messages: Outbound[] = [{ playerId, roundId, chatId: player.chatId, text: removedFromRoster() }];
-  const outcome = { roundId, players: { [playerId]: { onRoster: false, joinState: 'removed' as const } }, participants, messages };
+  const messages: Outbound[] = [{ playerId, roundId, chatId: player.chatId, text: asked ? askAgain() : removedFromRoster() }];
+  const namelist = player.entryId ? { [player.entryId]: { claimedBy: null } } : {};
+  const outcome = { roundId, players: { [playerId]: { onRoster: false, entryId: null } }, namelist, participants, messages };
   if (!round?.ring.includes(playerId)) return stopAtLastAlive(game, outcome, now); // a Waiting player was living too
 
   const { ring, messages: inherited } = repairRing(game, playerId, participants);

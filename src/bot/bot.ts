@@ -3,9 +3,11 @@ import { Bot } from 'grammy';
 import type { Context } from 'grammy';
 import { showMyCode } from '../engine/code.ts';
 import { scan } from '../engine/scan.ts';
-import type { Players } from '../store/players.ts';
+import type { Account, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
-import { askAgain, joinPrompt, nameAcceptedAfterAskAgain, nameTaken } from './messages.ts';
+import type { Live } from '../store/live.ts';
+import { searchNamelist } from '../store/namelist.ts';
+import { alreadyClaimed, alreadyOnRoster, isThisYou, joinPrompt, noMatch, saidNo, tooManyMatches, whichOne } from './messages.ts';
 import { showMyCodeButton } from './sendQueue.ts';
 
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
@@ -13,7 +15,7 @@ export const newToken = () => randomBytes(16).toString('base64url');
 
 const STALE_CODE_REQUEST_MS = 2 * 60_000;
 
-export function createBot(token: string, players: Players, rounds: Rounds) {
+export function createBot(token: string, players: Players, rounds: Rounds, cache: Live) {
   const bot = new Bot(token);
 
   // Private chats only: a /start in a group would store the group as the player's chat.
@@ -33,26 +35,65 @@ export function createBot(token: string, players: Players, rounds: Rounds) {
     await code(ctx);
   });
 
+  // The bot keeps no join state: whether an account is on the Roster comes from the live cache, and the claim's
+  // transaction re-checks it. An old update is judged against the state when it is handled.
+  const onRoster = (ctx: Context) => cache.state().roster.find((p) => p.id === String(ctx.from!.id));
+  const account = (ctx: Context): Account => ({
+    userId: String(ctx.from!.id),
+    chatId: ctx.chat!.id,
+    telegramName: [ctx.from!.first_name, ctx.from!.last_name].filter(Boolean).join(' '),
+    username: ctx.from!.username ?? null,
+  });
+  const askIsThisYou = (ctx: Context, entryId: string) => {
+    const entry = cache.state().namelist[entryId];
+    if (!entry) return ctx.reply(noMatch()); // a button for a vanished entry
+    const buttons = [[{ text: 'Yes', callback_data: `yes:${entryId}` }, { text: 'No', callback_data: 'no' }]];
+    return ctx.reply(isThisYou(entry.name), { reply_markup: { inline_keyboard: buttons } });
+  };
+
   // A /start payload is a scan, from anyone; both phones hear back through the send queue. The tap time is the
-  // message date. Without a payload it is a join; on the Roster already: no reply.
+  // message date. Without a payload it is the Join prompt; on the Roster already: no reply.
   bot.command('start', async (ctx) => {
     if (ctx.match) {
       const scanner = { scannerId: String(ctx.from!.id), scannerChatId: ctx.chat.id, tapAt: ctx.msg.date * 1000, now: Date.now() };
       await rounds.runCommand((game) => scan(game, scanner), ctx.match);
       return;
     }
-    if (!(await players.startJoin(String(ctx.from!.id), ctx.chat.id))) return;
-    await ctx.reply(joinPrompt());
+    if (!onRoster(ctx)) await ctx.reply(joinPrompt());
   });
 
+  // Typed text from an account not on the Roster is a name search on the Namelist (spec, Join flow, Name search).
   bot.on('message:text', async (ctx) => {
-    if (ctx.msg.text.startsWith('/')) return; // a command is never a name
-    const decision = await players.submitName(String(ctx.from.id), ctx.msg.text);
-    if (decision.result === 'empty') await ctx.reply(decision.askedAgain ? askAgain() : joinPrompt());
-    if (decision.result === 'taken') await ctx.reply(nameTaken(decision.holder));
-    if (decision.result === 'accepted' && decision.askedAgain) await ctx.reply(nameAcceptedAfterAskAgain(decision.name));
-    // The reply was chosen by the Round state when the name was accepted (Joined, or a late joiner's).
-    else if (decision.result === 'accepted') await ctx.reply(decision.reply!, { reply_markup: showMyCodeButton });
+    if (ctx.msg.text.startsWith('/') || onRoster(ctx)) return; // a command is never a name
+    const namelist = cache.state().namelist;
+    const answer = searchNamelist(ctx.msg.text, namelist);
+    if (answer.result === 'one') await askIsThisYou(ctx, answer.id);
+    if (answer.result === 'several') {
+      const buttons = answer.ids.map((id) => [{ text: namelist[id].name, callback_data: `pick:${id}` }]);
+      await ctx.reply(whichOne(), { reply_markup: { inline_keyboard: buttons } });
+    }
+    if (answer.result === 'tooMany') await ctx.reply(tooManyMatches());
+    if (answer.result === 'claimed') {
+      await players.flag(account(ctx), answer.ids);
+      await ctx.reply(alreadyClaimed());
+    }
+    if (answer.result === 'none') await ctx.reply(noMatch());
+  });
+
+  // The join buttons: pick:<entryId>, yes:<entryId>, no. The entry ID pattern keeps the data a valid document path.
+  bot.callbackQuery(/^(?:(pick|yes):([\w-]+)|no)$/, async (ctx) => {
+    await ctx.answerCallbackQuery().catch((err) => console.error('answerCallbackQuery failed:', err));
+    const player = onRoster(ctx);
+    if (player) return ctx.reply(alreadyOnRoster(player.name));
+    const [, action, entryId] = ctx.match;
+    if (!action) return ctx.reply(saidNo());
+    if (action === 'pick') return askIsThisYou(ctx, entryId);
+    const decision = await players.claim(account(ctx), entryId);
+    if (decision.result === 'badEntry') await ctx.reply(noMatch());
+    if (decision.result === 'onRoster') await ctx.reply(alreadyOnRoster(decision.name));
+    if (decision.result === 'alreadyClaimed') await ctx.reply(alreadyClaimed());
+    // The Round state when the entry was claimed chose the reply (Joined, or a late joiner's).
+    if (decision.result === 'joined') await ctx.reply(decision.reply, { reply_markup: showMyCodeButton });
   });
 
   bot.catch((err) => console.error('Bot handler failed:', err.error));

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Firestore } from '@google-cloud/firestore';
-import { checkEntryName, nameKey, namelistStore, newEntry, parseCsv, planImport } from './namelist.ts';
+import { checkEntryName, nameKey, namelistStore, newEntry, parseCsv, planImport, searchNamelist } from './namelist.ts';
 
 const sarah = { e1: newEntry('Sarah T') };
 
@@ -59,6 +59,37 @@ it("name rule: another entry's name in another case and spacing is refused, nami
   expect(checkEntryName('  ', sarah)).toEqual({ result: 'empty' });
   expect(checkEntryName('x'.repeat(61), sarah)).toEqual({ result: 'tooLong' });
   expect(checkEntryName(` ${'é'.repeat(60)} `, {})).toMatchObject({ result: 'accepted' });
+});
+
+// Entries from names; claimed names are held by account '9'.
+const namelistOf = (names: string[], claimed: string[] = []) =>
+  Object.fromEntries(names.map((name) => [name, { ...newEntry(name), claimedBy: claimed.includes(name) ? '9' : null }]));
+
+it('match rule: the whole name or any word starts with the typed text, ignoring case and extra spaces', () => {
+  const john = namelistOf(['John Doe']);
+  for (const typed of ['john', 'John D', 'doe', '  JOHN    d ']) expect(searchNamelist(typed, john)).toEqual({ result: 'one', id: 'John Doe' });
+  for (const typed of ['ohn', 'Doe John']) expect(searchNamelist(typed, john)).toEqual({ result: 'none' });
+});
+
+it('under 3 characters: Too many matches unless it is an entry\'s whole name; nothing is offered as claimed', () => {
+  const entries = namelistOf(['John Doe', 'Joan K']);
+  expect(searchNamelist('jo', entries)).toEqual({ result: 'tooMany' });
+  expect(searchNamelist('jo', namelistOf(['John Doe', 'Joan K'], ['John Doe', 'Joan K']))).toEqual({ result: 'tooMany' }); // flags nothing
+  expect(searchNamelist(' jo ', namelistOf(['John Doe', 'Jo']))).toEqual({ result: 'one', id: 'Jo' });
+});
+
+it('search answer by unclaimed matches: one, two to eight in name order, more than eight, only claimed, none', () => {
+  const smiths = (n: number) => Array.from({ length: n }, (_, i) => `Kid${i} Smith`);
+  expect(searchNamelist('smith', namelistOf(smiths(1)))).toEqual({ result: 'one', id: 'Kid0 Smith' });
+  expect(searchNamelist('smith', namelistOf(['Zed Smith', 'Amy Smith']))).toEqual({ result: 'several', ids: ['Amy Smith', 'Zed Smith'] });
+  expect(searchNamelist('smith', namelistOf(smiths(8)))).toEqual({ result: 'several', ids: smiths(8) });
+  expect(searchNamelist('smith', namelistOf(smiths(9)))).toEqual({ result: 'tooMany' });
+  expect(searchNamelist('smith', namelistOf(['Amy Smith', 'Zed Smith'], ['Amy Smith', 'Zed Smith']))).toEqual({ result: 'claimed', ids: ['Amy Smith', 'Zed Smith'] });
+  expect(searchNamelist('smith', namelistOf(['Amy Smith']))).toMatchObject({ result: 'one' });
+  expect(searchNamelist('jones', namelistOf(['Amy Smith']))).toEqual({ result: 'none' });
+  // A claimed entry is never offered: one unclaimed match beside a claimed one is Is this you? for the unclaimed one.
+  expect(searchNamelist('smith', namelistOf(['Amy Smith', 'Zed Smith'], ['Amy Smith']))).toEqual({ result: 'one', id: 'Zed Smith' });
+  expect(searchNamelist('smith', namelistOf([...smiths(3), 'Amy Smith'], ['Amy Smith']))).toEqual({ result: 'several', ids: smiths(3) });
 });
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store

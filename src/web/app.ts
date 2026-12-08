@@ -5,12 +5,9 @@ import { bodyLimit } from 'hono/body-limit';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Firestore } from '@google-cloud/firestore';
 import { readConfigCurrent } from '../store/config.ts';
-import type { Players } from '../store/players.ts';
 import { MAX_NAME } from '../store/namelist.ts';
 import type { NameCheck, Namelist } from '../store/namelist.ts';
 import type { Photos } from '../store/photos.ts';
-import { askAgain } from '../bot/messages.ts';
-import type { Outbound } from '../bot/sendQueue.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { boardView } from '../engine/board.ts';
@@ -34,8 +31,6 @@ const SESSION_SECONDS = 24 * 60 * 60;
 const MAX_PHOTO_BYTES = 700 * 1024; // the desk page sends 800 px at quality 0.8, typically under 150 KB
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
-type Send = (messages: Outbound[]) => void; // the send queue's send
-
 // A death as the HQ desk shows it; puller is null for "no Kill".
 const deathView = (names: Record<string, string>, d: Death) => ({
   playerId: d.playerId,
@@ -58,19 +53,15 @@ const nameAnswer = (check: NameCheck) =>
 export function createApp({
   adminPasscode,
   db,
-  players,
   namelist,
   photos,
-  send,
   rounds,
   cache,
 }: {
   adminPasscode: string;
   db: Firestore;
-  players: Players;
   namelist: Namelist;
   photos: Photos;
-  send: Send;
   rounds: Rounds;
   cache: Live;
 }) {
@@ -100,16 +91,21 @@ export function createApp({
   // What the admin panel shows, from the listener cache: no Firestore read per poll.
   app.get('/api/admin/state', (c) => {
     const game = cache.state();
-    const { roster, round, participants, config, names, deaths } = game;
+    const { roster, round, participants, config, names, deaths, players, namelist: entries } = game;
     const live = round?.state === 'Ended' ? undefined : round;
     const state = panelState(live ?? null);
     const clockRuns = live?.state === 'In play' || live?.state === 'Safe period';
     // The "Who pulled them?" choices for a player.
     const hitmen = (id: string) => recentHitmenOf(game, id).map((e) => ({ id: e.hitmanId, name: names[e.hitmanId] ?? '', rotation: e.rotation }));
     return c.json({
-      roster: roster.map(({ id, name }) => ({
+      // photoAt and the Telegram account sit beside the Namelist name, so a wrong claim shows at a glance.
+      roster: roster.map(({ id, name, entryId }) => ({
         id,
         name,
+        entryId,
+        photoAt: (entryId && entries[entryId]?.photoAt) ?? null,
+        telegramName: players[id]?.telegramName,
+        username: players[id]?.username,
         // A Roster player with no participant, or a removed one, is Not in this Round.
         state: live && (participants[id] && participants[id].state !== 'removed' ? participants[id].state : 'waiting for the next Round'),
         // The "Who pulled them?" choices, for a player who can be entered dead.
@@ -133,7 +129,14 @@ export function createApp({
       lastSettings: config?.lastSettings ?? {},
       // until the next Start: the Deathmatch ranking, or the Battle Royale winner's name (null: no winner)
       lastResult: round?.state !== 'Ended' || !round.result ? undefined : Array.isArray(round.result) ? round.result : { winner: round.result.winnerId && (names[round.result.winnerId] ?? '') },
-      namelist: Object.entries(game.namelist).map(([id, e]) => ({ id, name: e.name, joined: false, photoAt: e.photoAt ?? null })), // nobody claims an entry until ticket 45
+      // account: the claiming Telegram account, null for not joined; flags: refused claims not yet dismissed.
+      namelist: Object.entries(entries).map(([id, e]) => ({
+        id,
+        name: e.name,
+        photoAt: e.photoAt ?? null,
+        account: e.claimedBy ? { telegramName: players[e.claimedBy]?.telegramName ?? '', username: players[e.claimedBy]?.username ?? null } : null,
+        flags: e.claimFlags ?? [],
+      })),
     });
   });
 
@@ -156,6 +159,13 @@ export function createApp({
     if (check.result === 'unknown') return c.json({ error: 'No such Namelist entry.' }, 404);
     const { body, status } = nameAnswer(check);
     return c.json(body, status);
+  });
+
+  // Dismiss flag: { at } names the flag. Ask again and Remove never clear flags.
+  app.post('/api/admin/namelist/:id/flags/dismiss', async (c) => {
+    const { at } = await c.req.json().catch(() => ({}));
+    if (typeof at !== 'number') return c.json({ error: 'Which flag?' }, 400);
+    return (await namelist.dismissFlag(c.req.param('id'), at)) ? c.json({ ok: true }) : c.json({ error: 'No such Namelist entry.' }, 404);
   });
 
   // Take photo: the body is the shrunk JPEG. A retake replaces it; nobody is messaged.
@@ -273,28 +283,16 @@ export function createApp({
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 
-  // Rename: refused for an empty name or another Roster player's name; messages nobody.
-  app.post('/api/admin/players/:id/rename', async (c) => {
-    const { name } = await c.req.json().catch(() => ({}));
-    const check = await players.rename(c.req.param('id'), typeof name === 'string' ? name : '');
-    if (check.result === 'ignored') return c.json({ error: 'Not on the Roster.' }, 404);
-    if (check.result === 'empty') return c.json({ error: 'Type a name.' }, 400);
-    if (check.result === 'taken') return c.json({ error: `${check.holder} already has that name.` }, 409);
-    return c.json({ ok: true });
-  });
-
-  // Remove: off the Roster at once, in any state; an In-ring player's ring is repaired as at a death, with no Kill.
+  // Remove: off the Roster at once, in any state, releasing the claim; an In-ring player's ring is repaired as at a death,
+  // with no Kill. Ask again is the same Remove with the Ask again message.
   app.post('/api/admin/players/:id/remove', async (c) => {
     const outcome = await rounds.runCommand((game) => removePlayer(game, c.req.param('id'), Date.now()));
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 
   app.post('/api/admin/players/:id/ask-again', async (c) => {
-    const playerId = c.req.param('id');
-    const chatId = await players.askAgain(playerId);
-    if (chatId === undefined) return c.json({ error: 'Not on the Roster.' }, 404);
-    send([{ playerId, roundId: cache.state().config?.currentRoundId ?? '', chatId, text: askAgain() }]);
-    return c.json({ ok: true });
+    const outcome = await rounds.runCommand((game) => removePlayer(game, c.req.param('id'), Date.now(), true));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 
   // The TV board, open to anyone (no passcode), from the listener cache.

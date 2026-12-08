@@ -1,45 +1,50 @@
 import { expect, it } from 'vitest';
-import { Firestore } from '@google-cloud/firestore';
-import { checkName, decideName, playerStore } from './players.ts';
+import { Firestore, Timestamp } from '@google-cloud/firestore';
+import { decideClaim, playerStore } from './players.ts';
 import type { Player } from './players.ts';
+import { newEntry } from './namelist.ts';
+import type { Round } from '../engine/round.ts';
 
-const awaiting: Player = { chatId: 1, onRoster: false, joinState: 'awaitingName' };
-const sarah = { id: '7', chatId: 7, name: 'Sarah T', nameKey: 'saraht', onRoster: true, joinState: 'joined' as const };
+const JOINED = "🕶 You're on the books, John Doe.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.";
+const john = newEntry('John Doe');
+const ana: Player = { chatId: 7, entryId: 'e2', name: 'Ana L', telegramName: 'Ana', username: null, onRoster: true, joinedAt: Timestamp.now() };
 
-it("refuses a name matching another Roster player's nameKey, naming the holder", () => {
-  expect(decideName('1', 'sarah t', awaiting, [sarah])).toEqual({ result: 'taken', holder: 'Sarah T', askedAgain: false });
-  expect(decideName('1', 'SarahT', awaiting, [sarah])).toEqual({ result: 'taken', holder: 'Sarah T', askedAgain: false });
+it("claim decision: an unclaimed entry and a new account are claimed with joinRound's reply", () => {
+  expect(decideClaim('1', john, undefined, undefined, undefined)).toEqual({ result: 'joined', reply: JOINED });
+  expect(decideClaim('1', john, { ...ana, onRoster: false, entryId: null }, undefined, undefined)).toEqual({ result: 'joined', reply: JOINED }); // removed earlier
+  const inPlay = { mode: 'Deathmatch', state: 'In play', ring: [] } as unknown as Round;
+  expect(decideClaim('1', john, undefined, inPlay, undefined)).toMatchObject({ result: 'joined', participant: { state: 'waiting', kills: 0 } });
 });
 
-it("does not count the player's own current name, an off-Roster player's name, or a near-match", () => {
-  expect(decideName('7', 'Sarah T', { ...sarah, joinState: 'awaitingName' }, [sarah]).result).toBe('accepted');
-  expect(decideName('1', 'Sarah T', awaiting, [{ ...sarah, onRoster: false }]).result).toBe('accepted');
-  expect(decideName('1', 'Sarah Tan', awaiting, [sarah])).toEqual({ result: 'accepted', name: 'Sarah Tan', nameKey: 'sarahtan', askedAgain: false });
+it('claim decision: an entry claimed by another account is Already claimed; an account on the Roster gets its name; no entry is Bad entry', () => {
+  expect(decideClaim('1', { ...john, claimedBy: '2' }, undefined, undefined, undefined)).toEqual({ result: 'alreadyClaimed' });
+  expect(decideClaim('7', john, ana, undefined, undefined)).toEqual({ result: 'onRoster', name: 'Ana L' });
+  expect(decideClaim('7', { ...john, claimedBy: '2' }, ana, undefined, undefined)).toEqual({ result: 'onRoster', name: 'Ana L' });
+  expect(decideClaim('1', undefined, undefined, undefined, undefined)).toEqual({ result: 'badEntry' });
 });
 
-it('trims the name; an empty one is refused; not awaiting a name is ignored', () => {
-  expect(decideName('1', '  Ana L \n', awaiting, [])).toEqual({ result: 'accepted', name: 'Ana L', nameKey: 'anal', askedAgain: false });
-  expect(decideName('1', '   ', awaiting, [])).toEqual({ result: 'empty', askedAgain: false });
-  expect(decideName('1', 'Ana L', undefined, [])).toEqual({ result: 'ignored' });
-  expect(decideName('7', 'Ana L', sarah, [])).toEqual({ result: 'ignored' });
-});
-
-it('a retype after Ask again is flagged askedAgain', () => {
-  expect(decideName('7', 'Sarah T', { ...sarah, joinState: 'awaitingName' }, [sarah])).toMatchObject({ result: 'accepted', askedAgain: true });
-});
-
-it("a GM rename to another Roster player's name in another case and spacing is refused, naming the holder; own name is fine", () => {
-  expect(checkName('1', '  sARAH   t', [sarah])).toEqual({ result: 'taken', holder: 'Sarah T' });
-  expect(checkName('7', 'sarah t', [sarah])).toEqual({ result: 'accepted', name: 'sarah t', nameKey: 'saraht' });
-  expect(checkName('7', ' ', [sarah])).toEqual({ result: 'empty' });
-});
+const account = (id: string) => ({ userId: id, chatId: Number(id), telegramName: `User ${id}`, username: null });
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
-it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two accounts submitting the same name at once leave exactly one on the Roster', async () => {
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two accounts claiming one entry at once leave one claim and one flag', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
+  await db.doc('namelist/e1').set(newEntry('John Doe'));
   const players = playerStore(db);
-  await Promise.all([players.startJoin('1', 1), players.startJoin('2', 2)]);
-  const results = await Promise.all([players.submitName('1', 'Ana L'), players.submitName('2', 'ana l')]);
-  expect(results.map((r) => r.result).sort()).toEqual(['accepted', 'taken']);
-  expect((await db.collection('players').where('onRoster', '==', true).get()).size).toBe(1);
+  const results = await Promise.all([players.claim(account('1'), 'e1'), players.claim(account('2'), 'e1')]);
+  expect(results.map((r) => r.result).sort()).toEqual(['alreadyClaimed', 'joined']);
+  const entry = (await db.doc('namelist/e1').get()).data()!;
+  expect(entry.claimFlags).toHaveLength(1);
+  expect((await db.collection('players').where('onRoster', '==', true).get()).docs.map((d) => d.id)).toEqual([entry.claimedBy]);
+});
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('one account claiming two entries at once claims one', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  await db.doc('namelist/e1').set(newEntry('John Doe'));
+  await db.doc('namelist/e2').set(newEntry('Jane Doe'));
+  const players = playerStore(db);
+  const results = await Promise.all([players.claim(account('1'), 'e1'), players.claim(account('1'), 'e2')]);
+  expect(results.map((r) => r.result).sort()).toEqual(['joined', 'onRoster']);
+  const claimed = (await db.collection('namelist').where('claimedBy', '==', '1').get()).docs.map((d) => d.id);
+  expect(claimed).toHaveLength(1);
+  expect((await db.doc('players/1').get()).data()).toMatchObject({ entryId: claimed[0], onRoster: true });
 });

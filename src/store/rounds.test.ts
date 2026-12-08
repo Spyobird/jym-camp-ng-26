@@ -15,7 +15,7 @@ import { startBattleRoyale } from '../engine/battleRoyale.ts';
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Start at once start exactly one Round; the second is refused with the current state', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
-  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true });
   const sent: Outbound[] = [];
   const rounds = roundStore(db, (messages) => sent.push(...messages));
   const start = () => rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
@@ -32,7 +32,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Start at once 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Show my code stores the mint-time Hitman, Round and mintedAt; a second tap cancels the first code', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
-  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true });
   const sent: Outbound[] = [];
   const rounds = roundStore(db, (messages) => sent.push(...messages));
   const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
@@ -52,7 +52,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Show my code stores the mint-ti
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Confirm result at once give one result and one set of messages; the next Start gives everyone zero Kills', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
-  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true });
   const sent: Outbound[] = [];
   const rounds = roundStore(db, (messages) => sent.push(...messages));
   const start = () => rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
@@ -77,7 +77,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Confirm result
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a scan and an HQ-style recordDeath of the same player at once record one death and one Kill', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
-  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true });
   const rounds = roundStore(db, () => {});
   const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
   if ('refusal' in start) throw new Error(start.refusal);
@@ -104,7 +104,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a scan and an HQ-style recordDe
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs entering the same death at once record one death and one Kill; the second is shown the first record', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
-  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true });
   const rounds = roundStore(db, () => {});
   const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
   if ('refusal' in start) throw new Error(start.refusal);
@@ -121,7 +121,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs entering the same death
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Remove and a scan of the same player at once repair the ring once', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
-  for (const id of ['1', '2', '3', '4']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  for (const id of ['1', '2', '3', '4']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true });
   const rounds = roundStore(db, () => {});
   const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
   if ('refusal' in start) throw new Error(start.refusal);
@@ -138,13 +138,13 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Remove and a scan of the same
   const game = await rounds.current();
   expect(game.round!.ring).toEqual([hitman, next, last]);
   expect(game.participants[owner].state).toBe('removed');
-  expect((await db.doc(`players/${owner}`).get()).data()).toMatchObject({ onRoster: false, joinState: 'removed' });
+  expect((await db.doc(`players/${owner}`).get()).data()).toMatchObject({ onRoster: false, entryId: null });
 });
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Revive on the same player at once give one Revive and one count change', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
-  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true });
   const sent: Outbound[] = [];
   const rounds = roundStore(db, (messages) => sent.push(...messages));
   const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
@@ -165,7 +165,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Revive on the 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Deathmatch Round confirmed, then a Battle Royale Round started: the Roster carries over and every Kill count starts at zero', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
-  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true });
   const rounds = roundStore(db, () => {});
   const first = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
   if ('refusal' in first) throw new Error(first.refusal);

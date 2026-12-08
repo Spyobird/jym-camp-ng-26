@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { availableControls } from './controls.ts';
 import type { Mode, PanelState } from './phase.ts';
 
-const CONFIRM_TAP = ['Start Round', 'End Round now', 'Start Final arena', 'Confirm result', 'Remove'];
-const ROSTER = ['Rename', 'Ask again', 'Remove'];
+const CONFIRM_TAP = ['Start Round', 'End Round now', 'Start Final arena', 'Confirm result', 'Ask again', 'Remove'];
+const ROSTER = ['Edit name', 'Ask again', 'Remove'];
 
 // Every cell of the spec's table, written out per mode, with no Final arena trigger pending.
 const EXPECTED: Record<Mode, Record<PanelState, string[]>> = {

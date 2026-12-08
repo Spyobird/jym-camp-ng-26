@@ -23,11 +23,8 @@ const refusal = (text: string) => ({ refusal: text });
 const NO_KILL = '🕶 Nobody is fair game right now. If your sash was pulled before the stop, report to HQ.';
 const DOWN = "💀 You're already down. Nothing to show.";
 
-it('refuses each state with its line, in order; not joined and awaiting a name get no reply', () => {
+it('refuses each state with its line, in order; not joined gets no reply', () => {
   expect(tap(game(), '9')).toEqual(refusal(''));
-  const awaiting = game();
-  awaiting.roster[1].awaitingName = true;
-  expect(tap(awaiting)).toEqual(refusal(''));
   expect(tap(game({ round: undefined, config: {} }))).toEqual(refusal("🕶 No Round is running. You're on the books as Ben K."));
   expect(tap(game({ round: round({ state: 'Ended' }) }))).toEqual(refusal("🕶 No Round is running. You're on the books as Ben K."));
   const dead = { ...alive, state: 'dead' } as const;

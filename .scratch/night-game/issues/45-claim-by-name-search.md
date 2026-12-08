@@ -1,7 +1,7 @@
 # Join by claiming a Namelist entry (name search); Ask again becomes a Remove
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 43
 
 ## Goal
@@ -87,18 +87,18 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: "jo" gets Too many matches and flags nothing; "jo" still matches an entry named exactly "Jo".
-- [ ] Unit test, match rule: "john", "John D" and "doe" match "John Doe"; "ohn" and "Doe John" do not; extra spaces in the typed text are ignored.
-- [ ] Unit test, search answer: one, two, eight, nine, only-claimed and no matches give the right reply; claimed entries are never offered.
-- [ ] Unit test, claim decision: unclaimed entry and new account → claimed with `joinRound`'s reply; entry claimed by another → Already claimed and one flag; account on the Roster → Already on the Roster with its name; unknown entry → Bad entry.
-- [ ] Bot test (stand-ins, stubbed API): type a name → Is this you? → No → Said no; type again → Yes → Joined with [Show my code]; the account is on the Roster.
-- [ ] Bot test: several matches → Which one is you? with one `pick:` button each; a button → Is this you?.
-- [ ] Bot test: a join button from an account on the Roster → Already on the Roster.
-- [ ] Engine test: Remove and Ask again write `entryId: null`, `onRoster: false` and the entry's `claimedBy: null`; Ask again sends the Ask again message, Remove the Removed message; an In-ring player's Hitman inherits as before.
-- [ ] Route test: Edit name on a claimed entry updates the player's name copy; Dismiss flag removes that one flag; the rename route is gone.
+- [x] Unit test: "jo" gets Too many matches and flags nothing; "jo" still matches an entry named exactly "Jo".
+- [x] Unit test, match rule: "john", "John D" and "doe" match "John Doe"; "ohn" and "Doe John" do not; extra spaces in the typed text are ignored.
+- [x] Unit test, search answer: one, two, eight, nine, only-claimed and no matches give the right reply; claimed entries are never offered.
+- [x] Unit test, claim decision: unclaimed entry and new account → claimed with `joinRound`'s reply; entry claimed by another → Already claimed and one flag; account on the Roster → Already on the Roster with its name; unknown entry → Bad entry.
+- [x] Bot test (stand-ins, stubbed API): type a name → Is this you? → No → Said no; type again → Yes → Joined with [Show my code]; the account is on the Roster.
+- [x] Bot test: several matches → Which one is you? with one `pick:` button each; a button → Is this you?.
+- [x] Bot test: a join button from an account on the Roster → Already on the Roster.
+- [x] Engine test: Remove and Ask again write `entryId: null`, `onRoster: false` and the entry's `claimedBy: null`; Ask again sends the Ask again message, Remove the Removed message; an In-ring player's Hitman inherits as before.
+- [x] Route test: Edit name on a claimed entry updates the player's name copy; Dismiss flag removes that one flag; the rename route is gone.
 - [ ] Emulator tests written (skip without `FIRESTORE_EMULATOR_HOST`): two accounts claiming one entry at once leave one claim and one flag; one account claiming two entries at once claims one. Unticked until run.
-- [ ] `grep` finds no `submitName`, `startJoin`, `joinState`, `awaitingName`, `nameTaken` or `checkName` in `src/` or `web/`.
-- [ ] Manual, Chrome against the app with stand-ins: the Namelist shows the claiming account and a flag; Dismiss clears it; Ask again needs a confirm tap and the entry shows not joined after it.
+- [x] `grep` finds no `submitName`, `startJoin`, `joinState`, `awaitingName`, `nameTaken` or `checkName` in `src/` or `web/`.
+- [x] Manual, Chrome against the app with stand-ins: the Namelist shows the claiming account and a flag; Dismiss clears it; Ask again needs a confirm tap and the entry shows not joined after it.
 - [ ] Manual on localhost with real Telegram is the human's (checklist section 2, ticket 41).
 
 ## Open questions
@@ -110,3 +110,18 @@ In [spec.md](../spec.md):
 - **New join wording** (Namelist and photos 8): does not block; carry the "(draft)" lines as written.
 - **`/start` and text from a Roster player** (Telegram bot 7): does not block; keep the default (no reply).
 - **A removed player who rejoins mid-Round keeps their Kills** (Admin 16): does not block; `joinRound` already keeps them.
+
+## Comments
+
+2026-12-08: Built.
+
+- **Claim**: `src/store/players.ts` has `Player` (`chatId, entryId, name, telegramName, username, onRoster, joinedAt`), `Account` (`userId, chatId, telegramName, username`), the pure `decideClaim(userId, entry, player, round, participant)` → `badEntry` / `onRoster {name}` / `alreadyClaimed` / `joined {reply, participant?}`, and `playerStore(db)` with `claim(account, entryId)` (one transaction: reads the entry, `players/{userId}`, `config/current`, the Round and the participant; writes `claimedBy`, the player document and any participant, or appends a flag with `FieldValue.arrayUnion`) and `flag(account, entryIds)` (one batch: a flag on each claimed match of a search). Ticket 46's join link can call `players.claim` and send Bad join link for `badEntry`.
+- **Search**: `searchNamelist(typed, entries)` in `src/store/namelist.ts` → `one {id}` / `several {ids}` (name order) / `tooMany` / `claimed {ids}` / `none`. Under 3 characters, only an entry whose whole name it is matches (so "jo" finds only "Jo"). Any other short text is `tooMany`. That is my reading of "unless it is an entry's whole name".
+- **Bot**: `createBot(token, players, rounds, cache)`. Whether an account is on the Roster comes from the live cache; `claim` re-checks it in its transaction. Is this you? is text only, with `yes:<id>` and `no` buttons, sent by `askIsThisYou` in `src/bot/bot.ts`. Ticket 47 adds the photo there and to Joined. The callback pattern `/^(?:(pick|yes):([\w-]+)|no)$/` keeps the entry ID a safe document path.
+- **Remove and Ask again**: `removePlayer(game, playerId, now, asked = false)` writes `players: {onRoster: false, entryId: null}` and `namelist: {[entryId]: {claimedBy: null}}` (`Outcome.namelist`, merged by `runCommand`). `Game.roster` entries carry an optional `entryId`.
+- **Routes**: `POST /api/admin/players/:id/ask-again` runs through `runCommand` (409 when not on the Roster). Added `POST /api/admin/namelist/:id/flags/dismiss` with `{at}` (400 without a number, 404 for an unknown entry). Deleted `POST /api/admin/players/:id/rename`. Edit name also writes `players/{claimedBy}.name` in its transaction. `createApp` no longer takes `players` or `send`.
+- **State and cache**: `/api/admin/state` namelist rows are `{id, name, photoAt, account: {telegramName, username} | null, flags}`. Roster rows add `entryId, photoAt, telegramName, username`. `LiveState` gains `players`.
+- **Controls table**: `Rename` became `Edit name`, and Ask again now has a confirm tap (spec, Control availability).
+- **Deleted**: `startJoin`, `submitName`, `decideName`, `checkName`, `rename`, `askAgain`, `NameCheck`/`NameDecision` and `nameKey`/`joinState` on `Player` from `players.ts`. Also `nameTaken` and `nameAcceptedAfterAskAgain`, the typed-name bot handlers, the `awaitingName` check in `code.ts`, the Rename route and the HQ desk's Rename and direct-send Ask again, plus their tests. `joinState` is gone from the emulator test fixtures.
+- **Old updates**: a replayed search only re-runs a read of the cache and, at worst, adds one more claim flag, which a GM dismisses. A replayed `yes:` runs the claim transaction against the state when it is handled: it joins if the entry and account are still free, and otherwise gets Already claimed (and a flag) or Already on the Roster. It can never make a second claim.
+- **Unverified**: none of the Firestore code has run: `playerStore.claim` and `flag`, `namelistStore.editName` (the player write) and `dismissFlag`, `runCommand`'s namelist write, and the `players` field in `liveCache`. Two emulator tests in `src/store/players.test.ts` are written and skip without `FIRESTORE_EMULATOR_HOST`, so that box is unticked. The manual check ran in Chrome against `createApp` on in-memory stand-ins: the claiming account and flag showed, Dismiss cleared the flag, Ask again asked for a confirm, the entry showed not joined afterwards, and the Not joined filter filtered. Real Telegram is the human's (ticket 41).

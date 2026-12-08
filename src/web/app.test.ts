@@ -1,11 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Firestore } from '@google-cloud/firestore';
 import { createApp } from './app.ts';
-import { checkName } from '../store/players.ts';
 import { checkEntryName, newEntry, planImport } from '../store/namelist.ts';
 import type { Entry, Namelist } from '../store/namelist.ts';
 import type { Photo, Photos } from '../store/photos.ts';
-import type { Players } from '../store/players.ts';
+import type { Player } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Game, Round } from '../engine/round.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
@@ -13,16 +12,8 @@ import { targetOf } from '../engine/ring.ts';
 
 // No Firestore needed for these routes; the Roster comes from a stand-in.
 const roster = [{ id: '42', name: 'Ana L' }];
-const onRoster = [
-  { id: '42', chatId: 42, name: 'Ana L', nameKey: 'anal', onRoster: true, joinState: 'joined' as const },
-  { id: '7', chatId: 7, name: 'Sarah T', nameKey: 'saraht', onRoster: true, joinState: 'joined' as const },
-];
-const players = {
-  rename: async (id, typed) => (onRoster.some((p) => p.id === id) ? checkName(id, typed, onRoster) : { result: 'ignored' }),
-  askAgain: async (id) => onRoster.find((p) => p.id === id)?.chatId,
-} as Players;
-const sent: Outbound[] = []; // what the routes hand the send queue directly
-// In-memory stand-in for the Round store: an outcome's writes are merged one level deep (participants two); a null death is deleted.
+// In-memory stand-in for the Round store: an outcome's writes are merged one level deep (participants two); a null death is deleted;
+// a player write of onRoster false takes them off the Roster; Namelist writes are merged into the entries.
 let game: Game = { participants: {}, roster: [{ ...roster[0], chatId: 42 }] };
 const outbound: Outbound[] = [];
 const rounds: Rounds = {
@@ -30,8 +21,10 @@ const rounds: Rounds = {
   runCommand: async (command) => {
     const outcome = command(game);
     if ('refusal' in outcome) return outcome;
+    for (const [id, e] of Object.entries(outcome.namelist ?? {})) entries[id] = { ...entries[id], ...e };
     game = {
       ...game,
+      roster: game.roster.filter((p) => outcome.players?.[p.id]?.onRoster !== false),
       config: { ...game.config, ...outcome.config },
       round: { ...game.round, ...outcome.round } as Round,
       participants: Object.fromEntries(
@@ -60,8 +53,15 @@ const namelist: Namelist = {
   editName: async (id, typed) => {
     if (!entries[id]) return { result: 'unknown' };
     const check = checkEntryName(typed, entries, id);
-    if (check.result === 'accepted') entries[id] = { ...entries[id], name: check.name, nameKey: check.nameKey };
+    if (check.result !== 'accepted') return check;
+    entries[id] = { ...entries[id], name: check.name, nameKey: check.nameKey };
+    game = { ...game, roster: game.roster.map((p) => (p.id === entries[id].claimedBy ? { ...p, name: check.name } : p)) }; // the player's name copy
     return check;
+  },
+  dismissFlag: async (id, at) => {
+    if (!entries[id]) return false;
+    entries[id] = { ...entries[id], claimFlags: entries[id].claimFlags.filter((f) => f.at !== at) };
+    return true;
   },
 };
 // In-memory stand-in for the photo store: a save sets the entry's photoAt and clears its file_id, as the transaction does.
@@ -75,9 +75,10 @@ const photos: Photos = {
   },
   get: async (id) => stored[id],
 };
-// The listener cache stand-in serves the same Game and Namelist.
-const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), deaths: game.deaths ?? {}, namelist: entries }) };
-const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, namelist, photos, send: (m) => sent.push(...m), rounds, cache });
+// The listener cache stand-in serves the same Game and Namelist, and the claiming accounts.
+const accounts: Record<string, Player> = {};
+const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), players: accounts, deaths: game.deaths ?? {}, namelist: entries }) };
+const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, namelist, photos, rounds, cache });
 
 const login = (passcode: unknown) =>
   app.request('/api/login', {
@@ -119,7 +120,7 @@ it('the right passcode sets an HttpOnly 24-hour session that opens /api/admin/*'
 
 it('/api/admin/state returns the Roster', async () => {
   const cookie = sessionCookie(await login('letmein'));
-  expect((await (await app.request('/api/admin/state', { headers: { cookie } })).json()).roster).toEqual(roster);
+  expect((await (await app.request('/api/admin/state', { headers: { cookie } })).json()).roster).toEqual([{ ...roster[0], photoAt: null }]);
 });
 
 it('refuses a session after 24 hours', async () => {
@@ -134,28 +135,6 @@ const post = async (path: string, body?: unknown) => {
   const res = await app.request(path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 };
-
-it("Rename to another player's name in another case and spacing is refused, naming the holder; nobody is messaged", async () => {
-  sent.length = 0;
-  expect(await post('/api/admin/players/42/rename', { name: ' sarah   T' })).toEqual({ status: 409, body: { error: 'Sarah T already has that name.' } });
-  expect(await post('/api/admin/players/42/rename', { name: '  ' })).toEqual({ status: 400, body: { error: 'Type a name.' } });
-  expect(await post('/api/admin/players/99/rename', { name: 'Bo K' })).toEqual({ status: 404, body: { error: 'Not on the Roster.' } });
-  expect(await post('/api/admin/players/42/rename', { name: 'ana l' })).toEqual({ status: 200, body: { ok: true } });
-  expect(sent).toEqual([]);
-});
-
-it('Ask again sends that player the Ask again message, word for word, and nobody else', async () => {
-  sent.length = 0;
-  expect(await post('/api/admin/players/42/ask-again')).toEqual({ status: 200, body: { ok: true } });
-  expect(sent).toEqual([{ playerId: '42', roundId: '', chatId: 42, text: "🕶 HQ can't read your file. Give me your name again: first name and surname initial." }]);
-  expect((await post('/api/admin/players/99/ask-again')).status).toBe(404);
-  expect(sent).toHaveLength(1);
-});
-
-it('Rename and Ask again need a session', async () => {
-  expect((await app.request('/api/admin/players/42/ask-again', { method: 'POST' })).status).toBe(401);
-  expect((await app.request('/api/admin/players/42/rename', { method: 'POST' })).status).toBe(401);
-});
 
 it('Import Namelist, Add entry and Edit name answer with the added count, skipped rows and refusals; /api/admin/state lists the entries', async () => {
   const cookie = sessionCookie(await login('letmein'));
@@ -177,15 +156,15 @@ it('Import Namelist, Add entry and Edit name answer with the added count, skippe
   const state = async () => (await (await app.request('/api/admin/state', { headers: { cookie } })).json()).namelist;
   const ana = (await state()).find((e: { name: string }) => e.name === 'Ana L');
   expect(await state()).toEqual([
-    { id: ana.id, name: 'Ana L', joined: false, photoAt: null },
-    { id: expect.any(String), name: 'Sarah T', joined: false, photoAt: null },
+    { id: ana.id, name: 'Ana L', photoAt: null, account: null, flags: [] },
+    { id: expect.any(String), name: 'Sarah T', photoAt: null, account: null, flags: [] },
   ]);
   expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'SARAH t' })).toEqual({ status: 409, body: { error: 'Sarah T already has that name.' } });
   expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: '' })).toEqual({ status: 400, body: { error: 'Type a name.' } });
   expect(await post('/api/admin/namelist/nope/name', { name: 'Bo K' })).toEqual({ status: 404, body: { error: 'No such Namelist entry.' } });
   expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'ana l' })).toEqual({ status: 200, body: { ok: true } });
   expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'Ana Lim' })).toEqual({ status: 200, body: { ok: true } });
-  expect((await state())[0]).toEqual({ id: ana.id, name: 'Ana Lim', joined: false, photoAt: null });
+  expect((await state())[0]).toEqual({ id: ana.id, name: 'Ana Lim', photoAt: null, account: null, flags: [] });
 });
 
 it('Take photo: over 700 KB, a PNG and an unknown entry are refused; a saved photo sets photoAt, clears the file_id and reads back with a cache header', async () => {
@@ -229,6 +208,49 @@ it('the Namelist routes need a session', async () => {
   for (const path of ['/api/admin/namelist/import', '/api/admin/namelist', '/api/admin/namelist/e1/name']) {
     expect((await app.request(path, { method: 'POST', body: 'name\nZed Q\n' })).status).toBe(401);
   }
+});
+
+// Sarah T's entry e7 claimed by account 7, with two refused claims flagged.
+function claimedSarah() {
+  entries.e7 = { ...newEntry('Sarah T'), claimedBy: '7', claimFlags: [{ at: 1, telegramName: 'Joker', username: 'jk' }, { at: 2, telegramName: 'Bo', username: null }] };
+  accounts['7'] = { chatId: 7, entryId: 'e7', name: 'Sarah T', telegramName: 'Sarah Tan', username: 'saraht', onRoster: true, joinedAt: {} as Player['joinedAt'] };
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7, entryId: 'e7' }] };
+}
+
+it("Edit name on a claimed entry updates the player's name copy; the Namelist row shows the claiming account and its flags; the rename route is gone", async () => {
+  claimedSarah();
+  const cookie = sessionCookie(await login('letmein'));
+  const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
+  expect((await state()).namelist.find((e: { id: string }) => e.id === 'e7')).toEqual({
+    id: 'e7',
+    name: 'Sarah T',
+    photoAt: null,
+    account: { telegramName: 'Sarah Tan', username: 'saraht' },
+    flags: entries.e7.claimFlags,
+  });
+  expect(await post('/api/admin/namelist/e7/name', { name: 'Sarah Tan' })).toEqual({ status: 200, body: { ok: true } });
+  expect((await state()).roster.find((p: { id: string }) => p.id === '7')).toMatchObject({ name: 'Sarah Tan', entryId: 'e7', telegramName: 'Sarah Tan', username: 'saraht' });
+  expect((await app.request('/api/admin/players/7/rename', { method: 'POST', headers: { cookie } })).status).toBe(404);
+});
+
+it('Dismiss flag removes that one flag', async () => {
+  claimedSarah();
+  expect(await post('/api/admin/namelist/e7/flags/dismiss', { at: 1 })).toEqual({ status: 200, body: { ok: true } });
+  expect(entries.e7.claimFlags).toEqual([{ at: 2, telegramName: 'Bo', username: null }]);
+  expect(await post('/api/admin/namelist/e7/flags/dismiss', {})).toEqual({ status: 400, body: { error: 'Which flag?' } });
+  expect(await post('/api/admin/namelist/nope/flags/dismiss', { at: 2 })).toEqual({ status: 404, body: { error: 'No such Namelist entry.' } });
+  expect((await app.request('/api/admin/namelist/e7/flags/dismiss', { method: 'POST' })).status).toBe(401);
+});
+
+it('Ask again is a Remove with the Ask again message: off the Roster, the entry not joined, flags kept; a second press is refused', async () => {
+  claimedSarah();
+  outbound.length = 0;
+  expect(await post('/api/admin/players/7/ask-again')).toEqual({ status: 200, body: { ok: true } });
+  expect(outbound).toEqual([{ playerId: '7', roundId: '', chatId: 7, text: "🕶 HQ can't match you to your file. Give me your name again, the way you signed up." }]);
+  expect(entries.e7).toMatchObject({ claimedBy: null, claimFlags: [{ at: 1 }, { at: 2 }] });
+  expect(game.roster.map((p) => p.id)).toEqual(['42']);
+  expect(await post('/api/admin/players/7/ask-again')).toEqual({ status: 409, body: { error: 'Not on the Roster.' } });
+  expect((await app.request('/api/admin/players/42/ask-again', { method: 'POST' })).status).toBe(401);
 });
 
 it('Start Round starts a Deathmatch at Rotation 0 and messages every Roster player; a second press is refused with the current state', async () => {

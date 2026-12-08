@@ -11,10 +11,10 @@ const game = (over: Partial<Game> = {}): Game => ({
   round: round(),
   participants: { '1': alive(), '2': alive(3), '3': alive(), '4': alive() },
   roster: [
-    { id: '1', name: 'Ana L', chatId: 101 },
-    { id: '2', name: 'Ben K', chatId: 102 },
-    { id: '3', name: 'Cal M', chatId: 103 },
-    { id: '4', name: 'Dee M', chatId: 104 },
+    { id: '1', name: 'Ana L', chatId: 101, entryId: 'e1' },
+    { id: '2', name: 'Ben K', chatId: 102, entryId: 'e2' },
+    { id: '3', name: 'Cal M', chatId: 103, entryId: 'e3' },
+    { id: '4', name: 'Dee M', chatId: 104, entryId: 'e4' },
   ],
   ...over,
 });
@@ -22,7 +22,9 @@ const JOINED = "🕶 You're on the books, Ana L.\nSit tight until the Round star
 const LATE_DM = "🕶 You're on the books, Ana L. A Round is already running. Your first Target arrives at the next Rotation.";
 const LATE_CLOSED = "🕶 You're on the books, Ana L, but this Round is closed to new arrivals. You're in from the next one.";
 const REMOVED = "🕶 HQ has pulled your file. If that's a mistake, send /start and give me your name again.";
+const ASK_AGAIN = "🕶 HQ can't match you to your file. Give me your name again, the way you signed up.";
 const removedMessage = (id: string, chatId: number) => ({ playerId: id, roundId: 'r1', chatId, text: REMOVED });
+const released = (id: string) => ({ players: { [id]: { onRoster: false, entryId: null } }, namelist: { [`e${id}`]: { claimedBy: null } } });
 
 it('a name accepted in each Round state gives the right participant and message', () => {
   const waiting = { state: 'waiting', kills: 0, recentHitmen: [], returnedAt: null };
@@ -54,15 +56,18 @@ it('a Deathmatch late joiner is in the ring after the next tick and gets a Targe
   expect(outcome.messages.find((m) => m.playerId === '5')).toMatchObject({ chatId: 105, text: expect.stringMatching(/^🎯 New Target\n/), targetRotation: 5 });
 });
 
-it('Remove of an In-ring player in a ring of 4: the Hitman inherits at once; no death, no Kill', () => {
+it('Remove and Ask again of an In-ring player in a ring of 4 release the claim; the Hitman inherits at once; no death, no Kill', () => {
   // Ring 1 -> 2 -> 3 -> 4: Ben (2) is removed; Ana (1) inherits Cal (3).
-  expect(removePlayer(game(), '2', NOW)).toEqual({
+  const inherited = { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 Your last Target is already down. New Target\nCal M', targetRotation: 4 };
+  const removed = {
     roundId: 'r1',
     round: { ring: ['1', '3', '4'] },
-    players: { '2': { onRoster: false, joinState: 'removed' } },
+    ...released('2'),
     participants: { '1': { targetSentRotation: 3 }, '2': { state: 'removed' }, '3': { recentHitmen: [{ hitmanId: '1', rotation: 4 }] } },
-    messages: [removedMessage('2', 102), { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 Your last Target is already down. New Target\nCal M', targetRotation: 4 }],
-  });
+    messages: [removedMessage('2', 102), inherited],
+  };
+  expect(removePlayer(game(), '2', NOW)).toEqual(removed);
+  expect(removePlayer(game(), '2', NOW, true)).toEqual({ ...removed, messages: [{ ...removedMessage('2', 102), text: ASK_AGAIN }, inherited] });
 });
 
 it('Remove in a ring of 2 leaves the other player with no Target', () => {
@@ -87,7 +92,7 @@ it('Remove of a Waiting, a Dead or a Not in this Round player changes no ring an
     const outcome = removePlayer(g, id, NOW);
     expect(outcome).toEqual({
       roundId: 'r1',
-      players: { [id]: { onRoster: false, joinState: 'removed' } },
+      ...(id === '5' ? { players: { '5': { onRoster: false, entryId: null } }, namelist: {} } : released(id)), // Eve has no entry in this fixture
       participants: id === '5' ? {} : { [id]: { state: 'removed' } }, // Kills are not written: they stay counted
       messages: [removedMessage(id, chatId)],
     });
@@ -96,6 +101,6 @@ it('Remove of a Waiting, a Dead or a Not in this Round player changes no ring an
 
 it('Remove with no Round takes the player off the Roster; a second press is refused', () => {
   const g = game({ config: { currentRoundId: null }, round: undefined, participants: {} });
-  expect(removePlayer(g, '2', NOW)).toEqual({ roundId: '', players: { '2': { onRoster: false, joinState: 'removed' } }, participants: {}, messages: [{ ...removedMessage('2', 102), roundId: '' }] });
+  expect(removePlayer(g, '2', NOW)).toEqual({ roundId: '', ...released('2'), participants: {}, messages: [{ ...removedMessage('2', 102), roundId: '' }] });
   expect(removePlayer({ ...g, roster: g.roster.filter((p) => p.id !== '2') }, '2', NOW)).toEqual({ refusal: 'Not on the Roster.' });
 });

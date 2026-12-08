@@ -14,7 +14,7 @@ import type { Game, Outcome } from './round.ts';
 // An empty refusal means Show my code is not offered: no reply. The order of refusals 3 to 6 is a default, not in the spec.
 export function showMyCode(game: Game, playerId: string, token: string, now: number, botUsername: string): Outcome {
   const player = game.roster.find((p) => p.id === playerId);
-  if (!player || player.awaitingName) return { refusal: '' };
+  if (!player) return { refusal: '' };
   const round = game.round;
   if (!round || round.state === 'Ended') return { refusal: codeRefusedNoRound(player.name) };
   const participant = game.participants[playerId];

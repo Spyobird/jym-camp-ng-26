@@ -102,7 +102,7 @@ it('a second Confirm result is refused as stale; every control is refused on an 
   // The panel offers only Start and the Roster controls, none of which touch the Ended Round.
   expect(Object.keys(availableControls(panelState(ended.round!), 'Deathmatch', { arenaPending: false }))).toEqual([
     'Start Round',
-    'Rename',
+    'Edit name',
     'Ask again',
     'Remove',
   ]);

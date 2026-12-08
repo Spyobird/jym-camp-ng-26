@@ -6,7 +6,11 @@ import { shrinkPhoto } from './photo.ts';
 // hitmen: the "Who pulled them?" choices, for a player who can be entered dead. deaths: this Round's, newest first.
 // returned: a Deathmatch player marked Returned, waiting for the next Rotation. Each listed death carries its Change puller choices.
 type Hitmen = { id: string; name: string; rotation: number }[];
-type State = { roster: { id: string; name: string; state?: string; hitmen?: Hitmen; returned?: boolean }[]; deaths: (DeathRow & { id: string; hitmen: Hitmen })[] };
+// A Roster row carries its Namelist entry's photo and the claiming Telegram account, side by side with the Namelist name.
+type State = {
+  roster: { id: string; name: string; entryId?: string; photoAt?: number | null; telegramName?: string; username?: string | null; state?: string; hitmen?: Hitmen; returned?: boolean }[];
+  deaths: (DeathRow & { id: string; hitmen: Hitmen })[];
+};
 type DeathRow = { playerId: string; name: string; puller: string | null; source: string; recordedAt: number };
 
 // The Round bar's Round, absent when there is no Round. Times are epoch milliseconds; nextRotationAt is null when the clock is stopped.
@@ -23,7 +27,10 @@ type PanelData = State & {
   lastResult?: ResultLine[] | { winner: string | null }; // Battle Royale: the winner's name, null for no winner
   namelist: Entry[];
 };
-type Entry = { id: string; name: string; joined: boolean; photoAt: number | null };
+// account: the claiming Telegram account, null for not joined. flags: refused claims of this entry, until a GM dismisses them.
+type Account = { telegramName: string; username: string | null };
+type Entry = { id: string; name: string; photoAt: number | null; account: Account | null; flags: (Account & { at: number })[] };
+const accountText = (a: Account) => `${a.telegramName}${a.username ? ` @${a.username}` : ''}`;
 type Skipped = { row: number; name: string; reason: string };
 
 const POLL_MS = 3000;
@@ -147,13 +154,13 @@ function Admin() {
   );
 }
 
-// Every Namelist entry, the CSV import, Add entry and Edit name. All are offered in every Round state, with no confirm tap.
+// Every Namelist entry, the CSV import, Add entry, Edit name and Dismiss flag. All are offered in every Round state, with no confirm tap.
 function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => void }) {
   const [notJoinedOnly, setNotJoinedOnly] = useState(false);
   const [editing, setEditing] = useState<string>();
   const [notice, setNotice] = useState('');
   const [skipped, setSkipped] = useState<Skipped[]>([]);
-  const rows = entries.filter((e) => !notJoinedOnly || !e.joined).sort((a, b) => a.name.localeCompare(b.name));
+  const rows = entries.filter((e) => !notJoinedOnly || !e.account).sort((a, b) => a.name.localeCompare(b.name));
 
   // A Namelist action; a refusal is shown to the GM. The answer's body on success, undefined on a refusal.
   async function act(path: string, body: string, type = 'application/json') {
@@ -249,7 +256,17 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
                     e.name
                   )}
                 </td>
-                <td>{e.joined ? 'joined' : 'not joined'}</td>
+                <td>
+                  {e.account ? accountText(e.account) : 'not joined'}
+                  {e.flags.map((f) => (
+                    <p key={f.at} className="notice" role="alert">
+                      Refused claim: {accountText(f)}, {hhmm(f.at)}{' '}
+                      <button type="button" onClick={() => act(`namelist/${e.id}/flags/dismiss`, JSON.stringify({ at: f.at }))}>
+                        Dismiss flag
+                      </button>
+                    </p>
+                  ))}
+                </td>
                 <td className="actions">
                   <button type="button" onClick={() => setEditing(e.id)}>
                     Edit name
@@ -268,7 +285,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
 }
 
 // The photo's time in the URL: a retake changes it, so the browser fetches the new photo and caches each one for good.
-function EntryPhoto({ entry, large }: { entry: Entry; large?: boolean }) {
+function EntryPhoto({ entry, large }: { entry: Pick<Entry, 'id' | 'name' | 'photoAt'>; large?: boolean }) {
   if (entry.photoAt === null) return <span className="no-photo">no photo</span>;
   return <img className={large ? 'photo large' : 'photo'} loading="lazy" src={`/api/admin/namelist/${entry.id}/photo?t=${entry.photoAt}`} alt={`Photo of ${entry.name}`} />;
 }
@@ -332,7 +349,7 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
       {entry ? (
         <section className="area">
           <h3>{entry.name}</h3>
-          <p className="count">not joined</p>
+          <p className="count">{entry.account ? `joined as ${accountText(entry.account)}` : 'not joined'}</p>
           {preview ? <img className="photo large" src={preview} alt={`New photo of ${entry.name}`} /> : <EntryPhoto entry={entry} large />}
           <label className="take">
             {entry.photoAt === null ? 'Take photo' : 'Retake photo'}
@@ -360,7 +377,7 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
                 <a href={`#desk/${e.id}`}>
                   <EntryPhoto entry={e} />
                   <span>{e.name}</span>
-                  <span className="count">not joined</span>
+                  <span className="count">{e.account ? 'joined' : 'not joined'}</span>
                 </a>
               </li>
             ))}
@@ -416,16 +433,13 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
     if (ok) setNotice(`Changed the puller of ${d.name}.`);
   }
 
+  // Edit name on the player's Namelist entry.
   async function rename(event: FormEvent<HTMLFormElement>, p: Player) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name'));
-    if (!(await act(`players/${p.id}/rename`, { name }))) return;
+    if (!(await act(`namelist/${p.entryId}/name`, { name }))) return;
     setRenaming(undefined);
     setNotice(`Renamed ${p.name} to ${name.trim()}.`);
-  }
-
-  async function askAgain(p: Player) {
-    if (await act(`players/${p.id}/ask-again`)) setNotice(`Asked ${p.name} for their name again.`);
   }
 
   return (
@@ -446,7 +460,9 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
         <table className="roster">
           <thead>
             <tr>
+              <th>Photo</th>
               <th>Name</th>
+              <th>Telegram</th>
               <th>State</th>
               <th>Actions</th>
             </tr>
@@ -457,6 +473,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
               return (
                 <Fragment key={p.id}>
                   <tr>
+                    <td>{p.entryId ? <EntryPhoto entry={{ id: p.entryId, name: p.name, photoAt: p.photoAt ?? null }} /> : <span className="no-photo">no photo</span>}</td>
                     <td>
                       {renaming === p.id ? (
                         <form className="rename" onSubmit={(e) => rename(e, p)}>
@@ -470,6 +487,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                         p.name
                       )}
                     </td>
+                    <td>{p.telegramName !== undefined && accountText({ telegramName: p.telegramName, username: p.username ?? null })}</td>
                     <td>
                       {p.state === 'dead' && mode === 'Battle Royale' ? 'NPC' : p.state}
                       {p.returned && ' (Returned)'}
@@ -491,18 +509,23 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                       {p.returned && controls.includes('Undo Returned') && (
                         <ConfirmControl label="Undo Returned" path={`players/${p.id}/undo-returned`} refresh={refresh} />
                       )}
-                      <button type="button" onClick={() => setRenaming(p.id)}>
-                        Rename
-                      </button>
-                      <button type="button" onClick={() => askAgain(p)}>
-                        Ask again
-                      </button>
+                      {p.entryId && (
+                        <button type="button" onClick={() => setRenaming(p.id)}>
+                          Edit name
+                        </button>
+                      )}
+                      <ConfirmControl
+                        label="Ask again"
+                        question={`Unlink ${p.name}'s Telegram account and ask it for its name again?`}
+                        path={`players/${p.id}/ask-again`}
+                        refresh={refresh}
+                      />
                       <ConfirmControl label="Remove" question={`Remove ${p.name} from the Roster?`} path={`players/${p.id}/remove`} refresh={refresh} />
                     </td>
                   </tr>
                   {entering === p.id && (
                     <tr>
-                      <td colSpan={3}>
+                      <td colSpan={5}>
                         <WhoPulled player={p} roster={roster} save={(pullerId) => enterDeath(p, pullerId)} cancel={() => setEntering(undefined)} />
                       </td>
                     </tr>

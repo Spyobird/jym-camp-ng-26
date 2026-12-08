@@ -118,7 +118,7 @@ it('two drivers past endsAt at once enter Wrap-up once', async () => {
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Firestore: two drivers running the same due step at once commit it once and send one message per player', async () => {
   const db = new Firestore({ projectId: `test-${Date.now()}` });
   const { game } = memoryStore({});
-  for (const p of game.roster) await db.doc(`players/${p.id}`).set({ chatId: p.chatId, name: p.name, onRoster: true, joinState: 'joined' });
+  for (const p of game.roster) await db.doc(`players/${p.id}`).set({ chatId: p.chatId, name: p.name, onRoster: true });
   await db.doc('config/current').set(game.config!);
   await db.doc('rounds/r').set(game.round!);
   for (const [id, p] of Object.entries(game.participants)) await db.doc(`rounds/r/participants/${id}`).set(p);

@@ -1,106 +1,81 @@
-import { Timestamp } from '@google-cloud/firestore';
+import { FieldValue, Timestamp } from '@google-cloud/firestore';
 import type { Firestore } from '@google-cloud/firestore';
 import { joinRound } from '../engine/roster.ts';
 import type { Config, Participant, Round } from '../engine/round.ts';
-import { nameKey } from './namelist.ts';
+import type { ClaimFlag, Entry } from './namelist.ts';
 
-// players/{telegramUserId} (spec, Proposed data model). name, nameKey and joinedAt are set once a name is accepted.
+// players/{telegramUserId} (spec, Proposed data model). name is a copy of the claimed entry's, kept after a Remove for result lines.
 export type Player = {
   chatId: number;
-  name?: string;
-  nameKey?: string;
+  entryId: string | null; // null after Remove or Ask again
+  name: string;
+  telegramName: string; // first and last name at claim time
+  username: string | null;
   onRoster: boolean;
-  joinState: 'awaitingName' | 'joined' | 'removed'; // removed: a GM's Remove cleared any name wait
-  joinedAt?: Timestamp;
+  joinedAt: Timestamp;
 };
 
-export type NameCheck = { result: 'empty' } | { result: 'taken'; holder: string } | { result: 'accepted'; name: string; nameKey: string };
+// The Telegram account behind a claim or a search, from the update.
+export type Account = { userId: string; chatId: number; telegramName: string; username: string | null };
 
-// askedAgain: the player is on the Roster already and is retyping after Ask again.
-// reply: on an accepted first join, the confirmation chosen by the Round state (joinRound).
-export type NameDecision =
-  | { result: 'ignored' } // not awaiting a name, e.g. a re-delivered old update
-  | (NameCheck & { askedAgain: boolean; reply?: string });
+// joined: reply is joinRound's (Joined, or a late joiner's); participant, any it gives for the current Round.
+export type ClaimDecision =
+  | { result: 'badEntry' }
+  | { result: 'onRoster'; name: string }
+  | { result: 'alreadyClaimed' }
+  | { result: 'joined'; reply: string; participant?: Participant };
 
 export type Players = {
-  // Sets the account to awaiting a name; false (and no write) when it is already on the Roster.
-  startJoin(userId: string, chatId: number): Promise<boolean>;
-  submitName(userId: string, typed: string): Promise<NameDecision>;
-  // A GM's rename; 'ignored' when the player is not on the Roster.
-  rename(userId: string, typed: string): Promise<NameCheck | { result: 'ignored' }>;
-  // Sets a Roster player to awaiting a name, keeping them on the Roster; their chatId, or undefined when not on the Roster.
-  askAgain(userId: string): Promise<number | undefined>;
+  // One transaction: an entry has at most one claim, an account at most one entry. An Already claimed refusal flags the entry.
+  claim(account: Account, entryId: string): Promise<ClaimDecision>;
+  // A name search whose only matches are claimed: a flag on each.
+  flag(account: Account, entryIds: string[]): Promise<void>;
 };
 
-// The uniqueness rule for every way a name is set: trimmed, not empty, no other Roster player's nameKey.
-export function checkName(userId: string, typed: string, others: (Player & { id: string })[]): NameCheck {
-  const name = typed.trim();
-  if (!name) return { result: 'empty' };
-  const key = nameKey(name);
-  const holder = others.find((p) => p.id !== userId && p.onRoster && p.nameKey === key);
-  return holder ? { result: 'taken', holder: holder.name! } : { result: 'accepted', name, nameKey: key };
+// The claim rules, given what the transaction read.
+export function decideClaim(
+  userId: string,
+  entry: Entry | undefined,
+  player: Player | undefined,
+  round: Round | undefined,
+  participant: Participant | undefined,
+): ClaimDecision {
+  if (!entry) return { result: 'badEntry' };
+  if (player?.onRoster) return { result: 'onRoster', name: player.name };
+  if (entry.claimedBy && entry.claimedBy !== userId) return { result: 'alreadyClaimed' };
+  return { result: 'joined', ...joinRound(round, participant, entry.name) };
 }
 
-// The join rules, given the player and any players whose nameKey may match.
-export function decideName(userId: string, typed: string, player: Player | undefined, others: (Player & { id: string })[]): NameDecision {
-  if (player?.joinState !== 'awaitingName') return { result: 'ignored' };
-  return { ...checkName(userId, typed, others), askedAgain: player.onRoster };
-}
+const flagOf = (account: Account): ClaimFlag => ({ at: Date.now(), telegramName: account.telegramName, username: account.username });
 
 export function playerStore(db: Firestore): Players {
-  const players = db.collection('players');
   return {
-    startJoin: (userId, chatId) =>
+    // Reads the entry, the account's player document and the Round state, so two accounts cannot claim one entry
+    // and one account cannot claim two: a concurrent claim conflicts on a read document and retries.
+    claim: (account, entryId) =>
       db.runTransaction(async (t) => {
-        const ref = players.doc(userId);
-        if ((await t.get(ref)).data()?.onRoster) return false;
-        t.set(ref, { chatId, onRoster: false, joinState: 'awaitingName' }, { merge: true });
-        return true;
-      }),
-
-    // The uniqueness check and the write are one transaction, so two people typing the same name cannot both get it.
-    submitName: (userId, typed) =>
-      db.runTransaction(async (t) => {
-        const ref = players.doc(userId);
-        const player = (await t.get(ref)).data() as Player | undefined;
-        const sameKey = await t.get(players.where('nameKey', '==', nameKey(typed)));
-        // The Round as it stands at acceptance decides the reply and any participant, in this same transaction.
+        const entryRef = db.doc(`namelist/${entryId}`);
+        const playerRef = db.doc(`players/${account.userId}`);
+        const entry = (await t.get(entryRef)).data() as Entry | undefined;
+        const player = (await t.get(playerRef)).data() as Player | undefined;
         const roundId = ((await t.get(db.doc('config/current'))).data() as Config | undefined)?.currentRoundId;
         const round = roundId ? ((await t.get(db.doc(`rounds/${roundId}`))).data() as Round | undefined) : undefined;
-        const participantRef = roundId ? db.doc(`rounds/${roundId}/participants/${userId}`) : undefined;
+        const participantRef = roundId ? db.doc(`rounds/${roundId}/participants/${account.userId}`) : undefined;
         const participant = participantRef ? ((await t.get(participantRef)).data() as Participant | undefined) : undefined;
-        const decision = decideName(userId, typed, player, sameKey.docs.map((d) => ({ id: d.id, ...(d.data() as Player) })));
-        if (decision.result !== 'accepted') return decision;
-        const named = { name: decision.name, nameKey: decision.nameKey, joinState: 'joined' };
-        // A retype after Ask again keeps the original joinedAt and the player's place in the Round.
-        if (decision.askedAgain) {
-          t.update(ref, named);
-          return decision;
-        }
-        t.update(ref, { ...named, onRoster: true, joinedAt: Timestamp.now() });
-        const join = joinRound(round, participant, decision.name);
-        if (join.participant) t.set(participantRef!, join.participant);
-        return { ...decision, reply: join.reply };
+        const decision = decideClaim(account.userId, entry, player, round, participant);
+        if (decision.result === 'alreadyClaimed') t.update(entryRef, { claimFlags: FieldValue.arrayUnion(flagOf(account)) });
+        if (decision.result !== 'joined') return decision;
+        t.update(entryRef, { claimedBy: account.userId });
+        const { chatId, telegramName, username } = account;
+        t.set(playerRef, { chatId, entryId, name: entry!.name, telegramName, username, onRoster: true, joinedAt: Timestamp.now() } satisfies Player);
+        if (decision.participant) t.set(participantRef!, decision.participant);
+        return decision;
       }),
 
-    rename: (userId, typed) =>
-      db.runTransaction(async (t) => {
-        const ref = players.doc(userId);
-        const player = (await t.get(ref)).data() as Player | undefined;
-        const sameKey = await t.get(players.where('nameKey', '==', nameKey(typed)));
-        if (!player?.onRoster) return { result: 'ignored' as const };
-        const check = checkName(userId, typed, sameKey.docs.map((d) => ({ id: d.id, ...(d.data() as Player) })));
-        if (check.result === 'accepted') t.update(ref, { name: check.name, nameKey: check.nameKey });
-        return check;
-      }),
-
-    askAgain: (userId) =>
-      db.runTransaction(async (t) => {
-        const ref = players.doc(userId);
-        const player = (await t.get(ref)).data() as Player | undefined;
-        if (!player?.onRoster) return undefined;
-        t.update(ref, { joinState: 'awaitingName' });
-        return player.chatId;
-      }),
+    flag: async (account, entryIds) => {
+      const batch = db.batch(); // atomic: every flag or none
+      for (const id of entryIds) batch.update(db.doc(`namelist/${id}`), { claimFlags: FieldValue.arrayUnion(flagOf(account)) });
+      await batch.commit();
+    },
   };
 }

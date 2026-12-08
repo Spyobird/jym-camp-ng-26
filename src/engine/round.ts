@@ -1,5 +1,6 @@
 import type { Outbound } from '../bot/sendQueue.ts';
 import type { Player } from '../store/players.ts';
+import type { Entry } from '../store/namelist.ts';
 import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
 import { deathmatchEndsAt } from './clock.ts';
 import { notOffered } from './controls.ts';
@@ -60,7 +61,7 @@ export type Game = {
   config?: Config;
   round?: Round;
   participants: Record<string, Participant>;
-  roster: { id: string; name: string; chatId: number; awaitingName?: boolean }[];
+  roster: { id: string; name: string; chatId: number; entryId?: string }[]; // entryId: the claimed Namelist entry
   names?: Record<string, string>;
   deaths?: Record<string, Death>; // the Round's death records by id
   code?: Code; // the code looked up by the token passed to runCommand, if it exists
@@ -85,6 +86,7 @@ export type Outcome =
       config?: Config;
       code?: Code;
       players?: Record<string, Partial<Player>>; // merged into players/{id} (Remove)
+      namelist?: Record<string, Partial<Entry>>; // merged into namelist/{id}; written only, never read by a command
       messages: Outbound[];
     };
 

@@ -1,15 +1,23 @@
 // The message catalogue (spec, Message catalogue): each function returns the exact text sent.
 
-export const joinPrompt = () =>
-  '🕶 The agency has been expecting you.\n' +
-  'What do they call you around camp? First name and surname initial, like "Sarah T".';
+// Joining by name search: lines marked "(draft)" in the spec (Open questions, Namelist and photos 8).
+export const joinPrompt = () => "🕶 The agency has been expecting you.\nWhat's your name? Type it the way you signed up for camp.";
 
-export const nameTaken = (holder: string) => `🕶 We already have a ${holder} on file. Give me your name again, with your full surname.`;
+export const isThisYou = (name: string) => `🕶 Is this you?\n${name}`;
 
-export const askAgain = () => "🕶 HQ can't read your file. Give me your name again: first name and surname initial.";
+export const whichOne = () => '🕶 A few files match. Which one is you?';
 
-// Not in the spec (Open questions, bot 9): a default Handler-voice line for the user to review.
-export const nameAcceptedAfterAskAgain = (name: string) => `🕶 Got it. You're on the books as ${name}.`;
+export const tooManyMatches = () => '🕶 Too many files match that. Give me more of your name.';
+
+export const noMatch = () => '🕶 Nobody by that name on my list. Try again the way you signed up, or see HQ.';
+
+export const saidNo = () => '🕶 Then give me your name again, the way you signed up. Not on my list? See HQ.';
+
+export const alreadyClaimed = () => "🕶 Someone already holds that file. See HQ and they'll sort it out.";
+
+export const alreadyOnRoster = (name: string) => `🕶 You're already on the books as ${name}. If that's wrong, see HQ.`;
+
+export const askAgain = () => "🕶 HQ can't match you to your file. Give me your name again, the way you signed up.";
 
 export const joined = (name: string) =>
   `🕶 You're on the books, ${name}.\n` +

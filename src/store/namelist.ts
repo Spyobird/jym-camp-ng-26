@@ -1,14 +1,16 @@
 import type { Firestore, QuerySnapshot } from '@google-cloud/firestore';
 
-// namelist/{entryId}, a Firestore auto-ID (spec, Proposed data model). Only name and nameKey are used until the claim and photo tickets.
+// namelist/{entryId}, a Firestore auto-ID (spec, Proposed data model). claimedBy is the claiming Telegram user ID.
 export type Entry = {
   name: string;
   nameKey: string;
   claimedBy: string | null;
   photoAt: number | null;
   photoFileId: string | null;
-  claimFlags: { at: number; telegramName: string; username?: string }[];
+  claimFlags: ClaimFlag[];
 };
+// A refused claim of an already claimed entry, shown on its row until a GM dismisses it.
+export type ClaimFlag = { at: number; telegramName: string; username: string | null };
 
 export type NameCheck = { result: 'empty' } | { result: 'tooLong' } | { result: 'taken'; holder: string } | { result: 'accepted'; name: string; nameKey: string };
 export type Skipped = { row: number; name: string; reason: string };
@@ -19,6 +21,8 @@ export type Namelist = {
   add(typed: string): Promise<NameCheck>;
   // 'unknown' when no entry has that id.
   editName(entryId: string, typed: string): Promise<NameCheck | { result: 'unknown' }>;
+  // Removes the flag made at `at`; false when no entry has that id.
+  dismissFlag(entryId: string, at: number): Promise<boolean>;
 };
 
 export const MAX_NAME = 60;
@@ -100,6 +104,36 @@ export function planImport(text: string, entries: Record<string, Pick<Entry, 'na
   return { added, skipped };
 }
 
+// The bot's name search (spec, Join flow, Name search): an entry matches when its whole name, or any word of it, starts with
+// the typed text, ignoring case, runs of spaces as one. Under 3 characters only an entry's whole name matches, and any
+// other text gets tooMany, so a stray letter flags nothing. claimed: the claimed matches, when no unclaimed one matches.
+export const MIN_SEARCH = 3;
+export const MAX_CHOICES = 8;
+export type SearchAnswer =
+  | { result: 'one'; id: string }
+  | { result: 'several'; ids: string[] }
+  | { result: 'tooMany' }
+  | { result: 'claimed'; ids: string[] }
+  | { result: 'none' };
+
+export function searchNamelist(typed: string, entries: Record<string, Pick<Entry, 'name' | 'claimedBy'>>): SearchAnswer {
+  const fold = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+  const q = fold(typed);
+  const short = [...q].length < MIN_SEARCH;
+  const matches = Object.entries(entries)
+    .filter(([, e]) => {
+      const name = fold(e.name);
+      return short ? name === q : name.startsWith(q) || name.split(' ').some((word) => word.startsWith(q));
+    })
+    .sort(([, a], [, b]) => a.name.localeCompare(b.name));
+  if (short && !matches.length) return { result: 'tooMany' };
+  const open = matches.filter(([, e]) => !e.claimedBy).map(([id]) => id);
+  if (open.length === 1) return { result: 'one', id: open[0] };
+  if (open.length > MAX_CHOICES) return { result: 'tooMany' };
+  if (open.length) return { result: 'several', ids: open };
+  return matches.length ? { result: 'claimed', ids: matches.map(([id]) => id) } : { result: 'none' };
+}
+
 const byId = (s: QuerySnapshot) => Object.fromEntries(s.docs.map((d) => [d.id, d.data() as Entry]));
 
 // Each control is one transaction that reads every entry its name rule needs, so two GMs at once cannot add the same name twice.
@@ -128,8 +162,21 @@ export function namelistStore(db: Firestore): Namelist {
         const holders = await t.get(sameKey(typed));
         if (!entry.exists) return { result: 'unknown' as const };
         const check = checkEntryName(typed, byId(holders), entryId);
-        if (check.result === 'accepted') t.update(ref, { name: check.name, nameKey: check.nameKey });
+        if (check.result !== 'accepted') return check;
+        t.update(ref, { name: check.name, nameKey: check.nameKey });
+        // The claiming player's copy of the name, so a command's transaction never reads the Namelist.
+        const claimedBy = (entry.data() as Entry).claimedBy;
+        if (claimedBy) t.update(db.doc(`players/${claimedBy}`), { name: check.name });
         return check;
+      }),
+
+    dismissFlag: (entryId, at) =>
+      db.runTransaction(async (t) => {
+        const ref = namelist.doc(entryId);
+        const entry = (await t.get(ref)).data() as Entry | undefined;
+        if (!entry) return false;
+        t.update(ref, { claimFlags: entry.claimFlags.filter((f) => f.at !== at) });
+        return true;
       }),
   };
 }
