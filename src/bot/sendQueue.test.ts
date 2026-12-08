@@ -383,3 +383,31 @@ it('text over 1024 characters, and an entry with no photo, go by sendMessage', a
   await vi.waitFor(() => expect(calls).toHaveLength(2));
   expect(calls.map((c) => c.method)).toEqual(['sendMessage', 'sendMessage']);
 });
+
+it('a photo send before the cache has loaded waits for it, so a boot Target still carries its photo', async () => {
+  const { api, calls } = photoApi();
+  const { photos } = memoryPhotos({ e2: { photoAt: 1, photoFileId: 'ben' } });
+  const loaded = Promise.withResolvers<void>();
+  let cache: PhotoPath['entry'] = () => undefined; // empty until the snapshots arrive
+  const sent = photoSender({ ...photos, ready: loaded.promise, entry: (id) => cache(id) })(api, 101, newTarget('Ben K'), 'e2');
+  await settle();
+  expect(calls).toEqual([]);
+  cache = photos.entry;
+  loaded.resolve();
+  await sent;
+  expect(calls.map((c) => [c.method, c.payload.photo])).toEqual([['sendPhoto', 'ben']]);
+});
+
+it('a photo read that hangs past 3 s sends the text instead', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { api, calls } = photoApi();
+  const { photos } = memoryPhotos({ e2: { photoAt: 1 } });
+  const sent = photoSender({ ...photos, get: () => new Promise(() => {}) })(api, 101, newTarget('Ben K'), 'e2');
+  await vi.advanceTimersByTimeAsync(2_999);
+  expect(calls).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  await sent;
+  expect(calls).toEqual([{ method: 'sendMessage', payload: { chat_id: 101, text: newTarget('Ben K') } }]);
+  vi.restoreAllMocks();
+});

@@ -22,13 +22,13 @@ const db = new Firestore({ projectId: setting('FIRESTORE_PROJECT_ID') });
 const cache = liveCache(db); // before the bot, which searches its Namelist
 const rounds = roundStore(db, (messages) => queue.send(messages)); // the queue needs the bot, which needs rounds
 const photos = photoStore(db);
-const sendText = photoSender({ ...photos, entry: (entryId) => cache.state().namelist[entryId] }); // one, so a photo uploads once
+const sendText = photoSender({ ...photos, ready: cache.ready, entry: (entryId) => cache.state().namelist[entryId] }); // one, so a photo uploads once
 const bot = createBot(setting('BOT_TOKEN'), playerStore(db), rounds, cache, sendText);
 const queue = createSendQueue(bot.api, (m) => recordTargetSent(db, m), (m) => targetsHeld(db, m), () => rounds.current(), sendText);
 startDriver(() => cache.state().round, rounds, () => queue.resend()); // the re-send runs after the driver's boot run
-// The bot's username, for the desk's join links. A failure is logged: polling or the first webhook update retries it,
-// and the join-QR route answers 503 until then.
-await bot.init().catch((err) => console.error('getMe failed:', err));
+// The bot's username, for the desk's join links. Not awaited: grammY retries getMe forever on a Telegram outage, which must
+// not keep the server from starting. Polling and the webhook path init on their own; the join-QR route answers 503 until then.
+void bot.init().catch((err) => console.error('getMe failed:', err));
 const botUsername = () => (bot.isInited() ? bot.botInfo.username : undefined);
 const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, namelist: namelistStore(db), photos, rounds, cache, botUsername });
 await startTransport(bot, app, process.env); // before serve: it adds the webhook route

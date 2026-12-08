@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { Bot } from 'grammy';
+import { Bot, GrammyError } from 'grammy';
 import type { Context } from 'grammy';
+import type { InlineKeyboardMarkup } from 'grammy/types';
 import { showMyCode } from '../engine/code.ts';
 import { scan } from '../engine/scan.ts';
 import type { Account, Players } from '../store/players.ts';
@@ -8,7 +9,8 @@ import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { searchNamelist } from '../store/namelist.ts';
 import { alreadyClaimed, alreadyOnRoster, badJoinLink, isThisYou, joinPrompt, noMatch, saidNo, tooManyMatches, whichOne } from './messages.ts';
-import { photoSender, showMyCodeButton } from './sendQueue.ts';
+import { photoSender, SEND_TIMEOUT_MS, showMyCodeButton } from './sendQueue.ts';
+import type { Signal } from './sendQueue.ts';
 
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
 export const newToken = () => randomBytes(16).toString('base64url');
@@ -48,11 +50,24 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     telegramName: [ctx.from!.first_name, ctx.from!.last_name].filter(Boolean).join(' '),
     username: ctx.from!.username ?? null,
   });
-  const askIsThisYou = (ctx: Context, entryId: string) => {
+  // A direct reply with the entry's photo, timed out like the queue's sends. A failure other than a 403 sends the text
+  // once, so a broken photo never loses a Joined whose claim has committed.
+  const replyWithPhoto = (ctx: Context, text: string, entryId: string, reply_markup: InlineKeyboardMarkup) =>
+    sendText(ctx.api, ctx.chat!.id, text, entryId, { reply_markup }, AbortSignal.timeout(SEND_TIMEOUT_MS) as Signal).catch((err) => {
+      if (err instanceof GrammyError && err.error_code === 403) throw err;
+      console.error(`Photo reply ${entryId} failed, sent as text:`, err);
+      return ctx.api.sendMessage(ctx.chat!.id, text, { reply_markup }, AbortSignal.timeout(SEND_TIMEOUT_MS) as Signal);
+    });
+  const askIsThisYou = async (ctx: Context, entryId: string) => {
     const entry = cache.state().namelist[entryId];
     if (!entry) return ctx.reply(noMatch()); // a button for a vanished entry
+    if (entry.claimedBy) {
+      // A stale pick: button for an entry claimed since: no photo to an unverified account; a name-search try, so flagged.
+      await players.flag(account(ctx), [entryId]);
+      return ctx.reply(alreadyClaimed());
+    }
     const buttons = [[{ text: 'Yes', callback_data: `yes:${entryId}` }, { text: 'No', callback_data: 'no' }]];
-    return sendText(ctx.api, ctx.chat!.id, isThisYou(entry.name), entryId, { reply_markup: { inline_keyboard: buttons } });
+    return replyWithPhoto(ctx, isThisYou(entry.name), entryId, { inline_keyboard: buttons });
   };
 
   // The claim's reply: Joined (or a late joiner's) with [Show my code], or a refusal. badEntry is the caller's.
@@ -61,7 +76,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     if (decision.result === 'onRoster') await ctx.reply(alreadyOnRoster(decision.name));
     if (decision.result === 'alreadyClaimed') await ctx.reply(alreadyClaimed());
     // The Round state when the entry was claimed chose the reply (Joined, or a late joiner's), with the player's own photo.
-    if (decision.result === 'joined') await sendText(ctx.api, ctx.chat!.id, decision.reply, entryId, { reply_markup: showMyCodeButton });
+    if (decision.result === 'joined') await replyWithPhoto(ctx, decision.reply, entryId, showMyCodeButton);
     return decision.result;
   }
 

@@ -84,3 +84,9 @@ In [spec.md](../spec.md):
 - The queue's "retry `textIfHeld` alone" branch on a failed Target message is kept: Zone lines still use it (ticket 39). Only its comment and test changed from Kill line to Zone lines; the Kill line is now an ordinary non-Target message with the usual 3 retries.
 - Unverified: `photoStore().setFileId/clearFileId` (Firestore; emulator test written, skips here), a real `sendPhoto` upload/`file_id` reuse, the burst script with `BURST_ENTRY_ID` (not run; with Firestore open it may need Ctrl-C to exit). The photo read (`photos.get`) has no timeout of its own beyond Firestore's, so a hung read during an upload holds the queue until Firestore gives up.
 
+- 2026-12-08, review fixes (tickets 46 and 47):
+  1. `src/main.ts`: `bot.init()` is no longer awaited at boot (grammY retries `getMe` forever on an outage); polling and the webhook path init on their own, and the join-QR route answers 503 until the username is known.
+  2. `photoSender` waits for `PhotoPath.ready` (the live cache's `ready`, passed in `main.ts`) before reading the entry, so a Target sent by the driver's boot pass or the boot re-send still carries its photo.
+  3. `photoSender`: `photos.get` is raced against a 3 s timeout; a slow or failed read sends the text.
+  4. `bot.ts` `askIsThisYou`: a stale `pick:` button for an entry claimed since gets Already claimed and flags the entry (spec, Wrong links: a name-search try on a claimed entry is flagged); no photo.
+  5. `bot.ts`: Is this you? and Joined go through `replyWithPhoto`, with the queue's 10 s timeout (`SEND_TIMEOUT_MS`); any failure other than a 403 sends the text once (also timed out).

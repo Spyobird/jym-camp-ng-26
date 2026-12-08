@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Timestamp } from '@google-cloud/firestore';
 import { createBot } from './bot.ts';
 import { photoSender } from './sendQueue.ts';
@@ -57,14 +57,15 @@ function memoryRounds(world: ReturnType<typeof memoryWorld>, state: Omit<Game, '
 // Runs updates through the real handlers; outgoing API calls are captured instead of sent to Telegram.
 // Text in brackets taps an inline button with that callback data ('[Show my code]' is the code button) instead of sending a message.
 // Photos are sent by the file_id already on the entry (the upload path is the send queue's tests).
-function testBot(world = memoryWorld(), rounds = memoryRounds(world).rounds) {
+// fail(method) gives an error reply for that call.
+function testBot(world = memoryWorld(), rounds = memoryRounds(world).rounds, fail: (method: string) => object | undefined = () => undefined) {
   const photos = { entry: (id: string) => world.entries[id], get: async () => undefined, setFileId: async () => {}, clearFileId: async () => {} };
   const bot = createBot('123:test', world.players, rounds, world.cache, photoSender(photos));
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Night Game', username: 'night_game_bot' } as typeof bot.botInfo;
   let calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload });
-    return { ok: true, result: true } as never;
+    return (fail(method) ?? { ok: true, result: true }) as never;
   });
   return async (from: number, text: string, date = Math.floor(Date.now() / 1000)) => {
     calls = [];
@@ -220,4 +221,27 @@ it('Is this you? goes as the candidate\'s photo with [Yes] [No] when the entry h
     answered,
     { method: 'sendPhoto', payload: { chat_id: 42, photo: 'ana', caption: JOINED('Ana Lim'), protect_content: true, reply_markup: showMyCode } },
   ]);
+});
+
+it('a stale pick: button for an entry claimed since → Already claimed and a flag, no photo', async () => {
+  const world = memoryWorld(['John Doe']);
+  Object.assign(world.entries.e1, { photoAt: 1, photoFileId: 'john' });
+  const send = testBot(world);
+  await send(1, '[yes:e1]');
+  expect(await send(42, '[pick:e1]')).toEqual([answered, ...reply(42, "🕶 Someone already holds that file. See HQ and they'll sort it out.")]);
+  expect(world.entries.e1.claimFlags).toEqual([{ at: 1, telegramName: 'Ana Lim', username: 'ana_l' }]);
+});
+
+it('a photo reply that fails with other than 403 sends its text once: Is this you? and Joined still arrive', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const world = memoryWorld(['Ana Lim']);
+  Object.assign(world.entries.e1, { photoAt: 1, photoFileId: 'ana' });
+  const send = testBot(world, undefined, (method) => (method === 'sendPhoto' ? { ok: false, error_code: 500, description: 'Internal Server Error' } : undefined));
+  const [photo, ...asked] = await send(42, 'ana');
+  expect(photo.method).toBe('sendPhoto');
+  expect(asked).toEqual(isThisYou(42, 'Ana Lim', 'e1'));
+  const [, joinedPhoto, ...joined] = await send(42, '[yes:e1]');
+  expect(joinedPhoto.method).toBe('sendPhoto');
+  expect(joined).toEqual(reply(42, JOINED('Ana Lim'), { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] }));
+  vi.restoreAllMocks();
 });

@@ -37,7 +37,10 @@ const RETRIES = 3;
 const RESEND_AFTER_MS = 10_000;
 
 // A hung Telegram call fails after this, into the retry path, instead of holding the queue for grammY's 500 s.
-const SEND_TIMEOUT_MS = 10_000;
+export const SEND_TIMEOUT_MS = 10_000;
+
+// A slow photo read sends the text instead, so it never eats the send's budget or holds the queue.
+const PHOTO_READ_TIMEOUT_MS = 3_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -45,10 +48,11 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const MAX_CAPTION = 1024;
 
 // grammY types the signal as its abort-controller shim; it accepts a native one at runtime.
-type Signal = Parameters<Api['sendMessage']>[3];
+export type Signal = Parameters<Api['sendMessage']>[3];
 
 // entry: the Namelist entry from the live cache, read at send time so a retake or a name edit since queueing is used.
-export type PhotoPath = Pick<Photos, 'get' | 'setFileId' | 'clearFileId'> & { entry(entryId: string): Entry | undefined };
+// ready: the cache's load; a send waits for it, so a Target sent at boot (driver pass, re-send) still carries its photo.
+export type PhotoPath = Pick<Photos, 'get' | 'setFileId' | 'clearFileId'> & { entry(entryId: string): Entry | undefined; ready?: Promise<unknown> };
 
 // Sends text, as the caption of the entry's registration photo (protected) when it has one, else as a text message.
 // Shared by the send queue and the bot's replies, so a photo is uploaded once: its file_id is stored on the entry and
@@ -57,6 +61,7 @@ export type PhotoPath = Pick<Photos, 'get' | 'setFileId' | 'clearFileId'> & { en
 export function photoSender(photos?: PhotoPath) {
   const uploaded = new Map<string, string>(); // entryId/photoAt -> file_id
   return async (api: Api, chatId: number, text: string, entryId?: string, other: { reply_markup?: InlineKeyboardMarkup } = {}, signal?: Signal) => {
+    if (entryId) await photos?.ready;
     const entry = entryId && text.length <= MAX_CAPTION ? photos?.entry(entryId) : undefined;
     if (photos && entryId && entry?.photoAt) {
       const key = `${entryId}/${entry.photoAt}`;
@@ -64,7 +69,8 @@ export function photoSender(photos?: PhotoPath) {
       const options = { caption: text, protect_content: true, ...other };
       try {
         if (fileId) return await api.sendPhoto(chatId, fileId, options, signal);
-        const photo = await photos.get(entryId).catch((err) => void console.error(`Reading photo ${entryId} failed:`, err));
+        const timedOut = sleep(PHOTO_READ_TIMEOUT_MS).then(() => Promise.reject(new Error('timed out')));
+        const photo = await Promise.race([photos.get(entryId), timedOut]).catch((err) => void console.error(`Reading photo ${entryId} failed:`, err));
         if (photo) {
           const sent = await api.sendPhoto(chatId, new InputFile(photo.jpeg, 'photo.jpg'), options, signal);
           const id = sent.photo.at(-1)!.file_id; // the largest size
