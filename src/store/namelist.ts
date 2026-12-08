@@ -131,7 +131,8 @@ export function searchNamelist(typed: string, entries: Record<string, Pick<Entry
   if (open.length === 1) return { result: 'one', id: open[0] };
   if (open.length > MAX_CHOICES) return { result: 'tooMany' };
   if (open.length) return { result: 'several', ids: open };
-  return matches.length ? { result: 'claimed', ids: matches.map(([id]) => id) } : { result: 'none' };
+  // A common surname late on must not flag half the Namelist: past MAX_CHOICES claimed matches, nothing is flagged.
+  return matches.length ? { result: 'claimed', ids: matches.length > MAX_CHOICES ? [] : matches.map(([id]) => id) } : { result: 'none' };
 }
 
 const byId = (s: QuerySnapshot) => Object.fromEntries(s.docs.map((d) => [d.id, d.data() as Entry]));

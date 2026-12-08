@@ -87,6 +87,8 @@ it('search answer by unclaimed matches: one, two to eight in name order, more th
   expect(searchNamelist('smith', namelistOf(['Amy Smith', 'Zed Smith'], ['Amy Smith', 'Zed Smith']))).toEqual({ result: 'claimed', ids: ['Amy Smith', 'Zed Smith'] });
   expect(searchNamelist('smith', namelistOf(['Amy Smith']))).toMatchObject({ result: 'one' });
   expect(searchNamelist('jones', namelistOf(['Amy Smith']))).toEqual({ result: 'none' });
+  const nine = Array.from({ length: 9 }, (_, i) => `Tan ${i}`);
+  expect(searchNamelist('tan', namelistOf(nine, nine))).toEqual({ result: 'claimed', ids: [] }); // too many to flag
   // A claimed entry is never offered: one unclaimed match beside a claimed one is Is this you? for the unclaimed one.
   expect(searchNamelist('smith', namelistOf(['Amy Smith', 'Zed Smith'], ['Amy Smith']))).toEqual({ result: 'one', id: 'Zed Smith' });
   expect(searchNamelist('smith', namelistOf([...smiths(3), 'Amy Smith'], ['Amy Smith']))).toEqual({ result: 'several', ids: smiths(3) });

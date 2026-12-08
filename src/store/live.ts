@@ -12,7 +12,8 @@ export type LiveState = Game & {
   deaths: Record<string, Death>;
   namelist: Record<string, Entry>;
 };
-export type Live = { state(): LiveState };
+// ready: resolves once players and namelist have loaded (or failed to), so a bot reply at boot is not judged against an empty cache.
+export type Live = { state(): LiveState; ready?: Promise<unknown> };
 
 const byId = <T>(s: QuerySnapshot) => Object.fromEntries(s.docs.map((d) => [d.id, d.data() as T]));
 
@@ -42,6 +43,10 @@ export function liveCache(db: Firestore): Live {
     stopRound = () => stops.forEach((stop) => stop());
   }, console.error);
 
+  const playersLoaded = Promise.withResolvers<void>();
+  const namelistLoaded = Promise.withResolvers<void>();
+  const failed = (done: () => void) => (err: Error) => (console.error(err), done()); // a failed listener must not hang the bot
+
   db.collection('players').onSnapshot((s) => {
     const players = byId<Player>(s);
     state = {
@@ -50,9 +55,10 @@ export function liveCache(db: Firestore): Live {
       names: Object.fromEntries(Object.entries(players).flatMap(([id, p]) => (p.name ? [[id, p.name]] : []))),
       roster: Object.entries(players).flatMap(([id, p]) => (p.onRoster ? [{ id, name: p.name, chatId: p.chatId, entryId: p.entryId ?? undefined }] : [])),
     };
-  }, console.error);
+    playersLoaded.resolve();
+  }, failed(playersLoaded.resolve));
 
-  db.collection('namelist').onSnapshot((s) => (state = { ...state, namelist: byId<Entry>(s) }), console.error);
+  db.collection('namelist').onSnapshot((s) => ((state = { ...state, namelist: byId<Entry>(s) }), namelistLoaded.resolve()), failed(namelistLoaded.resolve));
 
-  return { state: () => state };
+  return { state: () => state, ready: Promise.all([playersLoaded.promise, namelistLoaded.promise]) };
 }

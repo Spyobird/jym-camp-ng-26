@@ -21,6 +21,9 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
   // Private chats only: a /start in a group would store the group as the player's chat.
   bot.use((ctx, next) => (ctx.chat?.type === 'private' ? next() : undefined));
 
+  // A waking instance (registration day scales to zero) handles its first update before the cache has loaded: wait for it.
+  bot.use(async (_ctx, next) => (await cache.ready, next()));
+
   // Show my code, from the button or /code. The photo goes out through the send queue; a refusal is a direct reply.
   async function code(ctx: Context) {
     const outcome = await rounds.runCommand((game) => showMyCode(game, String(ctx.from!.id), newToken(), Date.now(), ctx.me.username!)); // every bot has a username
@@ -91,7 +94,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     }
     if (answer.result === 'tooMany') await ctx.reply(tooManyMatches());
     if (answer.result === 'claimed') {
-      await players.flag(account(ctx), answer.ids);
+      if (answer.ids.length) await players.flag(account(ctx), answer.ids);
       await ctx.reply(alreadyClaimed());
     }
     if (answer.result === 'none') await ctx.reply(noMatch());
