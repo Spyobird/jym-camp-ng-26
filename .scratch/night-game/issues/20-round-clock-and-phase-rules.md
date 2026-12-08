@@ -1,7 +1,7 @@
 # Rotation clock, phase transitions and control availability (pure)
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -105,15 +105,15 @@ In [spec.md](../spec.md):
 
 vitest unit tests:
 
-- [ ] `dueIndex` and `tickTime` at, just before and just after tick boundaries, with a non-zero `anchorRotation`.
-- [ ] The countdown end is `tickTime(currentRotation + 1)`.
-- [ ] A collapse: with three Rotations missed, one tick numbered `dueIndex(now)` is reported due.
-- [ ] No tick is due in Paused, Final arena, Wrap-up or Ended.
-- [ ] `isDeathmatchOver` at `endsAt - 1 ms`, `endsAt`, and after; a tick whose time equals `endsAt` (45-minute limit, Rotation 9) is reported as not to fire.
-- [ ] Resume from Playing: `anchorAt = R`, `anchorRotation = n + 1`, `endsAt` moved by `R - S`.
-- [ ] Resume from a Safe period: `anchorAt = R`, `anchorRotation = n`.
-- [ ] Every row of the transition table, and a sample of refused pairs (Pause in Wrap-up, Resume in Playing, Confirm result in Playing, End Round now in Wrap-up, Start while running).
-- [ ] Every cell of the control availability table, for both modes, including both conditional cells and every confirm-tap flag.
+- [x] `dueIndex` and `tickTime` at, just before and just after tick boundaries, with a non-zero `anchorRotation`.
+- [x] The countdown end is `tickTime(currentRotation + 1)`.
+- [x] A collapse: with three Rotations missed, one tick numbered `dueIndex(now)` is reported due.
+- [x] No tick is due in Paused, Final arena, Wrap-up or Ended.
+- [x] `isDeathmatchOver` at `endsAt - 1 ms`, `endsAt`, and after; a tick whose time equals `endsAt` (45-minute limit, Rotation 9) is reported as not to fire.
+- [x] Resume from Playing: `anchorAt = R`, `anchorRotation = n + 1`, `endsAt` moved by `R - S`.
+- [x] Resume from a Safe period: `anchorAt = R`, `anchorRotation = n`.
+- [x] Every row of the transition table, and a sample of refused pairs (Pause in Wrap-up, Resume in Playing, Confirm result in Playing, End Round now in Wrap-up, Start while running).
+- [x] Every cell of the control availability table, for both modes, including both conditional cells and every confirm-tap flag.
 
 No [test-checklist.md](../test-checklist.md) lines belong to this ticket directly.
 
@@ -121,3 +121,12 @@ No [test-checklist.md](../test-checklist.md) lines belong to this ticket directl
 
 - **Resume numbering** (spec Open questions, engine 1): build to the spec's reading: Resume fires `n + 1` at once; a paused Safe period replays `n`. Keep it in the one Resume-anchors function so it can change. A default the user may overturn.
 - **Cells the decisions are silent on** (engine 11, admin 10): End Round now while Paused and in the Final arena, Zone controls while Paused, Returned in Wrap-up, HQ entry in the Final arena. Build to the availability table as written. A default the user may overturn.
+
+## Comments
+
+Built in `src/engine/clock.ts`, `src/engine/phase.ts` and `src/engine/controls.ts` (availableControls), with colocated tests; all acceptance lines verified by vitest. Times are epoch milliseconds.
+
+- The Playing phase is stored and named `'In play'` (the stored `round.state` value), so no separate phase-to-state mapping is needed; `panelState` maps no Round and Ended to No Round.
+- `nextPhase` treats a tick in Playing with no pending Final arena trigger (or in Deathmatch) as staying in Playing rather than a refusal; a tick in any other phase but Safe period is refused.
+- Paused carries `pausedFrom` and Wrap-up carries `wrapUpReason`; `pausedFrom` is a Round field the spec's data model does not list yet. Ended does not carry `wrapUpReason`; callers keep the stored field.
+- Unverified: how the driver fires Rotation zero at Start (with `currentRotation` before the first tick) is left to the Start and driver tickets.
