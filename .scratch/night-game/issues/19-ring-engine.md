@@ -1,7 +1,7 @@
 # Ring engine: reshuffle, repair, assignment history (pure)
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -51,14 +51,27 @@ In [spec.md](../spec.md):
 
 All vitest unit tests with a seeded `rng`:
 
-- [ ] For ring sizes 1 to 50, no player is ever their own Target after `reshuffle`.
-- [ ] Two players: the result is the pair hunting each other (both keep their previous Target, which is the fewest possible).
-- [ ] Three players: when the previous Targets came from the same three-cycle, every draw is the reverse cycle (nobody keeps); when no order avoids every keep, the result has the fewest keeps and over many seeded draws each fewest-keeps order appears.
-- [ ] For sizes 4 to 50 with previous Targets set, no player keeps their previous Target over many seeded draws.
-- [ ] Players with no previous Target are placed freely.
-- [ ] `removeFromRing` for sizes 1 (empty result, no inheritance), 2 (no inherited Target), 3 and n (Hitman inherits Target).
-- [ ] The Hal/Xan case: removing Hal makes Hal's Hitman Xan's Hitman.
-- [ ] The spec's worked case at ring level: after the 5:00 Rotation Ben's Hitman is Cal and Target is Dee; removing Ben gives Cal the Target Dee (Ana is not involved in the ring change).
-- [ ] `updateRecentHitmen` keeps entries for the current Rotation and the two before, drops older ones, and records a mid-Rotation inheritance under the current Rotation.
+- [x] For ring sizes 1 to 50, no player is ever their own Target after `reshuffle`.
+- [x] Two players: the result is the pair hunting each other (both keep their previous Target, which is the fewest possible).
+- [x] Three players: when the previous Targets came from the same three-cycle, every draw is the reverse cycle (nobody keeps); when no order avoids every keep, the result has the fewest keeps and over many seeded draws each fewest-keeps order appears.
+- [x] For sizes 4 to 50 with previous Targets set, no player keeps their previous Target over many seeded draws.
+- [x] Players with no previous Target are placed freely.
+- [x] `removeFromRing` for sizes 1 (empty result, no inheritance), 2 (no inherited Target), 3 and n (Hitman inherits Target).
+- [x] The Hal/Xan case: removing Hal makes Hal's Hitman Xan's Hitman.
+- [x] The spec's worked case at ring level: after the 5:00 Rotation Ben's Hitman is Cal and Target is Dee; removing Ben gives Cal the Target Dee (Ana is not involved in the ring change).
+- [x] `updateRecentHitmen` keeps entries for the current Rotation and the two before, drops older ones, and records a mid-Rotation inheritance under the current Rotation.
 
 No [test-checklist.md](../test-checklist.md) lines belong to this ticket directly; it feeds checklist line 27 onwards.
+
+## Comments
+
+Done in `src/engine/ring.ts` with `src/engine/ring.test.ts` (18 tests, all passing). Every acceptance line is covered by a seeded test.
+
+Not verified:
+- Uniformity is tested only as "every fewest-keeps order appears" (three players). There is no statistical test of the distribution for larger rings. It relies on Fisher-Yates plus rejection, which is uniform by construction.
+- For 4 or more players, `reshuffle` throws after 10,000 draws instead of falling back. When previous Targets come from one ring, a zero-keep order always exists (each player rules out one successor and one predecessor), so the throw cannot be reached. It is reachable only if a caller passes previous Targets where several players name the same Target.
+
+Decisions:
+- `previousTargets` is a `Record<playerId, targetId>`. A missing key means the player has no constraint.
+- `newAssignments(oldRing, newRing, rotation)` returns the pairs in `newRing` that are not in `oldRing`. At a tick, callers pass `[]` as `oldRing`, so kept pairs (two or three players) are still recorded under the new Rotation.
+- `updateRecentHitmen` skips an exact duplicate `{hitmanId, rotation}`.
