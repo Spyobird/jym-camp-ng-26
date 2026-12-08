@@ -267,6 +267,9 @@ it('Battle Royale from the panel: refused with the reason on a bad setting, star
   expect(game.round).toMatchObject({ mode: 'Battle Royale', settings });
   expect(game.config!.lastSettings).toEqual({ 'Battle Royale': settings });
   expect((await state()).controls).not.toContain('Returned');
+  // Two living is at the trigger count of 4: once pressed, the count trigger holds it, so neither Start nor Undo is offered.
+  expect(await post('/api/admin/start-final-arena')).toEqual({ status: 200, body: { ok: true } });
+  expect((await state()).controls.filter((c: string) => c.includes('Final arena'))).toEqual([]);
 
   await post('/api/admin/players/7/death', { pullerId: null });
   expect(await state()).toMatchObject({ round: { state: 'Wrap-up' } });

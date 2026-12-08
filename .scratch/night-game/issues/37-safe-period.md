@@ -96,7 +96,7 @@ In [spec.md](../spec.md):
 - [x] Unit test: the count trigger sets the pending flag at once when a death or Remove brings the living count to the trigger number; the Safe period starts at the next tick, not before.
 - [x] Unit test: Start Final arena sets the flag; undo clears it; undo while the count condition holds leaves it set.
 - [x] Unit test: a Revive that lifts the count above the trigger number leaves a pending trigger set.
-- [ ] Unit test for the schedule trigger, per the user's answer to Engine 3. (Test exists for the built reading; the user has not answered yet.)
+- [x] Unit test for the schedule trigger, per the user's answer to Engine 3 (same tick, as built).
 - [x] Unit test: the Safe period tick closes every open Zone with no Zone lines, sends one Safe period message to everyone including NPCs, and sends no Target.
 - [x] Unit test: with the trigger pending, the living count reaching one enters Wrap-up and no Safe period starts.
 - [x] Unit test: the living count reaching one during the Safe period enters Wrap-up.
@@ -108,7 +108,7 @@ In [spec.md](../spec.md):
 
 ## Open questions
 
-- **Engine 3, schedule trigger timing: blocks this ticket.** Do not start until the user answers. When the last Zone's closing Rotation arrives, does the Safe period start on that same tick (the last closure folded into the Safe period announcement) or on the tick after (the last closure announced normally, the Safe period one Rotation later)? The spec does not fix it.
+- **Engine 3, schedule trigger timing: answered.** The user's answer: the Safe period starts on the same tick as the last Zone's closing Rotation, that closure folded into the Safe period message (as built). The question was: when the last Zone's closing Rotation arrives, does the Safe period start on that same tick (the last closure folded into the Safe period announcement) or on the tick after (the last closure announced normally, the Safe period one Rotation later)? The spec does not fix it.
 - **Engine 12, count trigger after a Revive or an undo while the count holds** (default to build; the user may overturn it): once set, the pending trigger stays until the Safe period starts or the button is undone; undoing the button while the count condition holds leaves the count trigger set (the flag is re-set at once).
 - **Engine 8 and admin 7, scoreboard freeze** (build to the spec's reading): no new pull is a Kill from the Safe period on; Kills entered for earlier pulls and corrections still change counts, and the board shows them under "final".
 - **Engine 6, Revive during the Safe period** (build to the spec's reading): the player is Waiting, counts toward the living count, and is a survivor when the Final arena starts; no Target. Note for the user: the settled Revive message ends "Target arrives at the next Rotation", which is untrue here because the next Rotation starts the Final arena. Default: send it as written; the user may want a variant.
@@ -117,12 +117,12 @@ In [spec.md](../spec.md):
 
 ## Comments
 
-- **Engine 3 was not answered when this was built.** Built reading: the Safe period starts on the last Zone's closing tick itself (`due >= lastZone.closesOnRotation`), that closure folded into the Safe period message. The other reading is a one-line change in `safePeriodStarts` (`src/engine/safePeriod.ts`): test `last.closed !== null` instead, so the closure goes out normally and the Safe period starts one tick later. The schedule is not a pending flag: nothing is written before the tick, so Undo never applies to it.
+- **Engine 3 answered after the build: same tick, as built** (no code change). Before the answer: Built reading: the Safe period starts on the last Zone's closing tick itself (`due >= lastZone.closesOnRotation`), that closure folded into the Safe period message. The other reading is a one-line change in `safePeriodStarts` (`src/engine/safePeriod.ts`): test `last.closed !== null` instead, so the closure goes out normally and the Safe period starts one tick later. The schedule is not a pending flag: nothing is written before the tick, so Undo never applies to it.
 - New: `src/engine/safePeriod.ts` with `safePeriodStarts(round, due)`, `startSafePeriod(game, due)` (used by `rotationStep` step 2, which then skips the Zone events and step 3), `startFinalArena(game, now)`, `undoStartFinalArena(game)`. Routes `POST /api/admin/start-final-arena` and `/api/admin/undo-start-final-arena`; panel buttons in the Zones area. `/api/admin/state` now passes `arenaPending` to `availableControls`.
 - Round fields: `arenaRequestedAt?: number | null`, `scoreboardFrozen?: boolean` (board `final` is `Ended || scoreboardFrozen`, so it stays through the Final arena and Wrap-up). Message: `safePeriod(arenaName)`.
 - Count trigger lives in `stopAtLastAlive(game, outcome, now)` (now takes `now`; `removePlayer(game, playerId, now)` too). Set only when the write actually lowers the living count to or below the trigger number, In play or Paused from play, and not already pending. It is also set on the death that reaches last alive, so a Revive that reopens that Wrap-up starts the Safe period at the reopen tick (the trigger is still pending).
 - Undo while the count condition holds is a refusal ("the Final arena stays on"), writing nothing. Start Final arena pressed again while pending is refused.
 - Resume from a Safe period: state Safe period, `anchorAt = R`, `anchorRotation = n`, everyone `▶️ Back on.` only, no Rotation step.
 - Revive in the Safe period: unchanged from ticket 29/35 (Waiting, living, no Target, joins the ring at the next step); the Revive message still says "Target arrives at the next Rotation" (engine 6 note).
-- Ticket 38: the tick from Safe period still runs `rotationStep` as before (Waiting join, no Targets, `zoneStep` a no-op); the Final arena start is yours. The `Start Final arena` button stays shown next to Undo while pending (pressing it is refused).
+- Ticket 38: the tick from Safe period still runs `rotationStep` as before (Waiting join, no Targets, `zoneStep` a no-op); the Final arena start is yours. The `Start Final arena` button stays shown next to Undo while pending (pressing it is refused). Later review fix: Start Final arena is hidden while a trigger is pending, and Undo is hidden while the count condition holds.
 - Not verified: the two manual lines (localhost), and the new routes and panel buttons (no app test).

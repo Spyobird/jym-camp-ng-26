@@ -26,6 +26,9 @@ const GAP_MS = 1000 / 25;
 // Default, not in the spec (Open questions, bot 20): a failure other than a 4xx is retried 3 times, 1, 2 and 4 s later.
 const RETRIES = 3;
 
+// After the retries give up, the player's Target is re-sent this much later, so an outage retries spaced out, never tight.
+const RESEND_AFTER_MS = 10_000;
+
 // A hung Telegram call fails after this, into the retry path, instead of holding the queue for grammY's 500 s.
 const SEND_TIMEOUT_MS = 10_000;
 
@@ -59,11 +62,14 @@ export function createSendQueue(
   }
 
   // One re-send at a time, so two never pick the same player. except: the player whose failed send triggered it.
-  function resend(except?: string) {
+  // owed: a player who gave up on this Rotation's Target, re-sent even if a racing delivery record says otherwise.
+  function resend(except?: string, owed?: string) {
     if (!readGame) return resends;
     return (resends = resends
       .then(async () => {
-        const game = await readGame();
+        let game = await readGame();
+        const p = owed && game.participants[owed];
+        if (p) game = { ...game, participants: { ...game.participants, [owed!]: { ...p, targetSentRotation: -1 } } };
         const roundId = game.config?.currentRoundId;
         const rotation = game.round?.currentRotation ?? 0;
         // done covers a delivery whose targetSentRotation write the Game read may have missed.
@@ -78,10 +84,10 @@ export function createSendQueue(
 
   async function deliver({ m, tries, seq }: Item): Promise<void> {
     const key = `${m.roundId}/${m.playerId}`;
-    if (tries > 0 && m.targetRotation !== undefined && (delivered.get(key) ?? -1) > seq) return; // a newer Target overtook this retry
+    const overtaken = tries > 0 && m.targetRotation !== undefined && (delivered.get(key) ?? -1) > seq; // a newer Target was delivered
     // A failed read sends it anyway. A dropped one is replaced by the current Target, if the player still has none.
-    if (m.targetRotation !== undefined && (await targetsHeld(m).catch(() => false))) {
-      void resend();
+    if (m.targetRotation !== undefined && (overtaken || (await targetsHeld(m).catch(() => false)))) {
+      if (!overtaken) void resend();
       if (m.textIfHeld === undefined) return;
       m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld };
     }
@@ -107,6 +113,10 @@ export function createSendQueue(
       }
       if (m.targetRotation === undefined) return;
       if (blocked) done.set(key, m.targetRotation); // not retried until the next Rotation
+      else {
+        done.delete(key); // an earlier delivery this Rotation (before an inherited Target) no longer counts
+        setTimeout(() => void resend(undefined, m.playerId), RESEND_AFTER_MS);
+      }
       return void resend(m.playerId);
     }
     if (m.targetRotation === undefined) return;

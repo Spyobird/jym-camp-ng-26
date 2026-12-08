@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { codeRefusedArena } from '../bot/messages.ts';
 import { showMyCode } from './code.ts';
 import type { Game, Participant, Round } from './round.ts';
 
@@ -36,7 +37,7 @@ it('refuses each state with its line, in order; not joined and awaiting a name g
   expect(tap(game({ round: round({ state: 'Paused', pausedFrom: 'In play' }) }))).toEqual(refusal(NO_KILL));
   expect(tap(game({ round: round({ mode: 'Battle Royale', state: 'Safe period' }) }))).toEqual(refusal(NO_KILL));
   expect(tap(game({ round: round({ state: 'Wrap-up', wrapUpReason: 'time limit' }) }))).toEqual(refusal(NO_KILL));
-  expect(tap(game({ round: round({ mode: 'Battle Royale', state: 'Final arena' }) }))).toEqual(refusal(NO_KILL));
+  expect(tap(game({ round: round({ mode: 'Battle Royale', state: 'Final arena' }) }))).toEqual(refusal(codeRefusedArena()));
   expect(tap(game({ round: round({ ring: ['1', '3'] }), participants: { '2': { ...alive, state: 'waiting' } } }))).toEqual(
     refusal("🕶 You're not in play yet. Your Target arrives at the next Rotation."),
   );

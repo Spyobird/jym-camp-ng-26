@@ -1,8 +1,8 @@
 import { safePeriod } from '../bot/messages.ts';
-import { availableControls } from './controls.ts';
-import type { Control } from './controls.ts';
+import { notOffered } from './controls.ts';
 import { countTriggerHolds } from './living.ts';
-import { nextPhase, panelState } from './phase.ts';
+import { nextPhase } from './phase.ts';
+import { toEach } from './round.ts';
 import type { BattleRoyaleSettings, Game, Outcome, Round } from './round.ts';
 
 // Whether the Rotation step numbered due starts the Safe period: a Battle Royale Round in Playing with the Final arena
@@ -28,30 +28,23 @@ export function startSafePeriod(game: Game, due: number) {
       scoreboardFrozen: true,
       ...(round.zones && { zones: round.zones.map((z) => (z.closed === null ? { ...z, closed: due } : z)) }),
     },
-    messages: game.roster.map((p) => ({ playerId: p.id, roundId, chatId: p.chatId, text })),
+    messages: toEach(game.roster, roundId, text),
   };
 }
 
-const offered = (game: Game, control: Control): Outcome | undefined => {
-  const round = game.round;
-  const state = panelState(round ?? null);
-  const facts = { arenaPending: round?.arenaRequestedAt != null, returnedRotationFired: false };
-  return round && availableControls(state, round.mode, facts)[control] ? undefined : { refusal: `Not offered: the Round is ${state}.` };
-};
-
 // Start Final arena (a GM's press, confirm tap): sets the pending trigger at once; the Safe period starts at the next tick.
 export function startFinalArena(game: Game, now: number): Outcome {
-  const refused = offered(game, 'Start Final arena');
-  if (refused) return refused;
-  if (game.round!.arenaRequestedAt != null) return { refusal: 'The Final arena is already on: the Safe period starts at the next Rotation.' };
+  if (game.round?.state === 'In play' && game.round.arenaRequestedAt != null) return { refusal: 'The Final arena is already on: the Safe period starts at the next Rotation.' };
+  const refusal = notOffered(game, 'Start Final arena');
+  if (refusal) return { refusal };
   return { roundId: game.config!.currentRoundId!, round: { arenaRequestedAt: now }, messages: [] };
 }
 
 // Undo Start Final arena, until the Safe period starts. While the living count is at or below the trigger number the count
 // trigger keeps it pending (spec Open questions, engine 12, default).
 export function undoStartFinalArena(game: Game): Outcome {
-  const refused = offered(game, 'Undo Start Final arena');
-  if (refused) return refused;
+  const refusal = notOffered(game, 'Undo Start Final arena');
+  if (refusal) return { refusal };
   if (countTriggerHolds(game.round!, game.participants)) return { refusal: 'The living count is at the trigger number: the Final arena stays on.' };
   return { roundId: game.config!.currentRoundId!, round: { arenaRequestedAt: null }, messages: [] };
 }

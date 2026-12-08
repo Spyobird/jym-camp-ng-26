@@ -33,7 +33,7 @@ export function scan(
   if (code.state !== 'live' || tapAt > code.mintedAt + CODE_LIFETIME_MS || code.round !== game.config?.currentRoundId) {
     return refuse('Code expired or used');
   }
-  if (round?.state !== 'In play') return refuse('Safe period, Pause or Wrap-up');
+  if (round?.state !== 'In play') return refuse(round?.state === 'Final arena' ? 'Final arena' : 'Safe period, Pause or Wrap-up');
   if (scannerId !== code.hitman || scannerId === code.owner || game.participants[code.owner]?.state !== 'alive') return refuse('Not your Target');
   if (game.participants[scannerId]?.state === 'dead') return refuse('You are dead');
 

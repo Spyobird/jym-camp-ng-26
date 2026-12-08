@@ -240,6 +240,11 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                           Enter death
                         </button>
                       )}
+                      {controls.includes('Arena death') && (p.state === 'alive' || p.state === 'waiting') && (
+                        <button type="button" onClick={async () => (await act(`players/${p.id}/arena-death`)) && setNotice(`${p.name} is down in the arena.`)}>
+                          Arena death
+                        </button>
+                      )}
                       {p.state === 'dead' && controls.includes('Returned') && <ConfirmControl label="Returned" path={`players/${p.id}/returned`} refresh={refresh} />}
                       {p.state === 'dead' && controls.includes('Revive') && <ConfirmControl label="Revive" path={`players/${p.id}/revive`} refresh={refresh} />}
                       {p.returned && controls.includes('Undo Returned') && (

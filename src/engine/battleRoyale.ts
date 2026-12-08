@@ -49,7 +49,8 @@ export function reviveAndReopen(game: Game, playerId: string, now: number, rng: 
   const participants = afterWrites(game, revived.participants);
   if (livingCount(participants) < 2) return revived;
 
-  const fresh = freshRotation({ ...game, participants }, {}, now, rng);
+  // A Wrap-up reached in the Safe period (scoreboard frozen) reopens into the Safe period again: the trigger is set again.
+  const fresh = freshRotation({ ...game, participants }, round.scoreboardFrozen ? { arenaRequestedAt: now } : {}, now, rng);
   if ('refusal' in fresh) return fresh;
   const writes: Record<string, Partial<Participant>> = { ...revived.participants };
   for (const [id, w] of Object.entries(fresh.participants ?? {})) writes[id] = { ...writes[id], ...w };

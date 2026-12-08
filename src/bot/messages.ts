@@ -34,6 +34,8 @@ export const codeRefusedNoKillPhase = () => '🕶 Nobody is fair game right now.
 // Not in the spec (Open questions, bot 3): default Handler-voice lines for the user to review.
 export const codeRefusedWaiting = () => "🕶 You're not in play yet. Your Target arrives at the next Rotation.";
 export const codeRefusedNotInRound = () => "🕶 You're in from the next Round. Nothing to show yet.";
+// Not in the spec (ticket 38, Open questions, bot 4): default Handler-voice line for the user to review.
+export const codeRefusedArena = () => '🕶 No codes in the arena. The GM there has the last word.';
 
 export const roundStartDeathmatch = (timeLimitMinutes: number, target: string) =>
   `🎯 Deathmatch is live. ${timeLimitMinutes} minutes, most Kills wins. Expect a new Target every 5 minutes.\n` +
@@ -54,6 +56,9 @@ export const zoneClosure = (zones: string[], stillOpen: string[]) =>
 
 export const safePeriod = (arenaName: string) =>
   `⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the ${arenaName}: the Final arena is next.`;
+
+export const finalArena = (arenaName: string) =>
+  `⚠️ Final arena is live. No more Targets. Every survivor is fair game. The GM at the ${arenaName} has the last word.`;
 
 export const newTarget = (target: string) => `🎯 New Target\n${target}`;
 
@@ -85,6 +90,8 @@ export const scanRefused = {
     '❌ No Kill. Nobody is fair game right now.',
     "❌ That scan didn't count. If your sash was pulled before the stop, report to HQ.",
   ],
+  // Not in the spec (ticket 38, Open questions, bot 4): default Handler-voice lines for the user to review.
+  'Final arena': () => ['❌ No Kill. Targets are over. The arena GM has the last word.', "❌ That scan didn't count. The arena GM has the last word."],
   'Scan arrived late': (owner: string) => [
     `❌ That scan reached me too late. Take ${owner} to HQ to make it count.`,
     '❌ A scan of your code came in too late. If your sash was pulled, report to HQ.',

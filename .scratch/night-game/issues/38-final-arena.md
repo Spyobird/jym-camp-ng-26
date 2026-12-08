@@ -1,7 +1,7 @@
 # Final arena: arena deaths and confirming the winner
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 37
 
 ## Goal
@@ -83,21 +83,32 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: the tick after the Safe period sets the phase to Final arena, sends the Final arena message to everyone including NPCs, sends no Target, and no later tick fires.
-- [ ] Unit test: an arena death records source arena, no puller, no Kill; the player is an NPC; Kill counts are unchanged.
-- [ ] Unit test: a second arena death on the same player is refused with the first record.
-- [ ] Unit test: the living count reaching one in the Final arena leaves the phase at Final arena.
-- [ ] Unit tests on the availability table in the Final arena: Pause and HQ entry refused; End Round now, Revive, Arena death and Confirm result available; Change puller refused on an arena death.
-- [ ] Unit tests for Confirm result in the Final arena, per the user's answer to the blocking question.
-- [ ] Unit tests: a scan and a Show my code tap in the Final arena get the new lines above.
-- [ ] Unit test for the board view's Final arena row: survivor count shown, no names.
+- [x] Unit test: the tick after the Safe period sets the phase to Final arena, sends the Final arena message to everyone including NPCs, sends no Target, and no later tick fires.
+- [x] Unit test: an arena death records source arena, no puller, no Kill; the player is an NPC; Kill counts are unchanged.
+- [x] Unit test: a second arena death on the same player is refused with the first record.
+- [x] Unit test: the living count reaching one in the Final arena leaves the phase at Final arena.
+- [x] Unit tests on the availability table in the Final arena: Pause and HQ entry refused; End Round now, Revive, Arena death and Confirm result available; Change puller refused on an arena death.
+- [x] Unit tests for Confirm result in the Final arena, per the user's answer to the blocking question.
+- [x] Unit tests: a scan and a Show my code tap in the Final arena get the new lines above.
+- [x] Unit test for the board view's Final arena row: survivor count shown, no names.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 56: the Final arena starts, nobody gets a Target, a GM records arena deaths on the panel, and no Kills are counted.
 - [ ] Line 57 (with [Battle Royale Round](35-battle-royale-round.md)): the GM confirms the winner; the Round ends with the last player alive as winner, on the bot and the board.
 
 ## Open questions
 
 - **Engine 5 and admin 9, Confirm result in the Final arena when not exactly one player is living: blocks this ticket.** Do not start until the user answers. When a simultaneous pull, or a GM tapping both, leaves none or several players living: is Confirm result refused until exactly one is living, does the GM pick the winner, or does the Round end with no winner? (The same answer should settle the no-living-player case flagged on [Battle Royale Round](35-battle-royale-round.md).)
+  - **Answered by the user:** Confirm result is refused until exactly one player is living; the GM uses Revive or another arena death to get there. Safety valve (added, the user is told): if nobody is living and nobody can be revived (no dead participant left, e.g. everyone Removed), Confirm result ends the Round with no winner instead of leaving it unconfirmable (an unconfirmed Round blocks Start). The same rule applies to the Battle Royale last-alive Wrap-up.
 - **Engine 6, Revive during the Final arena** (build to the spec's reading, "a revived Battle Royale player counts as living again at once"): the revived player is a survivor at once, with no Target. Note for the user: the settled Revive message ends "Target arrives at the next Rotation", which is untrue in the arena. Default: send it as written; the user may want a variant.
 - **Bot 4, Final arena refusal wording** (default to build; the user may overturn it): the three new lines above.
 - **Admin 10, HQ entry and Revive in the Final arena** (build to the availability table): HQ entry not offered; Revive offered.
 - **Change puller on arena deaths** (build to the plan's reading): not offered. The spec disagrees with itself here: Ring rules, Change puller lists arena deaths, while Admin panel, HQ desk says arena deaths have no Change puller because they never carry a Kill.
+
+## Comments
+
+- New: `src/engine/finalArena.ts` with `startArena(game)` (used by `rotationStep` step 2 when the stored state is Safe period: state Final arena, the `finalArena(arenaName)` message to every Roster player; step 1 still runs, no Targets, no Zone step) and `arenaDeath(game, playerId, at)` (offered check, a living player only, `recordDeath` with source arena and no puller; refusal `Already dead` carries `existing`). No later tick fires because `dueTick` already returns null outside In play and Safe period.
+- Route `POST /api/admin/players/:id/arena-death` (409 with the existing death on a repeat, like HQ entry); panel button "Arena death" on alive or waiting rows when offered, no confirm tap.
+- `confirmResult` (`src/engine/wrapUp.ts`) now also runs in the Final arena. Battle Royale picks the winner by living count in the Final arena or a last-alive Wrap-up (it reads the phase, never a stale `wrapUpReason`). Refusals: `N players are living: record arena deaths until one is left.` and the existing `Nobody is living: Revive the last one standing before you confirm.` (only while a dead participant exists). Nobody living and nobody dead: Ended, `winnerId: null`, the `⏹ Round over. Called early, no winner.` message and board line (no new wording; the user may want a variant for this case).
+- Revive in the Final arena is unchanged: the player is Waiting (living, a survivor, Arena death offered), never joins the ring since no tick fires, and still reads "Target arrives at the next Rotation" (engine 6 note).
+- Messages: `finalArena(arenaName)`, `codeRefusedArena()`, `scanRefused['Final arena']` (refusal reason string `Final arena`). The scan and code checks keep their order; only the Final arena line changes. Updated the Final arena cases in `scan.test.ts` and `code.test.ts`.
+- Board: Final arena announcement `Final arena: <arena>, no Targets`; timer null and caption "clock stopped", `countAlive` and `final` already held. Top Kills still names Kill makers, survivors included (only beside a Kill count).
+- Not verified: the two manual lines (localhost), the new route and panel button (no app test).

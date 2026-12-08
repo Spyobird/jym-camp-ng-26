@@ -1,4 +1,5 @@
 import {
+  codeRefusedArena,
   codeRefusedDead,
   codeRefusedNoKillPhase,
   codeRefusedNoRound,
@@ -18,7 +19,7 @@ export function showMyCode(game: Game, playerId: string, token: string, now: num
   if (!round || round.state === 'Ended') return { refusal: codeRefusedNoRound(player.name) };
   const participant = game.participants[playerId];
   if (participant?.state === 'dead') return { refusal: codeRefusedDead() };
-  if (round.state !== 'In play') return { refusal: codeRefusedNoKillPhase() };
+  if (round.state !== 'In play') return { refusal: round.state === 'Final arena' ? codeRefusedArena() : codeRefusedNoKillPhase() };
   if (!round.ring.includes(playerId)) {
     return { refusal: participant && participant.state !== 'removed' ? codeRefusedWaiting() : codeRefusedNotInRound() };
   }

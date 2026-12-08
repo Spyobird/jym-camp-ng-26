@@ -1,4 +1,6 @@
+import { panelState } from './phase.ts';
 import type { Mode, PanelState } from './phase.ts';
+import type { Game } from './round.ts';
 
 type Row = [states: PanelState[], confirmTap: boolean, onlyIn?: Mode];
 
@@ -29,17 +31,26 @@ const TABLE = {
 
 export type Control = keyof typeof TABLE;
 
-// arenaPending: a Final arena trigger is pending. returnedRotationFired: the Returned player's next Rotation has fired.
-export type ControlFacts = { arenaPending: boolean; returnedRotationFired: boolean };
+// arenaPending: a Final arena trigger is pending. countHolds: the living count is at or below the trigger number, so the
+// count trigger keeps it pending and it cannot be undone.
+export type ControlFacts = { arenaPending: boolean; countHolds?: boolean };
 
 // The controls offered in this state, each with whether it needs a confirm tap.
 export function availableControls(state: PanelState, mode: Mode, extra: ControlFacts) {
   const offered: Partial<Record<Control, { confirmTap: boolean }>> = {};
   for (const [control, [states, confirmTap, onlyIn]] of Object.entries(TABLE) as [Control, Row][]) {
     if (!states.includes(state) || (onlyIn && onlyIn !== mode)) continue;
-    if (control === 'Undo Start Final arena' && !extra.arenaPending) continue;
-    if (control === 'Undo Returned' && state === 'In play' && extra.returnedRotationFired) continue;
+    if (control === 'Start Final arena' && extra.arenaPending) continue;
+    if (control === 'Undo Start Final arena' && (!extra.arenaPending || extra.countHolds)) continue;
     offered[control] = { confirmTap };
   }
   return offered;
+}
+
+// Why a command's control is refused in the game's current state, or undefined when it is offered.
+export function notOffered(game: Game, control: Control): string | undefined {
+  const round = game.round;
+  const state = panelState(round ?? null);
+  const offered = availableControls(state, round?.mode ?? 'Deathmatch', { arenaPending: round?.arenaRequestedAt != null })[control];
+  return offered ? undefined : `Not offered: the Round is ${state}.`;
 }

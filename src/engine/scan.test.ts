@@ -89,7 +89,7 @@ it('refuses each check with both lines, recording nothing', () => {
   expect(tap(game(), '1', MINT + 120_000)).toHaveProperty('code.state', 'used'); // a tap at exactly 2 minutes is in time
   expect(tap(game({ code: code({ round: 'r0' }) }))).toEqual(EXPIRED());
   expect(tap(game({ config: { currentRoundId: null }, round: undefined }))).toMatchObject({ refusal: 'Code expired or used', messages: [{}, {}] });
-  for (const r of [paused, round({ state: 'Safe period' }), round({ state: 'Final arena' }), round({ state: 'Wrap-up', wrapUpReason: 'time limit' }), round({ state: 'Ended' })]) {
+  for (const r of [paused, round({ state: 'Safe period' }), round({ state: 'Wrap-up', wrapUpReason: 'time limit' }), round({ state: 'Ended' })]) {
     expect(tap(game({ round: r }))).toEqual(STOPPED());
   }
   expect(tap(game(), '3')).toEqual(NOT_YOURS('3')); // a bystander

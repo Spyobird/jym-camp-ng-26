@@ -2,11 +2,12 @@ import type { Outbound } from '../bot/sendQueue.ts';
 import type { Player } from '../store/players.ts';
 import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
 import { deathmatchEndsAt } from './clock.ts';
-import { availableControls } from './controls.ts';
+import { notOffered } from './controls.ts';
 import { panelState } from './phase.ts';
 import type { Mode, Phase } from './phase.ts';
 import { newAssignments, reshuffle, targetOf, updateRecentHitmen } from './ring.ts';
 import type { RecentHitman } from './ring.ts';
+import { startArena } from './finalArena.ts';
 import { safePeriodStarts, startSafePeriod } from './safePeriod.ts';
 import { withZoneLines, zoneStep } from './zones.ts';
 
@@ -89,6 +90,11 @@ export type Outcome =
 
 export type Command = (game: Game) => Outcome;
 
+// One message, the same text, to each of these players (the Roster, or part of it).
+export function toEach(players: Game['roster'], roundId: string, text: string): Outbound[] {
+  return players.map((p) => ({ playerId: p.id, roundId, chatId: p.chatId, text }));
+}
+
 // Start Round in Deathmatch: Rotation zero fires at once.
 export function startDeathmatch(game: Game, { timeLimitMinutes }: { timeLimitMinutes: number }, now: number, rng: () => number): Outcome {
   const invalid = Number.isInteger(timeLimitMinutes) && timeLimitMinutes > 0 ? undefined : 'The time limit must be a whole number of minutes above zero.';
@@ -107,9 +113,8 @@ export function startRound(
   now: number,
   rng: () => number,
 ): Outcome {
-  const state = panelState(game.round ?? null);
-  if (!availableControls(state, mode, { arenaPending: false, returnedRotationFired: false })['Start Round']) {
-    return { refusal: `A Round is already running (${state}). Start is refused until its result is confirmed.` };
+  if (notOffered(game, 'Start Round')) {
+    return { refusal: `A Round is already running (${panelState(game.round ?? null)}). Start is refused until its result is confirmed.` };
   }
   if (game.roster.length < 2) return { refusal: `Start needs at least two players on the Roster; it has ${game.roster.length}.` };
   if (invalid) return { refusal: invalid };
@@ -158,13 +163,14 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
   for (const id of joiners) participants[id] = { state: 'alive' };
   let ring = [...round.ring, ...joiners];
 
-  // 2. Battle Royale events due at this Rotation: the Safe period's start (in place of the Zone events), or Zone closures and warnings.
-  const safe = safePeriodStarts(round, due) ? startSafePeriod(game, due) : undefined;
-  const zones = safe ? undefined : round.zones && zoneStep(round.zones, due);
+  // 2. Battle Royale events due at this Rotation: the Final arena's start after the Safe period, the Safe period's start
+  // (in place of the Zone events), or Zone closures and warnings.
+  const phase = round.state === 'Safe period' ? startArena(game) : safePeriodStarts(round, due) ? startSafePeriod(game, due) : undefined;
+  const zones = phase ? undefined : round.zones && zoneStep(round.zones, due);
 
   // 3. Only Playing holds Targets; in other phases the ring keeps its membership and nobody is sent a Target.
   const messages: Outbound[] = [];
-  if (round.state === 'In play' && !safe) {
+  if (round.state === 'In play' && !phase) {
     const previousTargets: Record<string, string> = {};
     for (const id of round.ring) {
       const target = targetOf(round.ring, id);
@@ -180,8 +186,8 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
 
   return {
     roundId,
-    round: { currentRotation: due, ring, ...(zones && { zones: zones.zones }), ...safe?.round },
+    round: { currentRotation: due, ring, ...(zones && { zones: zones.zones }), ...phase?.round },
     participants,
-    messages: safe?.messages ?? withZoneLines(messages, zones?.lines ?? [], game, roundId),
+    messages: phase?.messages ?? withZoneLines(messages, zones?.lines ?? [], game, roundId),
   };
 }

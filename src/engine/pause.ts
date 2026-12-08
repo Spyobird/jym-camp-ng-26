@@ -1,7 +1,7 @@
 import { backOn, paused } from '../bot/messages.ts';
 import { isDeathmatchOver, resumeAnchors, resumeEndsAt } from './clock.ts';
 import { nextPhase, panelState } from './phase.ts';
-import { rotationStep } from './round.ts';
+import { rotationStep, toEach } from './round.ts';
 import type { Game, Outcome, Round } from './round.ts';
 
 const notOffered = (game: Game): Outcome => ({ refusal: `Not offered: the Round is ${panelState(game.round ?? null)}.` });
@@ -13,7 +13,7 @@ export function pause(game: Game, now: number): Outcome {
   if (!phase) return notOffered(game);
   if (isDeathmatchOver(round.endsAt, now)) return { refusal: 'The time limit is up: Wrap-up is about to start.' }; // the driver enters it within a second
   const roundId = game.config!.currentRoundId!;
-  return { roundId, round: { ...phase, pausedAt: now }, messages: game.roster.map((p) => ({ playerId: p.id, roundId, chatId: p.chatId, text: paused() })) };
+  return { roundId, round: { ...phase, pausedAt: now }, messages: toEach(game.roster, roundId, paused()) };
 }
 
 // Resume from a Pause that interrupted play: a Deathmatch time limit moves by the paused time, then a fresh Rotation.
@@ -25,7 +25,7 @@ export function resume(game: Game, now: number, rng: () => number): Outcome {
   if (round.pausedFrom === 'Safe period') {
     const roundId = game.config!.currentRoundId!;
     const grid = resumeAnchors('Safe period', round.currentRotation, now);
-    return { roundId, round: { state: 'Safe period', pausedAt: null, ...grid }, messages: game.roster.map((p) => ({ playerId: p.id, roundId, chatId: p.chatId, text: backOn() })) };
+    return { roundId, round: { state: 'Safe period', pausedAt: null, ...grid }, messages: toEach(game.roster, roundId, backOn()) };
   }
   const endsAt = round.endsAt === undefined ? {} : { endsAt: resumeEndsAt(round.endsAt, round.pausedAt, now) };
   return freshRotation(game, { pausedAt: null, ...endsAt }, now, rng);
@@ -48,7 +48,7 @@ export function freshRotation(game: Game, writes: Partial<Round>, now: number, r
     round: { ...all, ...step.round },
     messages: [
       ...step.messages.map((m) => ({ ...m, text: `${backOn()}\n${m.text}` })),
-      ...others.map((p) => ({ playerId: p.id, roundId: step.roundId, chatId: p.chatId, text: backOn() })),
+      ...toEach(others, step.roundId, backOn()),
     ],
   };
 }

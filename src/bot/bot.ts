@@ -11,6 +11,8 @@ import { showMyCodeButton } from './sendQueue.ts';
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
 export const newToken = () => randomBytes(16).toString('base64url');
 
+const STALE_CODE_REQUEST_MS = 2 * 60_000;
+
 export function createBot(token: string, players: Players, rounds: Rounds) {
   const bot = new Bot(token);
 
@@ -22,7 +24,10 @@ export function createBot(token: string, players: Players, rounds: Rounds) {
     const outcome = await rounds.runCommand((game) => showMyCode(game, String(ctx.from!.id), newToken(), Date.now(), ctx.me.username!)); // every bot has a username
     if ('refusal' in outcome && outcome.refusal) await ctx.reply(outcome.refusal);
   }
-  bot.command('code', code);
+  // A /code more than 2 minutes old (replayed after an outage) gets no code and no reply: a fresh scannable code could
+  // turn a pull made during the outage into a Kill (ticket 39, the user's decision).
+  // shortcut: a button tap has no timestamp in Telegram's callback query, so an old tap still mints; no fix without one.
+  bot.command('code', (ctx) => (Date.now() - ctx.msg.date * 1000 > STALE_CODE_REQUEST_MS ? undefined : code(ctx)));
   bot.callbackQuery('code', async (ctx) => {
     await ctx.answerCallbackQuery().catch((err) => console.error('answerCallbackQuery failed:', err)); // e.g. "query is too old": still mint
     await code(ctx);

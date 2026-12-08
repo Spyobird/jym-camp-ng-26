@@ -66,15 +66,15 @@ function testBot(players = memoryPlayers().players, rounds = memoryRounds().roun
     calls.push({ method, payload });
     return { ok: true, result: true } as never;
   });
-  return async (from: number, text: string) => {
+  return async (from: number, text: string, date = Math.floor(Date.now() / 1000)) => {
     calls = [];
     const command = text.startsWith('/') ? [{ type: 'bot_command' as const, offset: 0, length: text.split(' ')[0].length }] : undefined;
     const chat = { id: from, type: 'private' as const, first_name: 'Ana' };
     const user = { id: from, is_bot: false, first_name: 'Ana' };
     await bot.handleUpdate(
       text === '[Show my code]'
-        ? { update_id: 1, callback_query: { id: 'cb1', from: user, chat_instance: 'c', data: 'code', message: { message_id: 1, date: 0, chat, text: 'Joined' } } }
-        : { update_id: 1, message: { message_id: 1, date: 0, chat, from: user, text, entities: command } },
+        ? { update_id: 1, callback_query: { id: 'cb1', from: user, chat_instance: 'c', data: 'code', message: { message_id: 1, date, chat, text: 'Joined' } } }
+        : { update_id: 1, message: { message_id: 1, date, chat, from: user, text, entities: command } },
     );
     return calls;
   };
@@ -206,6 +206,13 @@ it('Show my code in play mints a code with a 22-character base64url token and se
   for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
   expect(tokens[0]).not.toBe(tokens[1]);
   expect(outcomes[0]).toMatchObject({ code: { owner: '42', hitman: '1', round: 'r1', state: 'live' }, messages: [{ qr: `https://t.me/night_game_bot?start=${tokens[0]}` }] });
+
+  // A /code more than 2 minutes old (replayed after an outage) mints nothing and gets no reply; one under 2 minutes old still mints.
+  const now = Math.floor(Date.now() / 1000);
+  expect(await send(42, '/code', now - 121)).toEqual([]);
+  expect(outcomes).toHaveLength(2);
+  await send(42, '/code', now - 110);
+  expect(outcomes).toHaveLength(3);
 });
 
 it('/start <token> is a scan from anyone: the code is looked up by the token, the tap time is the message date, nothing is sent directly', async () => {
@@ -214,8 +221,8 @@ it('/start <token> is a scan from anyone: the code is looked up by the token, th
   const code = { token: 'T'.repeat(22), owner: '2', hitman: '42', round: 'r1', mintedAt: 0, state: 'live' as const };
   const { outcomes, rounds } = memoryRounds(docs, { config: { currentRoundId: 'r1' }, participants: {}, code });
   const send = testBot(memoryPlayers().players, rounds);
-  expect(await send(42, `/start ${code.token}`)).toEqual([]); // the update's date is 0: long before now
+  expect(await send(42, `/start ${code.token}`, 0)).toEqual([]); // the update's date is 0: long before now
   expect(outcomes[0]).toMatchObject({ refusal: 'Scan arrived late', messages: [{ chatId: 42 }, { chatId: 2 }] });
-  expect(await send(42, '/start garbage')).toEqual([]);
+  expect(await send(42, '/start garbage', 0)).toEqual([]);
   expect(outcomes[1]).toEqual({ refusal: 'Code expired or used', messages: [{ playerId: '42', roundId: 'r1', chatId: 42, text: '❌ That code is dead. Have them show a fresh one.' }] });
 });

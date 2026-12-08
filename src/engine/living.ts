@@ -1,5 +1,6 @@
 import { wrapUp } from '../bot/messages.ts';
 import { nextPhase } from './phase.ts';
+import { toEach } from './round.ts';
 import type { BattleRoyaleSettings, Game, Outcome, Participant, Round } from './round.ts';
 
 // The Battle Royale living count: players In ring or Waiting. A Not in this Round player has no participant, or a removed one.
@@ -32,6 +33,6 @@ export function stopAtLastAlive(game: Game, written: Outcome, now: number): Outc
   return {
     ...outcome,
     round: { ...outcome.round, ...phase, ...(round.state === 'Paused' ? { pausedAt: null } : {}) },
-    messages: [...outcome.messages, ...everyone.map((p) => ({ playerId: p.id, roundId: outcome.roundId, chatId: p.chatId, text: wrapUp() }))],
+    messages: [...outcome.messages, ...toEach(everyone, outcome.roundId, wrapUp())],
   };
 }

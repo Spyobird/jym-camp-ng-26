@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { backOn, newTarget, resultBattleRoyale, resultCalledEarly, revived, roundStartBattleRoyale, wrapUp } from '../bot/messages.ts';
+import { backOn, newTarget, resultBattleRoyale, resultCalledEarly, revived, roundStartBattleRoyale, safePeriod, wrapUp } from '../bot/messages.ts';
 import { battleRoyaleRefusal, reviveAndReopen, startBattleRoyale } from './battleRoyale.ts';
 import { boardView } from './board.ts';
 import { markReturned } from './corrections.ts';
@@ -156,6 +156,12 @@ it('a Revive in a last-alive Wrap-up reopens play at Rotation n + 1 with the rev
   const notReopened = apply(early, reviveAndReopen(early, '3', R, Math.random));
   expect(notReopened.round).toMatchObject({ state: 'Wrap-up', currentRotation: 4 });
   expect(notReopened.participants['3'].state).toBe('waiting');
+
+  // A Wrap-up reached in the Safe period reopens into the Safe period, not Targets; the Final arena is due at the tick after.
+  const frozen = game({ round: round({ state: 'Wrap-up', wrapUpReason: 'last alive', ring: ['2'], scoreboardFrozen: true } as Partial<Round>), participants, deaths });
+  const reopened = reviveAndReopen(frozen, '3', R, Math.random);
+  expect(apply(frozen, reopened).round).toMatchObject({ state: 'Safe period', arenaRequestedAt: null, currentRotation: 5 });
+  expect(texts(reopened).slice(1)).toEqual(everyone(`${backOn()}\n${safePeriod('Basketball Court')}`));
 });
 
 it('an NPC is never put in the ring at a tick and never sent a Target, through Pause and Resume too', () => {

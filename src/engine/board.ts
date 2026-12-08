@@ -68,7 +68,7 @@ function zoneAnnouncement(round: Round) {
   return parts.length ? parts.join('. ') : null;
 }
 
-// The Final arena row is added by ticket 38.
+// In the Final arena the clock is stopped and the survivors are only counted (countAlive), never named.
 export function boardView(input: BoardInput, now: number): BoardView {
   const { round } = input;
   const kills = ranked(input);
@@ -81,6 +81,7 @@ export function boardView(input: BoardInput, now: number): BoardView {
     : round?.state === 'Ended' ? (dm ? deathmatchResult(kills) : battleRoyaleResult(input))
     : running ? zoneAnnouncement(round)
     : safe ? safePeriod((round.settings as BattleRoyaleSettings).arenaName).replace(/^⚠️ /, '') // the bot's line without its emoji
+    : round?.state === 'Final arena' ? `Final arena: ${(round.settings as BattleRoyaleSettings).arenaName}, no Targets`
     : null;
   return {
     mode: round?.mode ?? null,

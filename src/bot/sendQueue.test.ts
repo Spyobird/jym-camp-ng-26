@@ -154,7 +154,7 @@ it('other failures get 3 retries with backoff without holding the queue, then wa
   const queue = createSendQueue(api, async () => {}, async () => false, async () => game);
   const t0 = Date.now();
   queue.send([targetFor1(1), { playerId: '2', roundId: 'r1', chatId: 102, text: '🕶 A notice' }]);
-  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(10_000); // before the give-up's own re-send, 10 s after it
   expect(sent.map((s) => [s.chatId, s.at - t0])).toEqual([
     [101, 0],
     [102, 40],
@@ -191,4 +191,35 @@ it('drops a delayed retry of a Target once a newer Target for that player was de
   queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]); // an Inherited Target, same Rotation
   await vi.advanceTimersByTimeAsync(10_000);
   expect(sent.map((s) => s.text)).toEqual([newTarget('Old T'), newTarget('Cal M')]);
+});
+
+it('an overtaken retry of a Kill by scan still sends its Kill line, without the Target', async () => {
+  vi.useFakeTimers();
+  const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
+  let calls = 0;
+  const { api, sent } = stubApi(() => (calls++ === 0 ? serverError : undefined));
+  const queue = createSendQueue(api, async () => {});
+  const kill = "✅ Ben K is down. That's 3.";
+  queue.send([{ ...targetFor1(1), text: `${kill}\n${newTarget('Old T')}`, textIfHeld: kill }]); // fails; its retry waits 1 s
+  await vi.advanceTimersByTimeAsync(100);
+  queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(sent.map((s) => s.text)).toEqual([`${kill}\n${newTarget('Old T')}`, newTarget('Cal M'), kill]);
+});
+
+it('an inherited Target that gives up is re-sent 10 s later, though the Rotation Target was delivered and recorded', async () => {
+  vi.useFakeTimers();
+  const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
+  let calls = 0;
+  const { api, sent } = stubApi(() => (++calls >= 2 && calls <= 5 ? serverError : undefined)); // the inherited Target fails 4 times
+  const game = twoPlayers(1, { '1': 1, '2': 1 }); // the Rotation Target's record overwrote the owed marker
+  const queue = createSendQueue(api, async () => {}, async () => false, async () => game);
+  queue.send([targetFor1(1)]);
+  await vi.advanceTimersByTimeAsync(100);
+  queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]);
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(sent).toHaveLength(5); // given up at 7 s
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(sent.map((s) => s.text).at(-1)).toBe(newTarget('Ben K')); // the current Target, read at re-send time
+  expect(sent).toHaveLength(6);
 });

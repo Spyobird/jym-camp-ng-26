@@ -13,6 +13,7 @@ import { boardView } from '../engine/board.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { enterDeath, recentHitmenOf } from '../engine/hqEntry.ts';
+import { arenaDeath } from '../engine/finalArena.ts';
 import { changePuller, markReturned, undoReturned } from '../engine/corrections.ts';
 import { reviveAndReopen, startBattleRoyale } from '../engine/battleRoyale.ts';
 import type { Death } from '../engine/round.ts';
@@ -22,6 +23,7 @@ import { closeZoneEarly, holdZone } from '../engine/zones.ts';
 import { startFinalArena, undoStartFinalArena } from '../engine/safePeriod.ts';
 import { countdownEnd } from '../engine/clock.ts';
 import { availableControls } from '../engine/controls.ts';
+import { countTriggerHolds } from '../engine/living.ts';
 import { panelState } from '../engine/phase.ts';
 
 const SESSION_SECONDS = 24 * 60 * 60;
@@ -106,7 +108,9 @@ export function createApp({
         pausedAt: live.pausedAt ?? null, // the Deathmatch time left stays at endsAt - pausedAt while Paused
         zones: live.zones, // Battle Royale: each Zone's closing Rotation and the Rotations it was warned and closed on
       },
-      controls: Object.keys(availableControls(state, live?.mode ?? 'Deathmatch', { arenaPending: live?.arenaRequestedAt != null, returnedRotationFired: false })),
+      controls: Object.keys(
+        availableControls(state, live?.mode ?? 'Deathmatch', { arenaPending: live?.arenaRequestedAt != null, countHolds: !!live && countTriggerHolds(live, participants) }),
+      ),
       lastSettings: config?.lastSettings ?? {},
       // until the next Start: the Deathmatch ranking, or the Battle Royale winner's name (null: no winner)
       lastResult: round?.state !== 'Ended' || !round.result ? undefined : Array.isArray(round.result) ? round.result : { winner: round.result.winnerId && (names[round.result.winnerId] ?? '') },
@@ -172,6 +176,14 @@ export function createApp({
     if (pullerId !== null && typeof pullerId !== 'string') return c.json({ error: 'Pick who pulled them.' }, 400);
     const at = Date.now();
     const outcome = await rounds.runCommand((game) => enterDeath(game, { playerId: c.req.param('id'), pullerId, at }));
+    if (!('refusal' in outcome)) return c.json({ ok: true });
+    const existing = (outcome as { existing?: Death }).existing;
+    return c.json({ error: outcome.refusal, death: existing && deathView(cache.state().names, existing) }, 409);
+  });
+
+  // Arena death (Final arena): no puller, no Kill. A death already recorded is refused with its record.
+  app.post('/api/admin/players/:id/arena-death', async (c) => {
+    const outcome = await rounds.runCommand((game) => arenaDeath(game, c.req.param('id'), Date.now()));
     if (!('refusal' in outcome)) return c.json({ ok: true });
     const existing = (outcome as { existing?: Death }).existing;
     return c.json({ error: outcome.refusal, death: existing && deathView(cache.state().names, existing) }, 409);

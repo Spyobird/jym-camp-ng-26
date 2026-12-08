@@ -1,8 +1,8 @@
 import { zoneClosure, zoneWarning } from '../bot/messages.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
-import { availableControls } from './controls.ts';
+import { notOffered } from './controls.ts';
 import type { Control } from './controls.ts';
-import { panelState } from './phase.ts';
+import { toEach } from './round.ts';
 import type { Game, Outcome, ZoneState } from './round.ts';
 
 // The Zone events of the Rotation step numbered r (spec, Battle Royale rules: Zones): every open Zone closing on r closes and
@@ -27,18 +27,15 @@ export function withZoneLines(messages: Outbound[], lines: string[], game: Game,
   const targeted = new Set(messages.map((m) => m.playerId));
   return [
     ...messages.map((m) => ({ ...m, text: `${head}\n${m.text}`, textIfHeld: head })),
-    ...game.roster.filter((p) => !targeted.has(p.id)).map((p) => ({ playerId: p.id, roundId, chatId: p.chatId, text: head })),
+    ...toEach(game.roster.filter((p) => !targeted.has(p.id)), roundId, head),
   ];
 }
 
 // The next Zone to close (the first open one in list order), if the control is offered now.
 function nextZone(game: Game, control: Control): { refusal: string } | { zones: ZoneState[]; i: number; zone: ZoneState } {
-  const round = game.round;
-  const state = panelState(round ?? null);
-  if (!round || !availableControls(state, round.mode, { arenaPending: false, returnedRotationFired: false })[control]) {
-    return { refusal: `Not offered: the Round is ${state}.` };
-  }
-  const zones = round.zones ?? [];
+  const refusal = notOffered(game, control);
+  if (refusal) return { refusal };
+  const zones = game.round!.zones ?? [];
   const i = zones.findIndex((z) => z.closed === null);
   return i < 0 ? { refusal: 'Every Zone is closed.' } : { zones, i, zone: zones[i] };
 }

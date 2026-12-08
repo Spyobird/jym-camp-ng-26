@@ -5,13 +5,12 @@ import type { Mode, PanelState } from './phase.ts';
 const CONFIRM_TAP = ['Start Round', 'End Round now', 'Start Final arena', 'Confirm result', 'Remove'];
 const ROSTER = ['Rename', 'Ask again', 'Remove'];
 
-// Every cell of the spec's table, written out per mode, with both conditional cells shown.
+// Every cell of the spec's table, written out per mode, with no Final arena trigger pending.
 const EXPECTED: Record<Mode, Record<PanelState, string[]>> = {
   'Battle Royale': {
     'No Round': ['Start Round', ...ROSTER],
     'In play': [
-      'Pause', 'End Round now', 'Close Zone early', 'Hold Zone', 'Start Final arena', 'Undo Start Final arena',
-      'HQ entry', 'Change puller', 'Revive', ...ROSTER,
+      'Pause', 'End Round now', 'Close Zone early', 'Hold Zone', 'Start Final arena', 'HQ entry', 'Change puller', 'Revive', ...ROSTER,
     ],
     Paused: ['Resume', 'End Round now', 'HQ entry', 'Change puller', 'Revive', ...ROSTER],
     'Safe period': ['Pause', 'End Round now', 'HQ entry', 'Change puller', 'Revive', ...ROSTER],
@@ -28,7 +27,7 @@ const EXPECTED: Record<Mode, Record<PanelState, string[]>> = {
   },
 };
 
-const shown = { arenaPending: true, returnedRotationFired: false };
+const shown = { arenaPending: false };
 
 describe.each(['Battle Royale', 'Deathmatch'] as const)('%s', (mode) => {
   it.each(Object.keys(EXPECTED[mode]) as PanelState[])('%s', (state) => {
@@ -40,14 +39,10 @@ describe.each(['Battle Royale', 'Deathmatch'] as const)('%s', (mode) => {
   });
 });
 
-it('Undo Start Final arena only while a trigger is pending', () => {
-  const facts = { arenaPending: false, returnedRotationFired: false };
-  expect(availableControls('In play', 'Battle Royale', facts)['Undo Start Final arena']).toBeUndefined();
-  expect(availableControls('In play', 'Battle Royale', shown)['Undo Start Final arena']).toEqual({ confirmTap: false });
-});
-
-it('Undo Returned in play only until the next Rotation; while Paused regardless', () => {
-  const fired = { arenaPending: false, returnedRotationFired: true };
-  expect(availableControls('In play', 'Deathmatch', fired)['Undo Returned']).toBeUndefined();
-  expect(availableControls('Paused', 'Deathmatch', fired)['Undo Returned']).toEqual({ confirmTap: false });
+it('Undo Start Final arena only while a trigger is pending that the living count does not hold; Start Final arena only while none is', () => {
+  const offered = (facts: { arenaPending: boolean; countHolds?: boolean }) =>
+    Object.keys(availableControls('In play', 'Battle Royale', facts)).filter((c) => c.includes('Final arena'));
+  expect(offered({ arenaPending: false })).toEqual(['Start Final arena']);
+  expect(offered({ arenaPending: true })).toEqual(['Undo Start Final arena']);
+  expect(offered({ arenaPending: true, countHolds: true })).toEqual([]);
 });

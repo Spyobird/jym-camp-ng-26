@@ -100,7 +100,7 @@ it('a second Confirm result is refused as stale; every control is refused on an 
   expect(rotationStep(ended, 9, Math.random)).toHaveProperty('refusal');
   expect(showMyCode(ended, '1', 'A'.repeat(22), NOW, 'bot')).toHaveProperty('refusal');
   // The panel offers only Start and the Roster controls, none of which touch the Ended Round.
-  expect(Object.keys(availableControls(panelState(ended.round!), 'Deathmatch', { arenaPending: false, returnedRotationFired: false }))).toEqual([
+  expect(Object.keys(availableControls(panelState(ended.round!), 'Deathmatch', { arenaPending: false }))).toEqual([
     'Start Round',
     'Rename',
     'Ask again',
