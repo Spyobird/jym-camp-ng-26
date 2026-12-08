@@ -7,6 +7,10 @@ export type Photos = {
   // The new photoAt, or undefined when no entry has that id.
   save(entryId: string, jpeg: Uint8Array): Promise<number | undefined>;
   get(entryId: string): Promise<Photo | undefined>;
+  // The Telegram file_id of the photo taken at photoAt, stored on the entry unless a retake has replaced that photo.
+  setFileId(entryId: string, photoAt: number, fileId: string): Promise<void>;
+  // Clears a file_id Telegram refused, unless the entry holds another one by now.
+  clearFileId(entryId: string, fileId: string): Promise<void>;
 };
 
 export function photoStore(db: Firestore): Photos {
@@ -23,5 +27,17 @@ export function photoStore(db: Firestore): Photos {
       }),
 
     get: async (entryId) => (await db.doc(`photos/${entryId}`).get()).data() as Photo | undefined,
+
+    setFileId: (entryId, photoAt, fileId) =>
+      db.runTransaction(async (t) => {
+        const entry = db.doc(`namelist/${entryId}`);
+        if ((await t.get(entry)).get('photoAt') === photoAt) t.update(entry, { photoFileId: fileId });
+      }),
+
+    clearFileId: (entryId, fileId) =>
+      db.runTransaction(async (t) => {
+        const entry = db.doc(`namelist/${entryId}`);
+        if ((await t.get(entry)).get('photoFileId') === fileId) t.update(entry, { photoFileId: null });
+      }),
   };
 }

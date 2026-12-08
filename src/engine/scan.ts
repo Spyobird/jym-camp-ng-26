@@ -1,5 +1,5 @@
 import type { Outbound } from '../bot/sendQueue.ts';
-import { killByScan, scanRefused } from '../bot/messages.ts';
+import { killByScan, newTarget, scanRefused } from '../bot/messages.ts';
 import { recordDeath } from './death.ts';
 import { stopAtLastAlive } from './living.ts';
 import type { Game, Outcome } from './round.ts';
@@ -40,9 +40,9 @@ export function scan(
   const recorded = recordDeath(game, { playerId: code.owner, pullerId: scannerId, source: 'scan', at: tapAt });
   if ('refusal' in recorded) return refuse('Not your Target'); // unreachable: check 5 refuses a dead owner
   const { kills, hitmanId, inheritedTargetId, ...outcome } = recorded;
-  const inherited = hitmanId === scannerId && inheritedTargetId ? game.roster.find((p) => p.id === inheritedTargetId)?.name : undefined;
-  // If a Pause or Rotation holds the inherited Target back, the Kill line still goes out on its own.
-  const withTarget = inherited ? { targetRotation: round.currentRotation, textIfHeld: killByScan(owner!.name, kills!) } : {};
-  const kill = { ...scanner(killByScan(owner!.name, kills!, inherited)), ...withTarget };
-  return stopAtLastAlive(game, { ...outcome, code: { ...code, state: 'used' }, messages: [...outcome.messages, kill] }, now);
+  const inherited = hitmanId === scannerId && inheritedTargetId ? game.roster.find((p) => p.id === inheritedTargetId) : undefined;
+  // The Kill, then the inherited Target as its own message, so the photo sits only under the Target's name (Voice rules 8).
+  const messages = [...outcome.messages, scanner(killByScan(owner!.name, kills!))];
+  if (inherited) messages.push({ ...scanner(newTarget(inherited.name)), targetRotation: round.currentRotation, photoEntryId: inherited.entryId });
+  return stopAtLastAlive(game, { ...outcome, code: { ...code, state: 'used' }, messages }, now);
 }

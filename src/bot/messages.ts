@@ -72,10 +72,9 @@ export const finalArena = (arenaName: string) =>
 
 export const newTarget = (target: string) => `🎯 New Target\n${target}`;
 
-export const inheritedTarget = (target: string) => `🎯 Your last Target is already down. New Target\n${target}`;
+export const inheritedTarget = (target: string) => `🎯 New Target. Your last one is already down.\n${target}`;
 
-export const killByScan = (dead: string, kills: number, target?: string) =>
-  `✅ ${dead} is down. That's ${kills}.` + (target ? `\n${newTarget(target)}` : '');
+export const killByScan = (dead: string, kills: number) => `✅ ${dead} is down. That's ${kills}.`;
 
 export const killAtHq = (dead: string, kills: number) => `✅ HQ confirms it: ${dead} is down. That's ${kills}.`;
 

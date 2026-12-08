@@ -13,13 +13,13 @@ const game = (round: Partial<Round>): Game => ({
     '4': { state: 'alive', kills: 0, recentHitmen: [], targetSentRotation: 2 },
     '5': { state: 'waiting', kills: 0, recentHitmen: [] },
   },
-  roster: ['1', '2', '3', '4', '5'].map((id) => ({ id, name: `P${id}`, chatId: Number(id) })),
+  roster: ['1', '2', '3', '4', '5'].map((id) => ({ id, name: `P${id}`, chatId: Number(id), entryId: `e${id}` })),
 });
 
-it('picks exactly the ring players with a Target, targetSentRotation below currentRotation and nothing queued', () => {
+it('picks exactly the ring players with a Target, targetSentRotation below currentRotation and nothing queued; each with the Target\'s photo', () => {
   expect(resendTargets(game({}), (id) => id === '3')).toEqual([
-    { playerId: '2', roundId: 'r', chatId: 2, text: newTarget('P3'), targetRotation: 3 },
-    { playerId: '4', roundId: 'r', chatId: 4, text: newTarget('P1'), targetRotation: 3 },
+    { playerId: '2', roundId: 'r', chatId: 2, text: newTarget('P3'), targetRotation: 3, photoEntryId: 'e3' },
+    { playerId: '4', roundId: 'r', chatId: 4, text: newTarget('P1'), targetRotation: 3, photoEntryId: 'e1' },
   ]);
 });
 

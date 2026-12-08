@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { Timestamp } from '@google-cloud/firestore';
 import { createBot } from './bot.ts';
+import { photoSender } from './sendQueue.ts';
 import { decideClaim } from '../store/players.ts';
 import { newEntry } from '../store/namelist.ts';
 import type { Entry } from '../store/namelist.ts';
@@ -55,8 +56,10 @@ function memoryRounds(world: ReturnType<typeof memoryWorld>, state: Omit<Game, '
 
 // Runs updates through the real handlers; outgoing API calls are captured instead of sent to Telegram.
 // Text in brackets taps an inline button with that callback data ('[Show my code]' is the code button) instead of sending a message.
+// Photos are sent by the file_id already on the entry (the upload path is the send queue's tests).
 function testBot(world = memoryWorld(), rounds = memoryRounds(world).rounds) {
-  const bot = createBot('123:test', world.players, rounds, world.cache);
+  const photos = { entry: (id: string) => world.entries[id], get: async () => undefined, setFileId: async () => {}, clearFileId: async () => {} };
+  const bot = createBot('123:test', world.players, rounds, world.cache, photoSender(photos));
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Night Game', username: 'night_game_bot' } as typeof bot.botInfo;
   let calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
@@ -201,4 +204,20 @@ it('/start join_<id> claims at once with no Is this you?; a second account → A
   const bad = reply(7, '🕶 That link is no good. Type your name instead.');
   for (const payload of ['join_nonsense', 'join_', 'join_a/b']) expect(await send(7, `/start ${payload}`)).toEqual(bad);
   expect(outcomes).toEqual([]); // never a scan
+});
+
+it('Is this you? goes as the candidate\'s photo with [Yes] [No] when the entry has one, as text when not; Joined carries the player\'s own photo and [Show my code]', async () => {
+  const world = memoryWorld(['John Doe', 'Ana Lim']);
+  Object.assign(world.entries.e2, { photoAt: 1, photoFileId: 'ana' });
+  const send = testBot(world);
+  const yesNo = { inline_keyboard: [[{ text: 'Yes', callback_data: 'yes:e2' }, { text: 'No', callback_data: 'no' }]] };
+  expect(await send(42, 'ana')).toEqual([
+    { method: 'sendPhoto', payload: { chat_id: 42, photo: 'ana', caption: '🕶 Is this you?\nAna Lim', protect_content: true, reply_markup: yesNo } },
+  ]);
+  expect(await send(42, 'john')).toEqual(isThisYou(42, 'John Doe', 'e1'));
+  const showMyCode = { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] };
+  expect(await send(42, '[yes:e2]')).toEqual([
+    answered,
+    { method: 'sendPhoto', payload: { chat_id: 42, photo: 'ana', caption: JOINED('Ana Lim'), protect_content: true, reply_markup: showMyCode } },
+  ]);
 });

@@ -129,7 +129,7 @@ export function startRound(
   const messages: Outbound[] = [];
   for (const { hitmanId, targetId } of newAssignments([], ring, 0)) {
     participants[targetId].recentHitmen = updateRecentHitmen([], hitmanId, 0, 0);
-    messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: startText(player.get(targetId)!.name), targetRotation: 0 });
+    messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: startText(player.get(targetId)!.name), targetRotation: 0, photoEntryId: player.get(targetId)!.entryId });
   }
 
   return {
@@ -182,7 +182,7 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
     const player = new Map(game.roster.map((p) => [p.id, p]));
     for (const { hitmanId, targetId } of newAssignments([], ring, due)) {
       participants[targetId] = { ...participants[targetId], recentHitmen: updateRecentHitmen(game.participants[targetId].recentHitmen, hitmanId, due, due) };
-      messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: newTarget(player.get(targetId)!.name), targetRotation: due });
+      messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: newTarget(player.get(targetId)!.name), targetRotation: due, photoEntryId: player.get(targetId)!.entryId });
     }
   }
 

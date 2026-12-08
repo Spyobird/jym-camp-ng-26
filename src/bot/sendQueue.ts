@@ -1,14 +1,18 @@
 import { GrammyError, InlineKeyboard, InputFile } from 'grammy';
 import type { Api } from 'grammy';
+import type { InlineKeyboardMarkup } from 'grammy/types';
 import { qrPng } from './qr.ts';
 import { resendTargets } from '../engine/resend.ts';
 import type { Game } from '../engine/round.ts';
+import type { Entry } from '../store/namelist.ts';
+import type { Photos } from '../store/photos.ts';
 
 export const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code');
 
 // One message to one player in a Round. targetRotation: the Rotation of the Target it carries, if it carries one.
 // qr: text to send as a QR code photo, with text as its caption. showMyCode: add the [Show my code] button.
-// textIfHeld: sent, without the Target, instead of a held Target message (a Kill by scan keeps its Kill line).
+// textIfHeld: sent, without the Target, instead of a held Target message (a Rotation message keeps its Zone lines).
+// photoEntryId: the Namelist entry whose registration photo it carries, if it has one (the Target's).
 export type Outbound = {
   playerId: string;
   roundId: string;
@@ -18,6 +22,7 @@ export type Outbound = {
   qr?: string;
   showMyCode?: boolean;
   textIfHeld?: string;
+  photoEntryId?: string;
 };
 
 // Default, not in the spec (Open questions, bot 20): about 25 messages a second overall, so 50 go out in about 2 seconds.
@@ -36,17 +41,63 @@ const SEND_TIMEOUT_MS = 10_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Telegram's caption limit: a longer text goes as text, without the photo.
+const MAX_CAPTION = 1024;
+
+// grammY types the signal as its abort-controller shim; it accepts a native one at runtime.
+type Signal = Parameters<Api['sendMessage']>[3];
+
+// entry: the Namelist entry from the live cache, read at send time so a retake or a name edit since queueing is used.
+export type PhotoPath = Pick<Photos, 'get' | 'setFileId' | 'clearFileId'> & { entry(entryId: string): Entry | undefined };
+
+// Sends text, as the caption of the entry's registration photo (protected) when it has one, else as a text message.
+// Shared by the send queue and the bot's replies, so a photo is uploaded once: its file_id is stored on the entry and
+// remembered here until the cache brings it back. A photo Telegram refuses with 400 is sent at once as text; any other
+// failure is thrown, for the caller's rules.
+export function photoSender(photos?: PhotoPath) {
+  const uploaded = new Map<string, string>(); // entryId/photoAt -> file_id
+  return async (api: Api, chatId: number, text: string, entryId?: string, other: { reply_markup?: InlineKeyboardMarkup } = {}, signal?: Signal) => {
+    const entry = entryId && text.length <= MAX_CAPTION ? photos?.entry(entryId) : undefined;
+    if (photos && entryId && entry?.photoAt) {
+      const key = `${entryId}/${entry.photoAt}`;
+      const fileId = entry.photoFileId ?? uploaded.get(key);
+      const options = { caption: text, protect_content: true, ...other };
+      try {
+        if (fileId) return await api.sendPhoto(chatId, fileId, options, signal);
+        const photo = await photos.get(entryId).catch((err) => void console.error(`Reading photo ${entryId} failed:`, err));
+        if (photo) {
+          const sent = await api.sendPhoto(chatId, new InputFile(photo.jpeg, 'photo.jpg'), options, signal);
+          const id = sent.photo.at(-1)!.file_id; // the largest size
+          uploaded.set(`${entryId}/${photo.takenAt}`, id);
+          photos.setFileId(entryId, photo.takenAt, id).catch((e) => console.error(`Storing the file_id of ${entryId} failed:`, e));
+          return sent;
+        }
+      } catch (err) {
+        if (!(err instanceof GrammyError && err.error_code === 400)) throw err;
+        console.error(`Photo ${entryId} refused, sent as text:`, err);
+        if (fileId) {
+          uploaded.delete(key);
+          photos.clearFileId(entryId, fileId).catch((e) => console.error(`Clearing the file_id of ${entryId} failed:`, e));
+        }
+      }
+    }
+    return api.sendMessage(chatId, text, other, signal);
+  };
+}
+
 type Item = { m: Outbound; tries: number };
 
 // The one in-process send queue. recordTargetSent is called once a Target-carrying message is delivered.
 // targetsHeld: read just before a Target-carrying message goes out; true drops it (a Pause, or a later Rotation applied).
 // readGame: the Game for resend(), the re-send of Targets (spec, Delivery rules), run at boot and RESEND_AFTER_MS after a
 // Target message fails.
+// sendText: the photo send, shared with the bot.
 export function createSendQueue(
   api: Api,
   recordTargetSent: (m: Outbound) => Promise<unknown>,
   targetsHeld = async (_m: Outbound) => false,
   readGame?: () => Promise<Game>,
+  sendText = photoSender(),
 ) {
   const queue: Item[] = [];
   const pending = new Set<Item>(); // queued, being sent, or waiting to retry
@@ -100,10 +151,9 @@ export function createSendQueue(
       m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld };
     }
     try {
-      // grammY types the signal as its abort-controller shim; it accepts a native one at runtime.
-      const signal = AbortSignal.timeout(SEND_TIMEOUT_MS) as Parameters<Api['sendMessage']>[3];
+      const signal = AbortSignal.timeout(SEND_TIMEOUT_MS) as Signal;
       if (m.qr) await api.sendPhoto(m.chatId, new InputFile(qrPng(m.qr), 'code.png'), { caption: m.text, protect_content: true }, signal);
-      else await api.sendMessage(m.chatId, m.text, m.showMyCode ? { reply_markup: showMyCodeButton } : undefined, signal);
+      else await sendText(api, m.chatId, m.text, m.photoEntryId, m.showMyCode ? { reply_markup: showMyCodeButton } : {}, signal);
     } catch (err) {
       const retryAfter = err instanceof GrammyError ? err.parameters.retry_after : undefined;
       if (retryAfter !== undefined) {
@@ -121,7 +171,7 @@ export function createSendQueue(
           arm();
         }
         if (blocked || m.textIfHeld === undefined) return;
-        m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld }; // its Kill line is retried alone
+        m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld }; // its Zone lines are retried alone, as text
       }
       if (!blocked && tries < RETRIES) {
         const next = { m, tries: tries + 1 };

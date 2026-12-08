@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Api, InputFile } from 'grammy';
-import { createSendQueue } from './sendQueue.ts';
-import type { Outbound } from './sendQueue.ts';
+import { createSendQueue, photoSender } from './sendQueue.ts';
+import type { Outbound, PhotoPath } from './sendQueue.ts';
+import type { Entry } from '../store/namelist.ts';
 import { qrPng } from './qr.ts';
 import { newTarget } from './messages.ts';
 import type { Game, Round } from '../engine/round.ts';
@@ -81,14 +82,15 @@ it('does not send a queued Target message once its Round is held (a Pause commit
   expect(recorded).toEqual([]);
 });
 
-it('a held Kill by scan with an inherited Target still sends its Kill line, without the Target', async () => {
-  const { api, sent } = stubApi();
+it('a held Rotation message with Zone lines still sends its Zone lines, as text: no Target, no photo', async () => {
+  const { api, calls } = photoApi();
   const recorded: Outbound[] = [];
-  const kill = "✅ Ben K is down. That's 3.";
-  createSendQueue(api, async (m) => recorded.push(m), async () => true).send([
-    { playerId: '1', roundId: 'r1', chatId: 101, text: `${kill}\n${newTarget('Cal M')}`, targetRotation: 2, textIfHeld: kill },
+  const zone = '⚠️ Field closes in 5 minutes. Get out now.';
+  const sendText = photoSender(memoryPhotos({ e2: { photoAt: 1, photoFileId: 'ben' } }).photos);
+  createSendQueue(api, async (m) => recorded.push(m), async () => true, undefined, sendText).send([
+    { playerId: '1', roundId: 'r1', chatId: 101, text: `${zone}\n${newTarget('Ben K')}`, targetRotation: 2, textIfHeld: zone, photoEntryId: 'e2' },
   ]);
-  await vi.waitFor(() => expect(sent.map((s) => s.text)).toEqual([kill]));
+  await vi.waitFor(() => expect(calls).toEqual([{ method: 'sendMessage', payload: { chat_id: 101, text: zone } }]));
   expect(recorded).toEqual([]);
 });
 
@@ -216,18 +218,18 @@ it('a failed Target never follows a newer Target for that player', async () => {
   expect(sent.map((s) => s.text)).toEqual([newTarget('Old T'), newTarget('Cal M')]);
 });
 
-it('a failed Kill by scan with a Target retries its Kill line alone, without the Target', async () => {
+it('a failed Rotation message with Zone lines retries its Zone lines alone, without the Target', async () => {
   vi.useFakeTimers();
   const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
   let calls = 0;
   const { api, sent } = stubApi(() => (calls++ === 0 ? serverError : undefined));
   const queue = createSendQueue(api, async () => {});
-  const kill = "✅ Ben K is down. That's 3.";
-  queue.send([{ ...targetFor1(1), text: `${kill}\n${newTarget('Old T')}`, textIfHeld: kill }]); // fails; the Kill line alone is retried 1 s later
+  const zone = '⚠️ Field closes in 5 minutes. Get out now.';
+  queue.send([{ ...targetFor1(1), text: `${zone}\n${newTarget('Old T')}`, textIfHeld: zone }]); // fails; the Zone lines alone are retried 1 s later
   await vi.advanceTimersByTimeAsync(100);
   queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]);
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(sent.map((s) => s.text)).toEqual([`${kill}\n${newTarget('Old T')}`, newTarget('Cal M'), kill]);
+  expect(sent.map((s) => s.text)).toEqual([`${zone}\n${newTarget('Old T')}`, newTarget('Cal M'), zone]);
 });
 
 it('a failed inherited Target is re-sent 10 s later, though the Rotation Target was delivered and recorded', async () => {
@@ -279,4 +281,105 @@ it('a Target that fails during the re-send Game read is not answered from that s
   await vi.advanceTimersByTimeAsync(10_000);
   expect(sent).toHaveLength(3); // the re-send that failure armed did
   vi.restoreAllMocks();
+});
+
+// A stub Telegram that records each call; fail(method, payload) gives an error reply for it. An accepted sendPhoto returns two sizes.
+function photoApi(fail: (method: string, payload: Record<string, unknown>) => object | undefined = () => undefined) {
+  const api = new Api('123:test');
+  const calls: { method: string; payload: Record<string, unknown> }[] = [];
+  api.config.use(async (_prev, method, payload) => {
+    calls.push({ method, payload: payload as Record<string, unknown> });
+    const photo = [{ file_id: 'small' }, { file_id: 'large' }];
+    return (fail(method, payload as Record<string, unknown>) ?? { ok: true, result: method === 'sendPhoto' ? { photo } : {} }) as never;
+  });
+  return { api, calls };
+}
+
+// In-memory stand-ins: the cache's Namelist entries, photos/{entryId}, and the file_id store with its photoAt check. A stored
+// file_id is kept apart from the entries, as the cache would not have it back yet.
+function memoryPhotos(entries: Record<string, Partial<Entry>>) {
+  const stored: Record<string, string> = {};
+  const cleared: string[] = [];
+  const photos: PhotoPath = {
+    entry: (id) => ({ photoAt: null, photoFileId: null, ...entries[id] }) as Entry,
+    get: async (id) => ({ jpeg: new Uint8Array([0xff, 0xd8, 0xff]), takenAt: entries[id].photoAt! }),
+    setFileId: async (id, photoAt, fileId) => {
+      if (entries[id].photoAt === photoAt) stored[id] = fileId;
+    },
+    clearFileId: async (id, fileId) => {
+      if (entries[id].photoFileId === fileId) cleared.push(fileId);
+    },
+  };
+  return { photos, stored, cleared };
+}
+const BEN = { ...targetFor1(1), photoEntryId: 'e2' }; // Ann's Target, Ben K, with his entry
+
+it('an entry with a file_id: sendPhoto with that file_id, the text as caption, protected', async () => {
+  const { api, calls } = photoApi();
+  const { photos } = memoryPhotos({ e2: { photoAt: 1, photoFileId: 'ben' } });
+  createSendQueue(api, async () => {}, undefined, undefined, photoSender(photos)).send([BEN]);
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toEqual({ method: 'sendPhoto', payload: { chat_id: 101, photo: 'ben', caption: newTarget('Ben K'), protect_content: true } });
+});
+
+it('a photo with no file_id is uploaded once and the largest size stored; a second send right after reuses it', async () => {
+  const { api, calls } = photoApi();
+  const { photos, stored } = memoryPhotos({ e2: { photoAt: 1 } });
+  const queue = createSendQueue(api, async () => {}, undefined, undefined, photoSender(photos));
+  queue.send([BEN, { ...BEN, playerId: '3', chatId: 103 }]);
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[0]).toMatchObject({ method: 'sendPhoto', payload: { chat_id: 101, photo: expect.any(InputFile), caption: newTarget('Ben K'), protect_content: true } });
+  expect(calls[1]).toMatchObject({ method: 'sendPhoto', payload: { chat_id: 103, photo: 'large' } });
+  expect(stored).toEqual({ e2: 'large' });
+});
+
+it('a retake between the upload and the store: the old file_id is not stored, and the next send uploads the new photo', async () => {
+  const entries: Record<string, Partial<Entry>> = { e2: { photoAt: 1 } };
+  const { api, calls } = photoApi((method) => void (method === 'sendPhoto' && (entries.e2 = { photoAt: 2 }))); // retaken during the upload
+  const { photos, stored } = memoryPhotos(entries);
+  const queue = createSendQueue(api, async () => {}, undefined, undefined, photoSender(photos));
+  queue.send([BEN]);
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  await settle();
+  expect(stored).toEqual({});
+  queue.send([BEN]);
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1].payload.photo).toBeInstanceOf(InputFile);
+});
+
+it('sendPhoto refused with 400: the file_id is cleared and the same text goes at once as text; a 403 is not retried', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const badFile = { ok: false, error_code: 400, description: 'Bad Request: wrong file identifier/HTTP URL specified' };
+  const blocked = { ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' };
+  const { api, calls } = photoApi((method, payload) => (payload.chat_id === 102 ? blocked : method === 'sendPhoto' ? badFile : undefined));
+  const { photos, cleared } = memoryPhotos({ e1: { photoAt: 1, photoFileId: 'ann' }, e2: { photoAt: 1, photoFileId: 'stale' } });
+  const recorded: Outbound[] = [];
+  const queue = createSendQueue(api, async (m) => recorded.push(m), async () => false, async () => twoPlayers(1, {}), photoSender(photos));
+  queue.send([BEN]);
+  await vi.waitFor(() => expect(recorded).toEqual([BEN]));
+  expect(calls.map((c) => [c.method, c.payload.text ?? c.payload.caption])).toEqual([
+    ['sendPhoto', newTarget('Ben K')],
+    ['sendMessage', newTarget('Ben K')],
+  ]);
+  expect(cleared).toEqual(['stale']);
+
+  queue.send([{ playerId: '2', roundId: 'r1', chatId: 102, text: newTarget('Ann A'), targetRotation: 1, photoEntryId: 'e1' }]);
+  await vi.waitFor(() => expect(calls).toHaveLength(3));
+  await queue.resend();
+  await settle();
+  expect(calls.map((c) => [c.method, c.payload.chat_id])).toEqual([
+    ['sendPhoto', 101],
+    ['sendMessage', 101],
+    ['sendPhoto', 102],
+  ]);
+  vi.restoreAllMocks();
+});
+
+it('text over 1024 characters, and an entry with no photo, go by sendMessage', async () => {
+  const { api, calls } = photoApi();
+  const { photos } = memoryPhotos({ e2: { photoAt: 1, photoFileId: 'ben' }, e3: {} });
+  const long = `${'⚠️ Zone '.repeat(150)}\n${newTarget('Ben K')}`;
+  createSendQueue(api, async () => {}, undefined, undefined, photoSender(photos)).send([{ ...BEN, text: long }, { ...BEN, photoEntryId: 'e3' }]);
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls.map((c) => c.method)).toEqual(['sendMessage', 'sendMessage']);
 });

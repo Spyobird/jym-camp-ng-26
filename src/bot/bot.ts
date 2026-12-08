@@ -8,14 +8,15 @@ import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { searchNamelist } from '../store/namelist.ts';
 import { alreadyClaimed, alreadyOnRoster, badJoinLink, isThisYou, joinPrompt, noMatch, saidNo, tooManyMatches, whichOne } from './messages.ts';
-import { showMyCodeButton } from './sendQueue.ts';
+import { photoSender, showMyCodeButton } from './sendQueue.ts';
 
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
 export const newToken = () => randomBytes(16).toString('base64url');
 
 const STALE_CODE_REQUEST_MS = 2 * 60_000;
 
-export function createBot(token: string, players: Players, rounds: Rounds, cache: Live) {
+// sendText: the send queue's photo send, so Is this you? and Joined share its file_id path; awaited, so replies keep their order.
+export function createBot(token: string, players: Players, rounds: Rounds, cache: Live, sendText = photoSender()) {
   const bot = new Bot(token);
 
   // Private chats only: a /start in a group would store the group as the player's chat.
@@ -51,7 +52,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     const entry = cache.state().namelist[entryId];
     if (!entry) return ctx.reply(noMatch()); // a button for a vanished entry
     const buttons = [[{ text: 'Yes', callback_data: `yes:${entryId}` }, { text: 'No', callback_data: 'no' }]];
-    return ctx.reply(isThisYou(entry.name), { reply_markup: { inline_keyboard: buttons } });
+    return sendText(ctx.api, ctx.chat!.id, isThisYou(entry.name), entryId, { reply_markup: { inline_keyboard: buttons } });
   };
 
   // The claim's reply: Joined (or a late joiner's) with [Show my code], or a refusal. badEntry is the caller's.
@@ -59,8 +60,8 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     const decision = await players.claim(account(ctx), entryId);
     if (decision.result === 'onRoster') await ctx.reply(alreadyOnRoster(decision.name));
     if (decision.result === 'alreadyClaimed') await ctx.reply(alreadyClaimed());
-    // The Round state when the entry was claimed chose the reply (Joined, or a late joiner's).
-    if (decision.result === 'joined') await ctx.reply(decision.reply, { reply_markup: showMyCodeButton });
+    // The Round state when the entry was claimed chose the reply (Joined, or a late joiner's), with the player's own photo.
+    if (decision.result === 'joined') await sendText(ctx.api, ctx.chat!.id, decision.reply, entryId, { reply_markup: showMyCodeButton });
     return decision.result;
   }
 

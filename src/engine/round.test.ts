@@ -4,7 +4,7 @@ import type { Game, Round } from './round.ts';
 import { hitmanOf, targetOf } from './ring.ts';
 import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
 
-const roster = ['Ana L', 'Ben K', 'Cy D', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 100 + i }));
+const roster = ['Ana L', 'Ben K', 'Cy D', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 100 + i, entryId: `e${i + 1}` }));
 const game = (over: Partial<Game> = {}): Game => ({ participants: {}, roster, ...over });
 const NOW = Date.UTC(2026, 11, 8, 19, 0);
 
@@ -28,7 +28,7 @@ it('every Roster player becomes an alive participant with zero Kills in one ring
   expect(outcome.config).toEqual({ currentRoundId: outcome.roundId, lastSettings: { Deathmatch: { timeLimitMinutes: 45 } } });
 });
 
-it('sends every Roster player the Round start message with their own Target, recorded as Rotation 0', () => {
+it('sends every Roster player the Round start message with their own Target and its photo, recorded as Rotation 0', () => {
   const outcome = startDeathmatch(game(), { timeLimitMinutes: 45 }, NOW, Math.random);
   if ('refusal' in outcome) throw new Error(outcome.refusal);
   const ring = outcome.round!.ring!;
@@ -41,6 +41,7 @@ it('sends every Roster player the Round start message with their own Target, rec
       chatId: roster.find((p) => p.id === m.playerId)!.chatId,
       text: roundStartDeathmatch(45, name(targetOf(ring, m.playerId)!)),
       targetRotation: 0,
+      photoEntryId: `e${targetOf(ring, m.playerId)}`,
     });
   }
 });
@@ -89,12 +90,12 @@ describe('rotationStep', () => {
   };
   const name = (id: string) => roster.find((p) => p.id === id)!.name;
 
-  it('a Waiting player joins the ring as alive and gets a Target', () => {
+  it('a Waiting player joins the ring as alive and gets a Target with its photo', () => {
     const outcome = step({ round: ringOf(['1', '2', '3', '4']), participants: { ...alive(['1', '2', '3', '4']), '5': { state: 'waiting', kills: 0, recentHitmen: [] } } });
     const ring = outcome.round!.ring!;
     expect([...ring].sort()).toEqual(['1', '2', '3', '4', '5']);
     expect(outcome.participants!['5'].state).toBe('alive');
-    expect(outcome.messages.find((m) => m.playerId === '5')).toEqual({ playerId: '5', roundId: 'r', chatId: 104, text: newTarget(name(targetOf(ring, '5')!)), targetRotation: 1 });
+    expect(outcome.messages.find((m) => m.playerId === '5')).toEqual({ playerId: '5', roundId: 'r', chatId: 104, text: newTarget(name(targetOf(ring, '5')!)), targetRotation: 1, photoEntryId: `e${targetOf(ring, '5')}` });
   });
 
   it('nobody keeps their previous Target in a ring of four or more; everyone gets one New Target message with the name last', () => {

@@ -22,7 +22,7 @@ const game = (over: Partial<Game> = {}): Game => ({
 });
 const DM_DEATH = "💀 You're down.\nReport to HQ now. Hands off every sash until you're back.";
 const BR_DEATH = "💀 You're down.\nReport to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.";
-const inherited = (name: string) => `🎯 Your last Target is already down. New Target\n${name}`;
+const inherited = (name: string) => `🎯 New Target. Your last one is already down.\n${name}`;
 
 it('credits the puller with the new count, records the death and repairs a ring of 3+: the Hitman inherits and is told', () => {
   // Ring 1 -> 2 -> 3 -> 4: Ben (2) dies at HQ, pulled by Ana (1); Ana is his Hitman and inherits Cal (3).

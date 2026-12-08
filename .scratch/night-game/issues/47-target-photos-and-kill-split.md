@@ -1,7 +1,7 @@
 # Target photos, and a Kill by scan as two messages
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 44, 45
 
 ## Goal
@@ -55,17 +55,17 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Engine test: an accepted scan where the scanner inherits sends Kill by scan (no Target, no photo) then New Target with `targetRotation` and the Target's entry, in that order; a scan by a mint-time Hitman after a Rotation sends Kill by scan only, and the current Hitman gets Inherited Target with the new wording.
-- [ ] Engine tests: Round start, a Rotation, Resume, a Zone-line Rotation message, Inherited Target and the re-send each name the Target's entry; no other message does.
-- [ ] Queue test (stubbed API): an entry with a `file_id` → `sendPhoto` with that `file_id`, the caption and `protect_content`.
-- [ ] Queue test: an entry with a photo and no `file_id` → one upload, the `file_id` stored; a second send right after uses the `file_id`, with no second upload.
-- [ ] Queue test: a retake between the upload and the store → the `file_id` is not stored.
-- [ ] Queue test: `sendPhoto` fails with 400 → the `file_id` is cleared and the same text goes at once as a text message; a 403 is still not retried.
-- [ ] Queue test: text over 1024 characters, and an entry with no photo → `sendMessage`.
-- [ ] Queue test: a held Target message with `textIfHeld` sends the text only, no photo.
-- [ ] Bot test: Is this you? goes out as a photo with [Yes] [No] when the entry has one, as text when not; Joined carries the player's own photo and [Show my code].
+- [x] Engine test: an accepted scan where the scanner inherits sends Kill by scan (no Target, no photo) then New Target with `targetRotation` and the Target's entry, in that order; a scan by a mint-time Hitman after a Rotation sends Kill by scan only, and the current Hitman gets Inherited Target with the new wording.
+- [x] Engine tests: Round start, a Rotation, Resume, a Zone-line Rotation message, Inherited Target and the re-send each name the Target's entry; no other message does.
+- [x] Queue test (stubbed API): an entry with a `file_id` → `sendPhoto` with that `file_id`, the caption and `protect_content`.
+- [x] Queue test: an entry with a photo and no `file_id` → one upload, the `file_id` stored; a second send right after uses the `file_id`, with no second upload.
+- [x] Queue test: a retake between the upload and the store → the `file_id` is not stored.
+- [x] Queue test: `sendPhoto` fails with 400 → the `file_id` is cleared and the same text goes at once as a text message; a 403 is still not retried.
+- [x] Queue test: text over 1024 characters, and an entry with no photo → `sendMessage`.
+- [x] Queue test: a held Target message with `textIfHeld` sends the text only, no photo.
+- [x] Bot test: Is this you? goes out as a photo with [Yes] [No] when the entry has one, as text when not; Joined carries the player's own photo and [Show my code].
 - [ ] Emulator test written for the `file_id` store (skips without `FIRESTORE_EMULATOR_HOST`). Unticked until run.
-- [ ] Existing tests still pass.
+- [x] Existing tests still pass.
 
 ## Open questions
 
@@ -74,3 +74,13 @@ In [spec.md](../spec.md):
 - **Lock-screen preview of a photo** (Telegram bot 19): does not block; no spoiler unless the device check shows the photo.
 - **Rate limits** (Telegram bot 20): does not block; a photo by `file_id` counts as one message, and the pacing is unchanged.
 - **Deleting photo messages after camp** (Namelist and photos 12): does not block; not built.
+
+## Comments
+
+- Built: `Outbound.photoEntryId`, set on Round start, the Rotation message (so Resume and Zone lines keep it), Inherited Target (`repairRing`), New Target after a Kill by scan and the re-send. `killByScan(dead, kills)` is plain; the scan sends it, then `newTarget` with `targetRotation` and the photo. `inheritedTarget` reordered.
+- The photo send is `photoSender(photos?: PhotoPath)` in `src/bot/sendQueue.ts`, returning `(api, chatId, text, entryId?, { reply_markup }?, signal?)`. One instance is built in `src/main.ts` and passed to both `createBot` (5th argument) and `createSendQueue` (5th argument), so the in-process `file_id` memo (keyed `entryId/photoAt`) is shared. The bot awaits it directly for Is this you? and Joined (and late joiner replies), so replies stay in order and are not paced behind a Rotation burst.
+- `Photos` gains `setFileId(entryId, photoAt, fileId)` (transaction: writes only if `photoAt` is unchanged) and `clearFileId(entryId, fileId)` (only if still that one). Both are fire-and-forget from the send path: a failed write is logged and never fails a delivered message.
+- A 400 from `sendPhoto` (by `file_id` or upload) sends the same text at once with `sendMessage`; only a `file_id` send clears it. Any other failure is thrown into the queue's existing rules. A failed or missing photo read sends text.
+- The queue's "retry `textIfHeld` alone" branch on a failed Target message is kept: Zone lines still use it (ticket 39). Only its comment and test changed from Kill line to Zone lines; the Kill line is now an ordinary non-Target message with the usual 3 retries.
+- Unverified: `photoStore().setFileId/clearFileId` (Firestore; emulator test written, skips here), a real `sendPhoto` upload/`file_id` reuse, the burst script with `BURST_ENTRY_ID` (not run; with Firestore open it may need Ctrl-C to exit). The photo read (`photos.get`) has no timeout of its own beyond Firestore's, so a hung read during an upload holds the queue until Firestore gives up.
+

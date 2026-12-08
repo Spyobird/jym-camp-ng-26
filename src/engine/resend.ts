@@ -15,6 +15,7 @@ export function resendTargets(game: Game, waiting: (playerId: string) => boolean
     const target = targetOf(round.ring, id);
     const owed = (game.participants[id]?.targetSentRotation ?? -1) < round.currentRotation;
     if (!target || !owed || waiting(id) || !player.has(id)) return [];
-    return [{ playerId: id, roundId, chatId: player.get(id)!.chatId, text: newTarget(player.get(target)?.name ?? ''), targetRotation: round.currentRotation }];
+    const t = player.get(target);
+    return [{ playerId: id, roundId, chatId: player.get(id)!.chatId, text: newTarget(t?.name ?? ''), targetRotation: round.currentRotation, photoEntryId: t?.entryId }];
   });
 }

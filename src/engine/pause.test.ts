@@ -10,7 +10,7 @@ import { backOn, newTarget, paused } from '../bot/messages.ts';
 const NOW = Date.UTC(2026, 11, 8, 19, 0);
 const S = NOW + 12 * 60_000; // paused during Rotation 2
 const R = S + 17 * 60_000 + 30_000; // resumed across three Rotation boundaries
-const roster = ['Ana L', 'Ben K', 'Cal W', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 100 + i }));
+const roster = ['Ana L', 'Ben K', 'Cal W', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 100 + i, entryId: `e${i + 1}` }));
 const p = (state: Participant['state']): Participant => ({ state, kills: 0, recentHitmen: [] });
 const game = (): Game => ({
   config: { currentRoundId: 'r' },
@@ -72,6 +72,8 @@ it('on Resume a Waiting player joins the ring and gets Back on with a Target; de
   const name = (id: string) => roster.find((r) => r.id === id)!.name;
   const text = (id: string) => outcome.messages.filter((m) => m.playerId === id).map((m) => m.text);
   for (const id of ring) expect(text(id)).toEqual([`${backOn()}\n${newTarget(name(targetOf(ring, id)!))}`]);
+  for (const id of ring) expect(outcome.messages.find((m) => m.playerId === id)?.photoEntryId).toBe(`e${targetOf(ring, id)}`);
+  expect(outcome.messages.find((m) => m.playerId === '4')?.photoEntryId).toBeUndefined();
   expect(outcome.messages.filter((m) => m.playerId === '5')[0].targetRotation).toBe(3);
   expect(text('4')).toEqual([backOn()]);
   expect(outcome.messages).toHaveLength(5);

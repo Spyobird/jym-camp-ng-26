@@ -58,7 +58,7 @@ it('a Deathmatch late joiner is in the ring after the next tick and gets a Targe
 
 it('Remove and Ask again of an In-ring player in a ring of 4 release the claim; the Hitman inherits at once; no death, no Kill', () => {
   // Ring 1 -> 2 -> 3 -> 4: Ben (2) is removed; Ana (1) inherits Cal (3).
-  const inherited = { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 Your last Target is already down. New Target\nCal M', targetRotation: 4 };
+  const inherited = { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 New Target. Your last one is already down.\nCal M', targetRotation: 4, photoEntryId: 'e3' };
   const removed = {
     roundId: 'r1',
     round: { ring: ['1', '3', '4'] },

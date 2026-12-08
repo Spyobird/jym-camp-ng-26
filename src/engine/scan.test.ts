@@ -13,10 +13,10 @@ const game = (over: Partial<Game> = {}): Game => ({
   round: round(),
   participants: { '1': alive, '2': alive, '3': alive, '4': alive },
   roster: [
-    { id: '1', name: 'Ana L', chatId: 101 },
-    { id: '2', name: 'Ben K', chatId: 102 },
-    { id: '3', name: 'Cal M', chatId: 103 },
-    { id: '4', name: 'Dee M', chatId: 104 },
+    { id: '1', name: 'Ana L', chatId: 101, entryId: 'e1' },
+    { id: '2', name: 'Ben K', chatId: 102, entryId: 'e2' },
+    { id: '3', name: 'Cal M', chatId: 103, entryId: 'e3' },
+    { id: '4', name: 'Dee M', chatId: 104, entryId: 'e4' },
   ],
   code: code(),
   ...over,
@@ -50,7 +50,7 @@ const YOU_ARE_DEAD = {
 };
 const paused = round({ state: 'Paused', pausedFrom: 'In play' });
 
-it('accepts the mint-time Hitman: Kill with count and inherited Target, death message, code used, ring repaired', () => {
+it('accepts the mint-time Hitman: death message, Kill with count, then the inherited Target with its photo; code used, ring repaired', () => {
   expect(tap(game())).toEqual({
     roundId: 'r1',
     round: { ring: ['1', '3', '4'] },
@@ -59,7 +59,8 @@ it('accepts the mint-time Hitman: Kill with count and inherited Target, death me
     code: code({ state: 'used' }),
     messages: [
       msg('2', "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."),
-      msg('1', "✅ Ben K is down. That's 3.\n🎯 New Target\nCal M", { targetRotation: 4, textIfHeld: "✅ Ben K is down. That's 3." }),
+      msg('1', "✅ Ben K is down. That's 3."),
+      msg('1', '🎯 New Target\nCal M', { targetRotation: 4, photoEntryId: 'e3' }),
     ],
   });
 });
@@ -75,7 +76,7 @@ it("mint-time Hitman scanning after a Rotation gets the Kill line only; the owne
   expect(outcome).toMatchObject({ round: { ring: ['3', '4', '1'] }, participants: { '1': { kills: 3 } }, code: { state: 'used' } });
   expect((outcome as { messages: unknown[] }).messages).toEqual([
     msg('2', "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."),
-    msg('3', '🎯 Your last Target is already down. New Target\nDee M', { targetRotation: 5 }),
+    msg('3', '🎯 New Target. Your last one is already down.\nDee M', { targetRotation: 5, photoEntryId: 'e4' }),
     msg('1', "✅ Ben K is down. That's 3."),
   ]);
 });

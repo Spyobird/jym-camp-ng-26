@@ -23,7 +23,7 @@ export const currentDeath = (game: Game, playerId: string) =>
 
 // The shared death-recording core (scan, HQ entry, arena). First write wins: an already dead player
 // is refused with their current death. The ring is repaired as it stands now, whoever pulled and however long ago.
-// The caller adds its own Kill message for the puller; a scanner who inherits gets it in that message instead.
+// The caller adds its own Kill message for the puller; a scanner who inherits gets their New Target from the caller too.
 export function recordDeath(
   game: Game,
   { playerId, pullerId, source, at }: { playerId: string; pullerId: string | null; source: Death['source']; at: number },
@@ -56,7 +56,7 @@ export function recordDeath(
 }
 
 // The ring repair at a death or a Remove: the player's Hitman inherits their Target, writing into participants. In play the
-// Hitman is told (unless toldElsewhere: a scanner gets it in their Kill message) and owed it until delivered: their
+// Hitman is told (unless toldElsewhere: a scanner gets it as New Target after their Kill message) and owed it until delivered: their
 // targetSentRotation already holds this Rotation, so it drops below it for resendTargets.
 export function repairRing(game: Game, playerId: string, participants: Record<string, Partial<Participant>>, toldElsewhere: string | null = null) {
   const round = game.round!;
@@ -69,9 +69,10 @@ export function repairRing(game: Game, playerId: string, participants: Record<st
     const hitman = game.roster.find((p) => p.id === hitmanId);
     if (round.state === 'In play') {
       participants[hitmanId] = { ...participants[hitmanId], targetSentRotation: rotation - 1 };
-      const target = game.roster.find((p) => p.id === inheritedTargetId)?.name ?? '';
+      const target = game.roster.find((p) => p.id === inheritedTargetId);
       if (hitman && hitmanId !== toldElsewhere) {
-        messages.push({ playerId: hitmanId, roundId: game.config!.currentRoundId!, chatId: hitman.chatId, text: inheritedTarget(target), targetRotation: rotation });
+        const text = inheritedTarget(target?.name ?? '');
+        messages.push({ playerId: hitmanId, roundId: game.config!.currentRoundId!, chatId: hitman.chatId, text, targetRotation: rotation, photoEntryId: target?.entryId });
       }
     }
   }

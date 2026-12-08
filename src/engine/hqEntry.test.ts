@@ -52,7 +52,7 @@ it('sends the Inherited Target In play only; the ring is repaired In play, Pause
     const outcome = enterDeath(game({ round: r }), { playerId: '2', pullerId: '4', at: AT });
     expect(outcome).toMatchObject({ round: { ring: ['1', '3', '4'] }, deaths: { [`2-${AT}`]: { pullerId: '4', source: 'HQ', recordedAt: AT, rotation: 5 } } });
     expect(outcome).not.toHaveProperty('kills');
-    const inherited = ['1', '🎯 Your last Target is already down. New Target\nCal M'];
+    const inherited = ['1', '🎯 New Target. Your last one is already down.\nCal M'];
     expect(texts(outcome)).toEqual([['2', DEATH], ['4', "✅ HQ confirms it: Ben K is down. That's 1."], ...(r.state === 'In play' ? [inherited] : [])]);
   }
 });
@@ -61,7 +61,7 @@ it('a puller who is also the current Hitman gets the Kill, then the Inherited Ta
   expect(texts(enterDeath(game(), { playerId: '2', pullerId: '1', at: AT }))).toEqual([
     ['2', DEATH],
     ['1', "✅ HQ confirms it: Ben K is down. That's 3."],
-    ['1', '🎯 Your last Target is already down. New Target\nCal M'],
+    ['1', '🎯 New Target. Your last one is already down.\nCal M'],
   ]);
   const noKill = enterDeath(game(), { playerId: '2', pullerId: null, at: AT });
   expect(noKill).toMatchObject({ participants: { '2': { state: 'dead' } }, deaths: { [`2-${AT}`]: { pullerId: null } } });

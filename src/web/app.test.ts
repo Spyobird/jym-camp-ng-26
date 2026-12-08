@@ -75,6 +75,8 @@ const photos: Photos = {
     return stored[id].takenAt;
   },
   get: async (id) => stored[id],
+  setFileId: async () => {},
+  clearFileId: async () => {},
 };
 // The listener cache stand-in serves the same Game and Namelist, and the claiming accounts.
 const accounts: Record<string, Player> = {};

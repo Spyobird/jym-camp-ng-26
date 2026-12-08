@@ -10,7 +10,7 @@ import type { BattleRoyaleSettings, Game, Outcome, Participant, Round, ZoneState
 import { closeZoneEarly, holdZone, zoneStep } from './zones.ts';
 
 const NOW = Date.UTC(2026, 11, 8, 20, 0);
-const roster = ['Ana L', 'Ben K', 'Cal W', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 101 + i }));
+const roster = ['Ana L', 'Ben K', 'Cal W', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 101 + i, entryId: `e${i + 1}` }));
 const name = (id: string) => roster.find((r) => r.id === id)!.name;
 const p = (state: Participant['state']): Participant => ({ state, kills: 0, recentHitmen: [] });
 const zone = (name: string, closesOnRotation: number, over: Partial<ZoneState> = {}): ZoneState => ({ name, closesOnRotation, warned: null, closed: null, ...over });
@@ -44,6 +44,7 @@ it('players in the ring get the Zone lines then their Target in one message; the
   const o = step(game({ currentRotation: 1 }), 2);
   const ring = o.round!.ring!;
   for (const id of ['1', '2', '3']) expect(textOf(o, id)).toEqual([`⚠️ Field closes in 5 minutes. Get out now.\n${newTarget(name(targetOf(ring, id)!))}`]);
+  for (const id of ['1', '2', '3']) expect(ok(o).messages.find((m) => m.playerId === id)?.photoEntryId).toBe(`e${targetOf(ring, id)}`); // the Target's photo
   for (const id of ['4', '5']) expect(ok(o).messages.filter((m) => m.playerId === id)).toEqual([{ playerId: id, roundId: 'r1', chatId: Number(id) + 100, text: '⚠️ Field closes in 5 minutes. Get out now.' }]);
 });
 
