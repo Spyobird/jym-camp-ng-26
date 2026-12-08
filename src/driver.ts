@@ -4,29 +4,39 @@ import { enterWrapUp } from './engine/wrapUp.ts';
 import type { Round } from './engine/round.ts';
 import type { Rounds } from './store/rounds.ts';
 
-// One driver pass. Nothing about the clock lives in memory: each pass reads the stored Round and its grid.
-export async function driverPass(currentRound: () => Promise<Round | undefined>, rounds: Rounds, now: number, rng: () => number) {
-  const round = await currentRound();
-  if (!round) return;
-  // The end check comes first, so no tick fires at endsAt, and a Round past endsAt at boot enters Wrap-up instead of a collapsed tick.
-  if (round.mode === 'Deathmatch' && round.state === 'In play' && isDeathmatchOver(round.endsAt, now)) {
-    await rounds.runCommand((game) => enterWrapUp(game, 'time limit', now));
-    return;
-  }
+type ReadRound = () => Round | undefined | Promise<Round | undefined>;
+
+// What the driver owes this Round now: Wrap-up by the time limit, the Rotation step numbered due, or nothing.
+// The end check comes first, so no tick fires at endsAt, and a Round past endsAt at boot enters Wrap-up instead of a collapsed tick.
+function dueAction(round: Round | undefined, now: number): 'wrap-up' | number | null {
+  if (!round) return null;
+  if (round.mode === 'Deathmatch' && round.state === 'In play' && isDeathmatchOver(round.endsAt, now)) return 'wrap-up';
   const due = dueTick(round, now);
-  if (due !== null && tickMayFire(round, due)) await rounds.runCommand((game) => rotationStep(game, due, rng));
+  return due !== null && tickMayFire(round, due) ? due : null;
+}
+
+// One driver pass. Nothing about the clock lives in memory: the read Round is only a cheap pre-check; the command
+// decides again on the Round read in its transaction, so a stale read never fires a Rotation off the stored grid.
+export async function driverPass(readRound: ReadRound, rounds: Rounds, now: number, rng: () => number) {
+  if (dueAction(await readRound(), now) === null) return;
+  await rounds.runCommand((game) => {
+    const action = dueAction(game.round, now);
+    if (action === null) return { refusal: 'Nothing due.' };
+    return action === 'wrap-up' ? enterWrapUp(game, 'time limit', now) : rotationStep(game, action, rng);
+  });
 }
 
 // Runs a pass once at boot and every second after; a pass still running (slow Firestore) makes the next one skip.
-// afterBoot runs once the boot pass is done (the Target re-send, ticket 39).
-export function startDriver(currentRound: () => Promise<Round | undefined>, rounds: Rounds, afterBoot = () => {}) {
+// cachedRound: the listener cache's Round, so passes cost no Firestore read; it is empty at boot, so the boot pass
+// reads Firestore. afterBoot runs once the boot pass is done (the Target re-send, ticket 39).
+export function startDriver(cachedRound: () => Round | undefined, rounds: Rounds, afterBoot = () => {}) {
   let running = false;
-  const pass = async () => {
+  const pass = async (readRound: ReadRound) => {
     if (running) return;
     running = true;
-    await driverPass(currentRound, rounds, Date.now(), Math.random).catch((err) => console.error('Rotation driver pass failed:', err));
+    await driverPass(readRound, rounds, Date.now(), Math.random).catch((err) => console.error('Rotation driver pass failed:', err));
     running = false;
   };
-  void pass().then(afterBoot);
-  return setInterval(pass, 1000);
+  void pass(async () => (await rounds.current()).round).then(afterBoot);
+  return setInterval(() => pass(cachedRound), 1000);
 }

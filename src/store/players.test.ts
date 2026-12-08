@@ -45,5 +45,5 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two accounts submitting the sam
   await Promise.all([players.startJoin('1', 1), players.startJoin('2', 2)]);
   const results = await Promise.all([players.submitName('1', 'Ana L'), players.submitName('2', 'ana l')]);
   expect(results.map((r) => r.result).sort()).toEqual(['accepted', 'taken']);
-  expect(await players.roster()).toHaveLength(1);
+  expect((await db.collection('players').where('onRoster', '==', true).get()).size).toBe(1);
 });

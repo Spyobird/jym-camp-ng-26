@@ -15,12 +15,11 @@ const onRoster = [
   { id: '7', chatId: 7, name: 'Sarah T', nameKey: 'saraht', onRoster: true, joinState: 'joined' as const },
 ];
 const players = {
-  roster: async () => roster,
   rename: async (id, typed) => (onRoster.some((p) => p.id === id) ? checkName(id, typed, onRoster) : { result: 'ignored' }),
   askAgain: async (id) => onRoster.find((p) => p.id === id)?.chatId,
 } as Players;
-const sent: [number, string][] = [];
-// In-memory stand-in for the Round store: an outcome's writes are merged one level deep.
+const sent: Outbound[] = []; // what the routes hand the send queue directly
+// In-memory stand-in for the Round store: an outcome's writes are merged one level deep (participants two); a null death is deleted.
 let game: Game = { participants: {}, roster: [{ ...roster[0], chatId: 42 }] };
 const outbound: Outbound[] = [];
 const rounds: Rounds = {
@@ -32,8 +31,10 @@ const rounds: Rounds = {
       ...game,
       config: { ...game.config, ...outcome.config },
       round: { ...game.round, ...outcome.round } as Round,
-      participants: { ...game.participants, ...outcome.participants } as Game['participants'],
-      deaths: { ...game.deaths, ...outcome.deaths },
+      participants: Object.fromEntries(
+        Object.entries({ ...game.participants, ...outcome.participants }).map(([id, p]) => [id, { ...game.participants[id], ...p }]),
+      ) as Game['participants'],
+      deaths: Object.fromEntries(Object.entries({ ...game.deaths, ...outcome.deaths }).filter(([, d]) => d)) as Game['deaths'],
     };
     outbound.push(...outcome.messages);
     return outcome;
@@ -41,7 +42,7 @@ const rounds: Rounds = {
 };
 // The listener cache stand-in serves the same Game.
 const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), deaths: game.deaths ?? {} }) };
-const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, send: async (...m) => sent.push(m), rounds, cache });
+const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, send: (m) => sent.push(...m), rounds, cache });
 
 const login = (passcode: unknown) =>
   app.request('/api/login', {
@@ -111,7 +112,7 @@ it("Rename to another player's name in another case and spacing is refused, nami
 it('Ask again sends that player the Ask again message, word for word, and nobody else', async () => {
   sent.length = 0;
   expect(await post('/api/admin/players/42/ask-again')).toEqual({ status: 200, body: { ok: true } });
-  expect(sent).toEqual([[42, "🕶 HQ can't read your file. Give me your name again: first name and surname initial."]]);
+  expect(sent).toEqual([{ playerId: '42', roundId: '', chatId: 42, text: "🕶 HQ can't read your file. Give me your name again: first name and surname initial." }]);
   expect((await post('/api/admin/players/99/ask-again')).status).toBe(404);
   expect(sent).toHaveLength(1);
 });
@@ -220,7 +221,34 @@ it('Enter death records an HQ death with its puller and lists it; a second entry
   expect(await post('/api/admin/players/7/death', { pullerId: '42' })).toEqual({ status: 200, body: { ok: true } });
   expect(outbound.map((m) => m.playerId)).toEqual(['7', '42', hitman]);
   const first = { playerId: '7', name: 'Sarah T', puller: 'Ana L', source: 'HQ', recordedAt: expect.any(Number) };
-  expect((await state()).deaths).toEqual([first]);
+  expect((await state()).deaths).toEqual([{ ...first, id: expect.any(String), hitmen: expect.any(Array) }]);
   expect(await post('/api/admin/players/7/death', { pullerId: null })).toEqual({ status: 409, body: { error: 'Already dead', death: first } });
   expect(await post('/api/admin/players/9/death', {})).toEqual({ status: 400, body: { error: 'Pick who pulled them.' } });
+});
+
+it('Change puller, Returned, Undo Returned and Revive from the panel; a stale press is refused with the current state', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }, { id: '9', name: 'Ben K', chatId: 9 }] };
+  await post('/api/admin/start-round', { timeLimitMinutes: 45 });
+  await post('/api/admin/players/7/death', { pullerId: '42' });
+  const [death] = (await state()).deaths;
+  outbound.length = 0;
+
+  expect(await post(`/api/admin/deaths/${death.id}/puller`, { pullerId: '9' })).toEqual({ status: 200, body: { ok: true } });
+  expect(outbound.map((m) => [m.playerId, m.text])).toEqual([
+    ['42', "✅ Correction from HQ: Sarah T was not your Kill. You're back to 0."],
+    ['9', "✅ Correction from HQ: Sarah T was yours after all. That's 1."],
+  ]);
+  expect((await state()).deaths).toMatchObject([{ id: death.id, puller: 'Ben K' }]);
+
+  expect(await post('/api/admin/players/7/returned')).toEqual({ status: 200, body: { ok: true } });
+  expect((await state()).roster.find((p: { id: string }) => p.id === '7')).toMatchObject({ state: 'waiting', returned: true });
+  expect(await post('/api/admin/players/7/undo-returned')).toEqual({ status: 200, body: { ok: true } });
+  expect(await post('/api/admin/players/7/undo-returned')).toEqual({ status: 409, body: { error: 'Not Returned and waiting: Sarah T is dead.' } });
+
+  expect(await post('/api/admin/players/7/revive')).toEqual({ status: 200, body: { ok: true } });
+  expect(await post('/api/admin/players/7/revive')).toEqual({ status: 409, body: { error: 'Not dead: Sarah T is waiting.' } });
+  expect(await state()).toMatchObject({ deaths: [], roster: expect.arrayContaining([expect.objectContaining({ id: '9', state: 'alive' })]) });
+  expect(game.participants['9'].kills).toBe(0);
 });

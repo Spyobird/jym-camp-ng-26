@@ -6,7 +6,7 @@ import type { Game, Round } from './engine/round.ts';
 import type { Outbound } from './bot/sendQueue.ts';
 import { wrapUp } from './bot/messages.ts';
 import type { Rounds } from './store/rounds.ts';
-import { currentRound, roundStore } from './store/rounds.ts';
+import { roundStore } from './store/rounds.ts';
 
 const NOW = Date.UTC(2026, 11, 8, 19, 0);
 const ids = ['1', '2', '3', '4'];
@@ -31,7 +31,7 @@ function memoryStore(round: Partial<Round>) {
       return outcome;
     },
   };
-  return { game, sent, rounds, pass: (now: number) => driverPass(async () => game.round, rounds, now, Math.random) };
+  return { game, sent, rounds, pass: (now: number, read = () => game.round) => driverPass(read, rounds, now, Math.random) };
 }
 
 it('a collapsed step (three Rotations missed) sends one message per player, numbered dueIndex(now)', async () => {
@@ -49,6 +49,14 @@ it('does not run the step in Paused, Final arena, Wrap-up or Ended', async () =>
     expect(store.sent).toEqual([]);
     expect(store.game.round!.currentRotation).toBe(0);
   }
+});
+
+it('a stale pre-check read (before a Resume) fires the Rotation due on the stored grid, not on the stale one', async () => {
+  const store = memoryStore({ anchorAt: NOW + 20 * 60_000, anchorRotation: 3, currentRotation: 3, endsAt: NOW + 60 * 60_000 });
+  const stale = { ...store.game.round!, anchorAt: NOW, anchorRotation: 0, currentRotation: 2 }; // its grid says Rotation 5
+  await store.pass(NOW + 25 * 60_000, () => stale);
+  expect(store.sent.map((m) => m.targetRotation)).toEqual([4, 4, 4, 4]);
+  expect(store.game.round!.currentRotation).toBe(4);
 });
 
 it('fires no tick at or after the Deathmatch endsAt', async () => {
@@ -116,9 +124,9 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Firestore: two drivers running 
   for (const [id, p] of Object.entries(game.participants)) await db.doc(`rounds/r/participants/${id}`).set(p);
   const sent: Outbound[] = [];
   const rounds = roundStore(db, (messages) => sent.push(...messages));
-  const pass = () => driverPass(() => currentRound(db), rounds, NOW + ROTATION_MS, Math.random);
+  const pass = () => driverPass(async () => (await rounds.current()).round, rounds, NOW + ROTATION_MS, Math.random);
 
   await Promise.all([pass(), pass()]);
   expect(sent.map((m) => m.playerId).sort()).toEqual(ids);
-  expect((await currentRound(db))!.currentRotation).toBe(1);
+  expect((await rounds.current()).round!.currentRotation).toBe(1);
 });

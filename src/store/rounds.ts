@@ -45,7 +45,11 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
         if (code) t.set(codes.doc(code.token), code);
         if (round) t.set(db.doc(`rounds/${roundId}`), round, { merge: true });
         for (const [id, p] of Object.entries(participants)) t.set(db.doc(`rounds/${roundId}/participants/${id}`), p, { merge: true });
-        for (const [id, d] of Object.entries(deaths)) t.set(db.doc(`rounds/${roundId}/deaths/${id}`), d);
+        for (const [id, d] of Object.entries(deaths)) {
+          const ref = db.doc(`rounds/${roundId}/deaths/${id}`);
+          if (d) t.set(ref, d);
+          else t.delete(ref);
+        }
         if (config) t.set(db.doc('config/current'), config, { merge: true });
         for (const [id, p] of Object.entries(players)) t.set(db.doc(`players/${id}`), p, { merge: true });
         return outcome;
@@ -67,9 +71,3 @@ export const targetsHeld = async (db: Firestore, m: Outbound) => {
   const round = (await db.doc(`rounds/${m.roundId}`).get()).data() as Round | undefined;
   return round?.state !== 'In play' || round.currentRotation > m.targetRotation!;
 };
-
-// Just the current Round, in two document reads: what the Rotation driver polls every second.
-export async function currentRound(db: Firestore) {
-  const id = ((await db.doc('config/current').get()).data() as Config | undefined)?.currentRoundId;
-  return id ? ((await db.doc(`rounds/${id}`).get()).data() as Round) : undefined;
-}

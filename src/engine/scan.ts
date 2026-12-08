@@ -40,6 +40,8 @@ export function scan(
   if ('refusal' in recorded) return refuse('Not your Target'); // unreachable: check 5 refuses a dead owner
   const { kills, hitmanId, inheritedTargetId, ...outcome } = recorded;
   const inherited = hitmanId === scannerId && inheritedTargetId ? game.roster.find((p) => p.id === inheritedTargetId)?.name : undefined;
-  const kill = { ...scanner(killByScan(owner!.name, kills!, inherited)), ...(inherited ? { targetRotation: round.currentRotation } : {}) };
+  // If a Pause or Rotation holds the inherited Target back, the Kill line still goes out on its own.
+  const withTarget = inherited ? { targetRotation: round.currentRotation, textIfHeld: killByScan(owner!.name, kills!) } : {};
+  const kill = { ...scanner(killByScan(owner!.name, kills!, inherited)), ...withTarget };
   return { ...outcome, code: { ...code, state: 'used' }, messages: [...outcome.messages, kill] };
 }

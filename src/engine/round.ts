@@ -68,7 +68,7 @@ export type Outcome =
       roundId: string;
       round?: Partial<Round>;
       participants?: Record<string, Partial<Participant>>;
-      deaths?: Record<string, Death>;
+      deaths?: Record<string, Death | null>; // null deletes the record (Revive)
       config?: Config;
       code?: Code;
       players?: Record<string, Partial<Player>>; // merged into players/{id} (Remove)

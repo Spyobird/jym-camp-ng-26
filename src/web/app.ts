@@ -6,12 +6,14 @@ import type { Firestore } from '@google-cloud/firestore';
 import { readConfigCurrent } from '../store/config.ts';
 import type { Players } from '../store/players.ts';
 import { askAgain } from '../bot/messages.ts';
+import type { Outbound } from '../bot/sendQueue.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { boardView } from '../engine/board.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { enterDeath, recentHitmenOf } from '../engine/hqEntry.ts';
+import { changePuller, markReturned, revive, undoReturned } from '../engine/corrections.ts';
 import type { Death } from '../engine/round.ts';
 import { pause, resume } from '../engine/pause.ts';
 import { removePlayer } from '../engine/roster.ts';
@@ -22,7 +24,7 @@ import { panelState } from '../engine/phase.ts';
 const SESSION_SECONDS = 24 * 60 * 60;
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
-type Send = (chatId: number, text: string) => Promise<unknown>;
+type Send = (messages: Outbound[]) => void; // the send queue's send
 
 // A death as the HQ desk shows it; puller is null for "no Kill".
 const deathView = (names: Record<string, string>, d: Death) => ({
@@ -78,6 +80,8 @@ export function createApp({
     const live = round?.state === 'Ended' ? undefined : round;
     const state = panelState(live ?? null);
     const clockRuns = live?.state === 'In play' || live?.state === 'Safe period';
+    // The "Who pulled them?" choices for a player.
+    const hitmen = (id: string) => recentHitmenOf(game, id).map((e) => ({ id: e.hitmanId, name: names[e.hitmanId] ?? '', rotation: e.rotation }));
     return c.json({
       roster: roster.map(({ id, name }) => ({
         id,
@@ -85,9 +89,11 @@ export function createApp({
         // A Roster player with no participant, or a removed one, is Not in this Round.
         state: live && (participants[id] && participants[id].state !== 'removed' ? participants[id].state : 'waiting for the next Round'),
         // The "Who pulled them?" choices, for a player who can be entered dead.
-        hitmen: live && participants[id]?.state === 'alive' ? recentHitmenOf(game, id).map((e) => ({ id: e.hitmanId, name: names[e.hitmanId] ?? '', rotation: e.rotation })) : undefined,
+        hitmen: live && participants[id]?.state === 'alive' ? hitmen(id) : undefined,
+        returned: live && participants[id]?.state === 'waiting' && participants[id].returnedAt != null, // Deathmatch: Returned, not yet in the ring
       })),
-      deaths: live ? Object.values(deaths).sort((a, b) => b.recordedAt - a.recordedAt).map((d) => deathView(names, d)) : [], // newest first
+      // newest first, each with the Change puller choices
+      deaths: live ? Object.entries(deaths).sort(([, a], [, b]) => b.recordedAt - a.recordedAt).map(([id, d]) => ({ id, ...deathView(names, d), hitmen: hitmen(d.playerId) })) : [],
       round: live && {
         mode: live.mode,
         state,
@@ -139,6 +145,30 @@ export function createApp({
     return c.json({ error: outcome.refusal, death: existing && deathView(cache.state().names, existing) }, 409);
   });
 
+  // Change puller: moves a death's Kill to pullerId, or removes it (null). Messages both pullers; the ring is not touched.
+  app.post('/api/admin/deaths/:id/puller', async (c) => {
+    const { pullerId } = await c.req.json().catch(() => ({}));
+    if (pullerId !== null && typeof pullerId !== 'string') return c.json({ error: 'Pick who pulled them.' }, 400);
+    const outcome = await rounds.runCommand((game) => changePuller(game, { deathId: c.req.param('id'), pullerId }));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  // Revive, Returned and Undo Returned on a player; a stale press is refused with the player's current state.
+  app.post('/api/admin/players/:id/revive', async (c) => {
+    const outcome = await rounds.runCommand((game) => revive(game, c.req.param('id')));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  app.post('/api/admin/players/:id/returned', async (c) => {
+    const outcome = await rounds.runCommand((game) => markReturned(game, c.req.param('id'), Date.now()));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  app.post('/api/admin/players/:id/undo-returned', async (c) => {
+    const outcome = await rounds.runCommand((game) => undoReturned(game, c.req.param('id')));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
   // Rename: refused for an empty name or another Roster player's name; messages nobody.
   app.post('/api/admin/players/:id/rename', async (c) => {
     const { name } = await c.req.json().catch(() => ({}));
@@ -156,9 +186,10 @@ export function createApp({
   });
 
   app.post('/api/admin/players/:id/ask-again', async (c) => {
-    const chatId = await players.askAgain(c.req.param('id'));
+    const playerId = c.req.param('id');
+    const chatId = await players.askAgain(playerId);
     if (chatId === undefined) return c.json({ error: 'Not on the Roster.' }, 404);
-    await send(chatId, askAgain());
+    send([{ playerId, roundId: cache.state().config?.currentRoundId ?? '', chatId, text: askAgain() }]);
     return c.json({ ok: true });
   });
 

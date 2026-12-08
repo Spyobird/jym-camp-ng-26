@@ -8,13 +8,26 @@ export const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code'
 
 // One message to one player in a Round. targetRotation: the Rotation of the Target it carries, if it carries one.
 // qr: text to send as a QR code photo, with text as its caption. showMyCode: add the [Show my code] button.
-export type Outbound = { playerId: string; roundId: string; chatId: number; text: string; targetRotation?: number; qr?: string; showMyCode?: boolean };
+// textIfHeld: sent, without the Target, instead of a held Target message (a Kill by scan keeps its Kill line).
+export type Outbound = {
+  playerId: string;
+  roundId: string;
+  chatId: number;
+  text: string;
+  targetRotation?: number;
+  qr?: string;
+  showMyCode?: boolean;
+  textIfHeld?: string;
+};
 
 // Default, not in the spec (Open questions, bot 20): about 25 messages a second overall, so 50 go out in about 2 seconds.
 const GAP_MS = 1000 / 25;
 
 // Default, not in the spec (Open questions, bot 20): a failure other than a 429 or a 403 is retried 3 times, 1, 2 and 4 s later.
 const RETRIES = 3;
+
+// A hung Telegram call fails after this, into the retry path, instead of holding the queue for grammY's 500 s.
+const SEND_TIMEOUT_MS = 10_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -62,10 +75,16 @@ export function createSendQueue(
 
   async function deliver({ m, tries }: Item): Promise<void> {
     // A failed read sends it anyway. A dropped one is replaced by the current Target, if the player still has none.
-    if (m.targetRotation !== undefined && (await targetsHeld(m).catch(() => false))) return void resend();
+    if (m.targetRotation !== undefined && (await targetsHeld(m).catch(() => false))) {
+      void resend();
+      if (m.textIfHeld === undefined) return;
+      m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld };
+    }
     try {
-      if (m.qr) await api.sendPhoto(m.chatId, new InputFile(qrPng(m.qr), 'code.png'), { caption: m.text, protect_content: true });
-      else await api.sendMessage(m.chatId, m.text, m.showMyCode ? { reply_markup: showMyCodeButton } : undefined);
+      // grammY types the signal as its abort-controller shim; it accepts a native one at runtime.
+      const signal = AbortSignal.timeout(SEND_TIMEOUT_MS) as Parameters<Api['sendMessage']>[3];
+      if (m.qr) await api.sendPhoto(m.chatId, new InputFile(qrPng(m.qr), 'code.png'), { caption: m.text, protect_content: true }, signal);
+      else await api.sendMessage(m.chatId, m.text, m.showMyCode ? { reply_markup: showMyCodeButton } : undefined, signal);
     } catch (err) {
       const retryAfter = err instanceof GrammyError ? err.parameters.retry_after : undefined;
       if (retryAfter !== undefined) {

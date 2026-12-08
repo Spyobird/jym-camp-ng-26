@@ -1,7 +1,7 @@
 # Change puller, Revive, Returned and its undo
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 28
 
 ## Goal
@@ -63,12 +63,12 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: Kill counts after each correction: puller A → B; A → "no Kill"; "no Kill" → B; on a past death of a Deathmatch player who has died twice.
-- [ ] Unit test: Change puller sends the right line to each puller with their new count, nothing to the dead player, and leaves the ring unchanged.
-- [ ] Unit test: Change puller is not offered on an arena death.
-- [ ] Unit test: Revive deletes the current death, lowers the puller's count, makes the player Waiting, leaves the ring as it is; the player joins at the next tick.
-- [ ] Unit test: Revive is refused after Returned; a second Revive on the same player is refused as stale.
-- [ ] Unit test: Returned is refused in Battle Royale and in Wrap-up; Undo Returned is refused after the tick has put the player in the ring.
+- [x] Unit test: Kill counts after each correction: puller A → B; A → "no Kill"; "no Kill" → B; on a past death of a Deathmatch player who has died twice.
+- [x] Unit test: Change puller sends the right line to each puller with their new count, nothing to the dead player, and leaves the ring unchanged.
+- [x] Unit test: Change puller is not offered on an arena death.
+- [x] Unit test: Revive deletes the current death, lowers the puller's count, makes the player Waiting, leaves the ring as it is; the player joins at the next tick.
+- [x] Unit test: Revive is refused after Returned; a second Revive on the same player is refused as stale.
+- [x] Unit test: Returned is refused in Battle Royale and in Wrap-up; Undo Returned is refused after the tick has put the player in the ring.
 - [ ] Integration test (emulator): two GMs press Revive on the same player at once → one Revive, one count change.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 35: GM presses Returned for a dead player → they get the Returned message, then a Target at the next Rotation.
 - [ ] Manual, line 38: GM uses Change puller on a "no Kill" death → the Kill moves; the new puller is told with their count.
@@ -78,3 +78,17 @@ In [spec.md](../spec.md):
 
 - **Revive and the puller; undo Returned** (spec Open questions, bot 13): build to this default: neither the puller (on a Revive) nor the player (on an undone Returned) is messaged. A default the user may overturn.
 - **Revive in the Safe period or the Final arena** (engine 6): handled in [Final arena triggers and the Safe period](37-safe-period.md) and [Final arena: arena deaths and confirming the winner](38-final-arena.md).
+
+## Comments
+
+Built without the Firestore emulator and without Telegram. Pure commands in `src/engine/corrections.ts`: `changePuller(game, { deathId, pullerId })`, `revive(game, playerId)`, `markReturned(game, playerId, now)`, `undoReturned(game, playerId)`; `currentDeath(game, playerId) -> [deathId, Death] | undefined` exported from `src/engine/death.ts` (recordDeath uses it too). Messages `returnedFromJail`, `revived`, `killTakenAway`, `killGiven` in `src/bot/messages.ts`. Routes: `POST /api/admin/deaths/:id/puller` `{ pullerId: string | null }`, `POST /api/admin/players/:id/revive`, `/returned`, `/undo-returned` (409 `{ error }` on refusal). `/api/admin/state` deaths now carry `id` and `hitmen` (the picker choices); roster rows carry `returned`. Panel: Returned/Revive on dead rows, Undo Returned on Returned rows, "(Returned)" after the state, Change puller in the death list (not on arena deaths) reusing WhoPulled.
+
+Not verified:
+- **Firestore code never run.** `Outcome.deaths` now takes `null` to delete a record (Revive); `runCommand` turns that into `t.delete`. The emulator race test (two GMs Revive at once) is in `src/store/rounds.test.ts` and skips without `FIRESTORE_EMULATOR_HOST`, so that box stays unticked. Manual lines 35, 38, 39 not run; the panel builds but was not looked at in a browser.
+
+Decisions for later tickets:
+- Refusal texts (defaults): `Not offered: the Round is <state>.` (also for Returned in Battle Royale), `That death is no longer on the record.`, `An arena death carries no Kill.`, `Already credited to <name>.` / `Already no Kill.` (a stale repeat of the same Change puller), `That puller is not on the Roster.`, `Not dead: <name> is <state>.`, `Returned: Change puller to "no Kill" is the only fix left for that death.`, `Not Returned and waiting: <name> is <state>.`
+- Undo Returned's stale check is the participant's own state (`waiting` with `returnedAt` set), not `returnedRotationFired`: the tick turns them `alive`, so the undo is refused after it. `rotationStep` leaves `returnedAt` set on the now-alive player; only "waiting with returnedAt" means Returned.
+- After Returned, Change puller still offers every choice (the spec's "only fix left" read as: Revive is gone, Change puller stays).
+- Change puller's picker lists the dead player's recent Hitmen relative to the current Rotation, even for a past death; older pulls go through "someone else".
+- Revive in Battle Royale (reopening Wrap-up, the living count), in the Safe period and the Final arena is left to tickets 35, 37, 38: `revive` today just makes the player waiting in any offered state.

@@ -48,6 +48,14 @@ export const killByScan = (dead: string, kills: number, target?: string) =>
 
 export const killAtHq = (dead: string, kills: number) => `✅ HQ confirms it: ${dead} is down. That's ${kills}.`;
 
+export const returnedFromJail = () => "🕶 You're back on the books. Stay at HQ. Your Target arrives at the next Rotation.";
+
+export const revived = () => "🕶 HQ has struck your death from the record. You're alive. Target arrives at the next Rotation.";
+
+export const killTakenAway = (dead: string, kills: number) => `✅ Correction from HQ: ${dead} was not your Kill. You're back to ${kills}.`;
+
+export const killGiven = (dead: string, kills: number) => `✅ Correction from HQ: ${dead} was yours after all. That's ${kills}.`;
+
 export const death = (mode: 'Deathmatch' | 'Battle Royale') =>
   mode === 'Deathmatch'
     ? "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."

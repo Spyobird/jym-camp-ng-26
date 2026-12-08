@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { mmss } from './countdown.ts';
 
 // hitmen: the "Who pulled them?" choices, for a player who can be entered dead. deaths: this Round's, newest first.
-type State = { roster: { id: string; name: string; state?: string; hitmen?: { id: string; name: string; rotation: number }[] }[]; deaths: DeathRow[] };
+// returned: a Deathmatch player marked Returned, waiting for the next Rotation. Each listed death carries its Change puller choices.
+type Hitmen = { id: string; name: string; rotation: number }[];
+type State = { roster: { id: string; name: string; state?: string; hitmen?: Hitmen; returned?: boolean }[]; deaths: (DeathRow & { id: string; hitmen: Hitmen })[] };
 type DeathRow = { playerId: string; name: string; puller: string | null; source: string; recordedAt: number };
 
 // The Round bar's Round, absent when there is no Round. Times are epoch milliseconds; nextRotationAt is null when the clock is stopped.
@@ -31,6 +33,11 @@ function Admin() {
     if (!res.ok) return;
     setSignedIn(true);
     setState(await res.json());
+  }
+  // After a GM action: the listener cache may not have the write yet, so load again a second later.
+  function refresh() {
+    load();
+    setTimeout(load, 1000);
   }
   useEffect(() => {
     if (signedIn === false) return;
@@ -69,28 +76,28 @@ function Admin() {
       <section className="area round-bar">
         <h2>Round bar</h2>
         {state && <RoundBar round={state.round} />}
-        {state?.controls.includes('Pause') && <ConfirmControl label="Pause" path="pause" refresh={load} />}
+        {state?.controls.includes('Pause') && <ConfirmControl label="Pause" path="pause" refresh={refresh} />}
         {state?.controls.includes('Resume') && (
           <>
             <p className="advice">Enter the paper log at HQ before you resume.</p>
-            <ConfirmControl label="Resume" path="resume" refresh={load} />
+            <ConfirmControl label="Resume" path="resume" refresh={refresh} />
           </>
         )}
         {state?.controls.includes('End Round now') && (
-          <ConfirmControl label="End Round now" question="End the Round now? Play stops and the Round goes to Wrap-up." path="end-round-now" refresh={load} />
+          <ConfirmControl label="End Round now" question="End the Round now? Play stops and the Round goes to Wrap-up." path="end-round-now" refresh={refresh} />
         )}
         {state?.controls.includes('Confirm result') && (
-          <ConfirmControl label="Confirm result" question="Confirm the result? The ranking is fixed, announced and locked." path="confirm-result" refresh={load} />
+          <ConfirmControl label="Confirm result" question="Confirm the result? The ranking is fixed, announced and locked." path="confirm-result" refresh={refresh} />
         )}
       </section>
       <section className="area hq-desk">
         <h2>HQ desk</h2>
-        {state && <HqDesk roster={state.roster} deaths={state.deaths} canEnter={state.controls.includes('HQ entry')} refresh={load} />}
+        {state && <HqDesk roster={state.roster} deaths={state.deaths} controls={state.controls} refresh={refresh} />}
       </section>
       {state?.controls.includes('Start Round') && (
         <section className="area">
           <h2>Round setup</h2>
-          <RoundSetup rosterCount={state.roster.length} lastTimeLimit={state.lastSettings.Deathmatch?.timeLimitMinutes} refresh={load} />
+          <RoundSetup rosterCount={state.roster.length} lastTimeLimit={state.lastSettings.Deathmatch?.timeLimitMinutes} refresh={refresh} />
         </section>
       )}
       <section className="area">
@@ -112,18 +119,19 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit'
 const how = (d: DeathRow) =>
   `${d.source === 'scan' ? `scanned by ${d.puller}` : d.source === 'HQ' ? `entered at HQ, ${d.puller ? `pulled by ${d.puller}` : 'no Kill'}` : 'arena death'}, ${hhmm(d.recordedAt)}`;
 
-function HqDesk({ roster, deaths, canEnter, refresh }: State & { canEnter: boolean; refresh: () => void }) {
+function HqDesk({ roster, deaths, controls, refresh }: State & { controls: string[]; refresh: () => void }) {
   const [search, setSearch] = useState('');
   const [renaming, setRenaming] = useState<string>();
   const [entering, setEntering] = useState<string>(); // the player whose death is being entered
+  const [changing, setChanging] = useState<string>(); // the death whose puller is being changed
   const [notice, setNotice] = useState('');
   const rows = roster
     .filter((p) => p.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  // A Roster action; a refusal is shown to the GM. True on success.
+  // A desk action; a refusal is shown to the GM. True on success.
   async function act(path: string, body = {}) {
-    const res = await fetch(`/api/admin/players/${path}`, {
+    const res = await fetch(`/api/admin/${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -136,21 +144,27 @@ function HqDesk({ roster, deaths, canEnter, refresh }: State & { canEnter: boole
   }
 
   async function enterDeath(p: Player, pullerId: string | null) {
-    const ok = await act(`${p.id}/death`, { pullerId });
+    const ok = await act(`players/${p.id}/death`, { pullerId });
     setEntering(undefined);
     if (ok) setNotice(`${p.name} entered dead.`);
+  }
+
+  async function changePuller(d: State['deaths'][number], pullerId: string | null) {
+    const ok = await act(`deaths/${d.id}/puller`, { pullerId });
+    setChanging(undefined);
+    if (ok) setNotice(`Changed the puller of ${d.name}.`);
   }
 
   async function rename(event: FormEvent<HTMLFormElement>, p: Player) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name'));
-    if (!(await act(`${p.id}/rename`, { name }))) return;
+    if (!(await act(`players/${p.id}/rename`, { name }))) return;
     setRenaming(undefined);
     setNotice(`Renamed ${p.name} to ${name.trim()}.`);
   }
 
   async function askAgain(p: Player) {
-    if (await act(`${p.id}/ask-again`)) setNotice(`Asked ${p.name} for their name again.`);
+    if (await act(`players/${p.id}/ask-again`)) setNotice(`Asked ${p.name} for their name again.`);
   }
 
   return (
@@ -197,13 +211,19 @@ function HqDesk({ roster, deaths, canEnter, refresh }: State & { canEnter: boole
                     </td>
                     <td>
                       {p.state}
+                      {p.returned && ' (Returned)'}
                       {death && `: ${how(death)}`}
                     </td>
                     <td className="actions">
-                      {canEnter && p.state === 'alive' && (
+                      {controls.includes('HQ entry') && p.state === 'alive' && (
                         <button type="button" onClick={() => setEntering(p.id)}>
                           Enter death
                         </button>
+                      )}
+                      {p.state === 'dead' && controls.includes('Returned') && <ConfirmControl label="Returned" path={`players/${p.id}/returned`} refresh={refresh} />}
+                      {p.state === 'dead' && controls.includes('Revive') && <ConfirmControl label="Revive" path={`players/${p.id}/revive`} refresh={refresh} />}
+                      {p.returned && controls.includes('Undo Returned') && (
+                        <ConfirmControl label="Undo Returned" path={`players/${p.id}/undo-returned`} refresh={refresh} />
                       )}
                       <button type="button" onClick={() => setRenaming(p.id)}>
                         Rename
@@ -239,16 +259,39 @@ function HqDesk({ roster, deaths, canEnter, refresh }: State & { canEnter: boole
                 <th>Puller</th>
                 <th>Time</th>
                 <th>Source</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {deaths.map((d) => (
-                <tr key={`${d.playerId}-${d.recordedAt}`}>
-                  <td>{d.name}</td>
-                  <td>{d.puller ?? 'no Kill'}</td>
-                  <td>{hhmm(d.recordedAt)}</td>
-                  <td>{d.source}</td>
-                </tr>
+                <Fragment key={d.id}>
+                  <tr>
+                    <td>{d.name}</td>
+                    <td>{d.puller ?? 'no Kill'}</td>
+                    <td>{hhmm(d.recordedAt)}</td>
+                    <td>{d.source}</td>
+                    <td className="actions">
+                      {controls.includes('Change puller') && d.source !== 'arena' && (
+                        <button type="button" onClick={() => setChanging(d.id)}>
+                          Change puller
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {changing === d.id && (
+                    <tr>
+                      <td colSpan={5}>
+                        <WhoPulled
+                          player={{ id: d.playerId, name: d.name, hitmen: d.hitmen }}
+                          roster={roster}
+                          action="Save puller"
+                          save={(pullerId) => changePuller(d, pullerId)}
+                          cancel={() => setChanging(undefined)}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -258,8 +301,20 @@ function HqDesk({ roster, deaths, canEnter, refresh }: State & { canEnter: boole
   );
 }
 
-// "Who pulled them?": nothing is preselected. A recent Hitman (with their Rotation), someone else off the Roster, or no Kill.
-function WhoPulled({ player, roster, save, cancel }: { player: Player; roster: Player[]; save: (pullerId: string | null) => void; cancel: () => void }) {
+// "Who pulled them?" (HQ entry and Change puller): nothing is preselected. A recent Hitman (with their Rotation), someone else off the Roster, or no Kill.
+function WhoPulled({
+  player,
+  roster,
+  action = 'Save death',
+  save,
+  cancel,
+}: {
+  player: Player;
+  roster: Player[];
+  action?: string;
+  save: (pullerId: string | null) => void;
+  cancel: () => void;
+}) {
   const [pick, setPick] = useState<string | null>(); // undefined until the GM picks; null is "no Kill"
   const [search, setSearch] = useState('');
   const others = search ? roster.filter((p) => p.name.toLowerCase().includes(search.toLowerCase())) : [];
@@ -277,7 +332,7 @@ function WhoPulled({ player, roster, save, cancel }: { player: Player; roster: P
       <input type="search" placeholder="Someone else: search names" aria-label="Someone else: search names" value={search} onChange={(e) => setSearch(e.target.value)} />
       {others.map((p) => option(p.id, p.name, `other-${p.id}`))}
       <div className="actions">
-        <button disabled={pick === undefined}>Save death</button>
+        <button disabled={pick === undefined}>{action}</button>
         <button type="button" onClick={cancel}>
           Cancel
         </button>
@@ -316,7 +371,7 @@ function RoundBar({ round }: { round?: Round }) {
       {round.mode === 'Deathmatch' && (
         <div>
           <dt>Time left</dt>
-          <dd>{mmss(round.endsAt - (round.pausedAt ?? now))}</dd>
+          <dd>{round.state === 'Wrap-up' ? 'clock stopped' : mmss(round.endsAt - (round.pausedAt ?? now))}</dd>
         </div>
       )}
     </dl>

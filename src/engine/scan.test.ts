@@ -59,7 +59,7 @@ it('accepts the mint-time Hitman: Kill with count and inherited Target, death me
     code: code({ state: 'used' }),
     messages: [
       msg('2', "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."),
-      msg('1', "✅ Ben K is down. That's 3.\n🎯 New Target\nCal M", { targetRotation: 4 }),
+      msg('1', "✅ Ben K is down. That's 3.\n🎯 New Target\nCal M", { targetRotation: 4, textIfHeld: "✅ Ben K is down. That's 3." }),
     ],
   });
 });

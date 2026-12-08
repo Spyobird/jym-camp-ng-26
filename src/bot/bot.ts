@@ -24,7 +24,7 @@ export function createBot(token: string, players: Players, rounds: Rounds) {
   }
   bot.command('code', code);
   bot.callbackQuery('code', async (ctx) => {
-    await ctx.answerCallbackQuery();
+    await ctx.answerCallbackQuery().catch((err) => console.error('answerCallbackQuery failed:', err)); // e.g. "query is too old": still mint
     await code(ctx);
   });
 

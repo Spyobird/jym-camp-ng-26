@@ -81,6 +81,17 @@ it('does not send a queued Target message once its Round is held (a Pause commit
   expect(recorded).toEqual([]);
 });
 
+it('a held Kill by scan with an inherited Target still sends its Kill line, without the Target', async () => {
+  const { api, sent } = stubApi();
+  const recorded: Outbound[] = [];
+  const kill = "✅ Ben K is down. That's 3.";
+  createSendQueue(api, async (m) => recorded.push(m), async () => true).send([
+    { playerId: '1', roundId: 'r1', chatId: 101, text: `${kill}\n${newTarget('Cal M')}`, targetRotation: 2, textIfHeld: kill },
+  ]);
+  await vi.waitFor(() => expect(sent.map((s) => s.text)).toEqual([kill]));
+  expect(recorded).toEqual([]);
+});
+
 // A stub Telegram that records each send; fail(chatId) gives an error reply for it, or nothing to accept it.
 function stubApi(fail: (chatId: number) => object | undefined = () => undefined) {
   const api = new Api('123:test');

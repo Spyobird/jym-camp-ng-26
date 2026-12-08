@@ -26,7 +26,6 @@ function memoryPlayers() {
       }
       return decision;
     },
-    roster: async () => [...docs].filter(([, p]) => p.onRoster).map(([id, p]) => ({ id, name: p.name! })),
     rename: async () => {
       throw new Error('not used by the bot');
     },
@@ -174,10 +173,7 @@ it("after Ask again, another player's name is refused and the player keeps waiti
   expect(await send(42, 'SARAH T')).toEqual(reply(42, '🕶 We already have a Sarah T on file. Give me your name again, with your full surname.'));
   expect(await send(42, '  ')).toEqual(reply(42, "🕶 HQ can't read your file. Give me your name again: first name and surname initial."));
   expect(docs.get('42')).toMatchObject({ name: 'Ana L', onRoster: true, joinState: 'awaitingName' });
-  expect(await players.roster()).toEqual([
-    { id: '1', name: 'Sarah T' },
-    { id: '42', name: 'Ana L' },
-  ]);
+  expect(docs.get('1')).toMatchObject({ name: 'Sarah T', onRoster: true });
 });
 
 it('Show my code before any Round answers the button and refuses with the Roster name; /code does the same', async () => {

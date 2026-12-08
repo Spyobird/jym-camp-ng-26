@@ -9,6 +9,7 @@ import { scan } from '../engine/scan.ts';
 import { enterDeath } from '../engine/hqEntry.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { removePlayer } from '../engine/roster.ts';
+import { revive } from '../engine/corrections.ts';
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Start at once start exactly one Round; the second is refused with the current state', async () => {
@@ -137,4 +138,25 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Remove and a scan of the same
   expect(game.round!.ring).toEqual([hitman, next, last]);
   expect(game.participants[owner].state).toBe('removed');
   expect((await db.doc(`players/${owner}`).get()).data()).toMatchObject({ onRoster: false, joinState: 'removed' });
+});
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Revive on the same player at once give one Revive and one count change', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  const sent: Outbound[] = [];
+  const rounds = roundStore(db, (messages) => sent.push(...messages));
+  const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
+  if ('refusal' in start) throw new Error(start.refusal);
+  const [hitman, dead] = start.round!.ring!;
+  await rounds.runCommand((game) => enterDeath(game, { playerId: dead, pullerId: hitman, at: Date.now() }));
+  sent.length = 0;
+
+  const outcomes = await Promise.all([rounds.runCommand((game) => revive(game, dead)), rounds.runCommand((game) => revive(game, dead))]);
+  expect(outcomes.filter((o) => 'refusal' in o)).toEqual([{ refusal: `Not dead: P${dead} is waiting.` }]);
+  expect(sent).toHaveLength(1);
+  const game = await rounds.current();
+  expect(Object.values(game.deaths!)).toHaveLength(0);
+  expect(game.participants[hitman].kills).toBe(0);
+  expect(game.participants[dead]).toMatchObject({ state: 'waiting', returnedAt: null });
 });

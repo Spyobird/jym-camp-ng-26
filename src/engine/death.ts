@@ -11,8 +11,15 @@ export type DeathRecorded = Exclude<Outcome, { refusal: string }> & {
 
 // A player's Kills this Round: their participant's count, or for a puller Not in this Round (no participant doc,
 // credited by HQ entry) the death records crediting them.
-export const killsOf = (game: Game, id: string) =>
+export const killsOf = (game: Pick<Game, 'participants' | 'deaths'>, id: string) =>
   game.participants[id]?.kills ?? Object.values(game.deaths ?? {}).filter((d) => d.pullerId === id).length;
+
+// A player's latest death record, as [deathId, death].
+export const currentDeath = (game: Game, playerId: string) =>
+  Object.entries(game.deaths ?? {})
+    .filter(([, d]) => d.playerId === playerId)
+    .sort(([, a], [, b]) => a.recordedAt - b.recordedAt)
+    .at(-1);
 
 // The shared death-recording core (scan, HQ entry, arena). First write wins: an already dead player
 // is refused with their current death. The ring is repaired as it stands now, whoever pulled and however long ago.
@@ -21,13 +28,7 @@ export function recordDeath(
   game: Game,
   { playerId, pullerId, source, at }: { playerId: string; pullerId: string | null; source: Death['source']; at: number },
 ): { refusal: string; existing?: Death } | DeathRecorded {
-  if (game.participants[playerId]?.state === 'dead') {
-    const existing = Object.values(game.deaths ?? {})
-      .filter((d) => d.playerId === playerId)
-      .sort((a, b) => a.recordedAt - b.recordedAt)
-      .at(-1);
-    return { refusal: 'Already dead', existing };
-  }
+  if (game.participants[playerId]?.state === 'dead') return { refusal: 'Already dead', existing: currentDeath(game, playerId)?.[1] };
 
   const round = game.round!;
   const roundId = game.config!.currentRoundId!;

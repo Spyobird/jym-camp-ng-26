@@ -92,6 +92,12 @@ it('before the first Round: the holding screen, clock stopped, nobody listed', (
   });
 });
 
+it('lists a puller credited at HQ while Not in this Round, by their death records', () => {
+  const death = (playerId: string) => ({ playerId, pullerId: 'f', source: 'HQ' as const, recordedAt: 0, rotation: 1 });
+  const view = boardView({ ...input({}), deaths: { x: death('a'), y: death('b') }, names: { ...names, f: 'Fay Q' } }, now);
+  expect(view.topKills).toEqual([...topKills.slice(0, 3), { name: 'Fay Q', kills: 2 }, topKills[3]]);
+});
+
 it('top 8: ordered by Kills, ties by name, cut at 8', () => {
   const ids = 'abcdefghij'.split('');
   const many = Object.fromEntries(ids.map((id, i) => [id, p(10 - Math.floor(i / 2))]));

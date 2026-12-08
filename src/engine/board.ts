@@ -1,9 +1,11 @@
 import { countdownEnd } from './clock.ts';
+import { killsOf } from './death.ts';
 import type { Mode } from './phase.ts';
-import type { Participant, Round } from './round.ts';
+import type { Death, Participant, Round } from './round.ts';
 
-// What the board is computed from: the cached current Round (Ended between Rounds), its participants, every player's name.
-export type BoardInput = { round?: Round; participants: Record<string, Participant>; names: Record<string, string> };
+// What the board is computed from: the cached current Round (Ended between Rounds), its participants and deaths,
+// every player's name.
+export type BoardInput = { round?: Round; participants: Record<string, Participant>; deaths?: Record<string, Death>; names: Record<string, string> };
 
 // The TV board (spec, TV board). Names appear only with a Kill count: no participant state, death, victim or ring data.
 // Times are epoch milliseconds.
@@ -22,11 +24,13 @@ export type BoardView = {
 const byKillsThenName = (a: { name: string; kills: number }, b: { name: string; kills: number }) =>
   b.kills - a.kills || a.name.localeCompare(b.name);
 
-// Recorded Kills of every participant with at least one, removed players included.
-function ranked({ participants, names }: BoardInput) {
-  return Object.entries(participants)
-    .filter(([, p]) => p.kills > 0)
-    .map(([id, p]) => ({ name: names[id] ?? '', kills: p.kills }))
+// Recorded Kills of everyone with at least one: participants, removed ones included, and credited pullers Not in
+// this Round, counted as rankDeathmatch counts them.
+function ranked(input: BoardInput) {
+  const pullers = Object.values(input.deaths ?? {}).flatMap((d) => (d.pullerId ? [d.pullerId] : []));
+  return [...new Set([...Object.keys(input.participants), ...pullers])]
+    .map((id) => ({ name: input.names[id] ?? '', kills: killsOf(input, id) }))
+    .filter((k) => k.kills > 0)
     .sort(byKillsThenName);
 }
 

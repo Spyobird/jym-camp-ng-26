@@ -1,0 +1,7 @@
+.env
+.git
+.scratch
+node_modules
+dist
+*-debug.log
+.firebase

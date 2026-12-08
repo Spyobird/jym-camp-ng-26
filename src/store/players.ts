@@ -25,7 +25,6 @@ export type Players = {
   // Sets the account to awaiting a name; false (and no write) when it is already on the Roster.
   startJoin(userId: string, chatId: number): Promise<boolean>;
   submitName(userId: string, typed: string): Promise<NameDecision>;
-  roster(): Promise<{ id: string; name: string }[]>;
   // A GM's rename; 'ignored' when the player is not on the Roster.
   rename(userId: string, typed: string): Promise<NameCheck | { result: 'ignored' }>;
   // Sets a Roster player to awaiting a name, keeping them on the Roster; their chatId, or undefined when not on the Roster.
@@ -84,9 +83,6 @@ export function playerStore(db: Firestore): Players {
         if (join.participant) t.set(participantRef!, join.participant);
         return { ...decision, reply: join.reply };
       }),
-
-    roster: async () =>
-      (await players.where('onRoster', '==', true).get()).docs.map((d) => ({ id: d.id, name: d.data().name })),
 
     rename: (userId, typed) =>
       db.runTransaction(async (t) => {
