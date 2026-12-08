@@ -1,0 +1,13 @@
+{
+  "name": "night-game",
+  "dockerComposeFile": "compose.yaml",
+  "service": "dev",
+  "workspaceFolder": "/workspace",
+  // docker commands in the container use the Mac's Docker daemon.
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {},
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+  },
+  "postCreateCommand": "sudo chown node node_modules && npm ci",
+  "forwardPorts": [3000]
+}
