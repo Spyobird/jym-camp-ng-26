@@ -43,6 +43,15 @@ export const roundStartBattleRoyale = (target: string) =>
   '🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.\n' +
   `Your Target: ${target}`;
 
+// Zone broadcasts, one line each. Not in the spec (ticket 36 defaults, Handler voice, for the user to review): the wording
+// for two or more Zones at once, and a closure that leaves no Zone open.
+const listed = (names: string[]) => new Intl.ListFormat('en').format(names);
+
+export const zoneWarning = (zones: string[]) => `⚠️ ${listed(zones)} ${zones.length > 1 ? 'close' : 'closes'} in 5 minutes. Get out now.`;
+
+export const zoneClosure = (zones: string[], stillOpen: string[]) =>
+  `⛔ ${listed(zones)} ${zones.length > 1 ? 'are' : 'is'} closed. ${stillOpen.length ? `Still open: ${stillOpen.join(', ')}.` : 'No Zones left open.'}`;
+
 export const newTarget = (target: string) => `🎯 New Target\n${target}`;
 
 export const inheritedTarget = (target: string) => `🎯 Your last Target is already down. New Target\n${target}`;

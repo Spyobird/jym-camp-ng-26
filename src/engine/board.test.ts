@@ -31,6 +31,7 @@ const topKills = [
 it('In play: counts down to the next Rotation and to the Round end, top Kills not final', () => {
   expect(boardView(input({}), now)).toEqual({
     mode: 'Deathmatch',
+    zones: null,
     announcement: null,
     timerEndsAt: start + 15 * MIN,
     caption: 'until the next Rotation',
@@ -82,6 +83,7 @@ it('Result confirmed (and between Rounds): names everyone sharing first place, t
 it('before the first Round: the holding screen, clock stopped, nobody listed', () => {
   expect(boardView({ participants: {}, names }, now)).toEqual({
     mode: null,
+    zones: null,
     announcement: null,
     timerEndsAt: null,
     caption: 'clock stopped',

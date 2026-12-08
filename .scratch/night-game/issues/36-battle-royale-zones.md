@@ -1,7 +1,7 @@
 # Battle Royale Zones: warnings, closures, Close early, Hold
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 35
 
 ## Goal
@@ -95,14 +95,14 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit tests for the step hook: a Zone closing at `r` closes at step `r`; a Zone closing at `r + 1` is warned at step `r`; a Zone closing on Rotation 1 is warned at Rotation zero.
-- [ ] Unit test: closure and warning on one Rotation produce the closure line first.
-- [ ] Unit test: players in the ring get Zone lines then the Target block in one message; NPCs and Not-in-this-Round players get the Zone lines only.
-- [ ] Unit tests for Close early: moves the closing Rotation to `currentRotation + 2`; does nothing once warned; later Zones unchanged.
-- [ ] Unit tests for Hold: moves the Zone and every later one by one per press; a Zone held after its warning is warned again at its new warning Rotation.
-- [ ] Unit test for the collapsed tick (default): step `r` after an outage closes every open Zone with closing Rotation `<= r` in one closure line and warns those at `r + 1`.
-- [ ] Unit test: after a Pause and Resume, the next Zone closes on the same Rotation number as before, one Rotation later in wall-clock time.
-- [ ] Unit tests for the board view: the warning and closure announcements, highlight and strike-through.
+- [x] Unit tests for the step hook: a Zone closing at `r` closes at step `r`; a Zone closing at `r + 1` is warned at step `r`; a Zone closing on Rotation 1 is warned at Rotation zero.
+- [x] Unit test: closure and warning on one Rotation produce the closure line first.
+- [x] Unit test: players in the ring get Zone lines then the Target block in one message; NPCs and Not-in-this-Round players get the Zone lines only.
+- [x] Unit tests for Close early: moves the closing Rotation to `currentRotation + 2`; does nothing once warned; later Zones unchanged.
+- [x] Unit tests for Hold: moves the Zone and every later one by one per press; a Zone held after its warning is warned again at its new warning Rotation.
+- [x] Unit test for the collapsed tick (default): step `r` after an outage closes every open Zone with closing Rotation `<= r` in one closure line and warns those at `r + 1`.
+- [x] Unit test: after a Pause and Resume, the next Zone closes on the same Rotation number as before, one Rotation later in wall-clock time.
+- [x] Unit tests for the board view: the warning and closure announcements, highlight and strike-through.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 51, board half: the board shows the Zones at Round start.
 - [ ] Line 52: one Rotation before a Zone closes, the warning arrives on every phone (above the Target for living players); on the closing Rotation the Zone shows closed on the board and in the message.
 - [ ] Manual: press Hold, then Close early, and check the Zones area and the next messages match.
@@ -112,3 +112,20 @@ In [spec.md](../spec.md):
 - **Bot 15 and admin 12, closure and warning on one Rotation, and a hold after a warning** (default to build; the user may overturn it): the closure line goes before the warning line; a held Zone's warning repeats at its new warning Rotation (the spec's tick rule), with no separate hold announcement.
 - **Engine 2 and admin 13, collapsed tick after a restart** (default): the collapsed step at Rotation `r` closes every open Zone with closing Rotation `<= r` (one closure line listing them) and warns those at `r + 1`.
 - **New message lines** (defaults, not in the spec): the multi-Zone closure and warning lines and the "No Zones left open" line above are drafts in the Handler voice for the user to review.
+
+## Comments
+
+Built without Telegram or the Firestore emulator. New: `src/engine/zones.ts` (`zoneStep(zones, r) -> { zones, lines }`, `withZoneLines(messages, lines, game, roundId)`, `closeZoneEarly(game)`, `holdZone(game)`), tests in `src/engine/zones.test.ts`.
+
+Not verified:
+- Manual lines (test-checklist 51 board half, 52, Hold then Close early on a phone) not run: they need Telegram. The panel's Zones area and the board's Zone strip build but were not looked at in a browser.
+- The two routes are not covered by `app.test.ts` (thin wrappers over `runCommand`, like the others).
+
+Decisions for later tickets:
+- **State**: `round.zones: ZoneState[]` (`{ name, closesOnRotation, warned: number | null, closed: number | null }`, in list order), written whole at Start and at every step and Zone control (Firestore merge replaces the array). Absent on Deathmatch Rounds. Open Zones are always a suffix of the list.
+- **Step 2** in `rotationStep` runs `zoneStep` whenever `round.zones` exists, in any phase that steps (also Safe period, where ticket 37 should already have closed every Zone, so it is a no-op). Ticket 37: close the remaining Zones by setting `closed` (no lines), and the schedule trigger can read the last Zone's `closesOnRotation` (Hold moves it).
+- **Messages**: Zone lines join with `\n` above each Target message (and above the Round start text at Rotation zero); every Roster player without a Target message gets the lines alone, NPCs and Not in this Round included. Target messages carrying Zone lines set `textIfHeld` to the lines, so a held Target still delivers the broadcast. On Resume or a reopening Revive the order is `▶️ Back on.`, Zone lines, Target.
+- **Message functions**: `zoneWarning(names)`, `zoneClosure(names, stillOpen)` in `src/bot/messages.ts`. Multi-Zone lists use `Intl.ListFormat('en')` ("Field, Hall, and Courtyard" for three); "Still open" lists with commas as the spec example does.
+- **Close Zone early** refusals: `<Zone>'s warning is already out: it closes at Rotation N.`; also refused (not in the spec) when `currentRotation + 2` is not earlier: `<Zone> already closes at Rotation N, the earliest it can.` Both controls: `Not offered: the Round is <state>.` outside Battle Royale In play, `Every Zone is closed.` with no open Zone. Hold clears `warned` on every Zone it moves.
+- **Routes**: `POST /api/admin/close-zone-early`, `POST /api/admin/hold-zone`; `/api/admin/state` `round.zones` is the stored array.
+- **Board**: `BoardView.zones: { name, closed, next }[] | null` (`next`: open with its warning out). The In play announcement is derived from `currentRotation`: `Field is CLOSED. Still open: Hall, Courtyard` (or `No Zones left open`), then `Hall closes at the next Rotation`, joined with `. ` when both fall on one Rotation.

@@ -139,6 +139,33 @@ body.tv {
   color: var(--gold);
 }
 
+.zone-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 2.4vh;
+}
+
+.zone-list li {
+  padding: 0.15em 0.6em;
+  border: 0.1em solid var(--line);
+  border-radius: 99px;
+}
+
+.zone-list .next {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.zone-list .closed,
+.zones .closed {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
 .lost {
   font-size: 2.4vh;
   font-weight: 700;

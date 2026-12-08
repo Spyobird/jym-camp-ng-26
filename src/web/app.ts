@@ -18,6 +18,7 @@ import { reviveAndReopen, startBattleRoyale } from '../engine/battleRoyale.ts';
 import type { Death } from '../engine/round.ts';
 import { pause, resume } from '../engine/pause.ts';
 import { removePlayer } from '../engine/roster.ts';
+import { closeZoneEarly, holdZone } from '../engine/zones.ts';
 import { countdownEnd } from '../engine/clock.ts';
 import { availableControls } from '../engine/controls.ts';
 import { panelState } from '../engine/phase.ts';
@@ -102,6 +103,7 @@ export function createApp({
         nextRotationAt: clockRuns ? countdownEnd(live) : null,
         endsAt: live.endsAt,
         pausedAt: live.pausedAt ?? null, // the Deathmatch time left stays at endsAt - pausedAt while Paused
+        zones: live.zones, // Battle Royale: each Zone's closing Rotation and the Rotations it was warned and closed on
       },
       controls: Object.keys(availableControls(state, live?.mode ?? 'Deathmatch', { arenaPending: false, returnedRotationFired: false })),
       lastSettings: config?.lastSettings ?? {},
@@ -133,6 +135,17 @@ export function createApp({
 
   app.post('/api/admin/resume', async (c) => {
     const outcome = await rounds.runCommand((game) => resume(game, Date.now(), Math.random));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  // Close Zone early and Hold Zone act on the next Zone to close; a refusal says why (e.g. its warning is already out).
+  app.post('/api/admin/close-zone-early', async (c) => {
+    const outcome = await rounds.runCommand(closeZoneEarly);
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  app.post('/api/admin/hold-zone', async (c) => {
+    const outcome = await rounds.runCommand(holdZone);
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 

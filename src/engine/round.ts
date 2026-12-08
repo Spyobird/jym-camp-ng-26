@@ -7,9 +7,14 @@ import { panelState } from './phase.ts';
 import type { Mode, Phase } from './phase.ts';
 import { newAssignments, reshuffle, targetOf, updateRecentHitmen } from './ring.ts';
 import type { RecentHitman } from './ring.ts';
+import { withZoneLines, zoneStep } from './zones.ts';
 
 // Battle Royale settings: Zones in list order, the living count that triggers the Final arena, the arena's name.
 export type BattleRoyaleSettings = { zones: { name: string; closesOnRotation: number }[]; arenaTriggerCount: number; arenaName: string };
+
+// round.zones, in list order: the effective closing Rotation (moved by Close early and Hold), and the Rotation numbers the
+// Zone was warned and closed on (null: not yet). A Hold clears warned, so the Zone is warned again.
+export type ZoneState = { name: string; closesOnRotation: number; warned: number | null; closed: number | null };
 
 // rounds/{roundId} (spec, Proposed data model). Times are epoch milliseconds.
 export type Round = Phase & {
@@ -22,6 +27,7 @@ export type Round = Phase & {
   currentRotation: number;
   pausedAt?: number | null; // set while Paused (ticket 31); null once cleared
   ring: string[];
+  zones?: ZoneState[]; // Battle Royale only
   result?: ResultLine[] | { winnerId: string | null }; // fixed at Confirm result: the Deathmatch ranking, or the Battle Royale winner (null: none)
 };
 
@@ -149,7 +155,8 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
   for (const id of joiners) participants[id] = { state: 'alive' };
   let ring = [...round.ring, ...joiners];
 
-  // 2. Battle Royale events due at this Rotation go here (tickets 36, 37); their lines go above each Target block.
+  // 2. Battle Royale events due at this Rotation: Zone closures and warnings; the Safe period goes here too (ticket 37).
+  const zones = round.zones && zoneStep(round.zones, due);
 
   // 3. Only Playing holds Targets; in other phases the ring keeps its membership and nobody is sent a Target.
   const messages: Outbound[] = [];
@@ -167,5 +174,10 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
     }
   }
 
-  return { roundId, round: { currentRotation: due, ring }, participants, messages };
+  return {
+    roundId,
+    round: { currentRotation: due, ring, ...(zones && { zones: zones.zones }) },
+    participants,
+    messages: withZoneLines(messages, zones?.lines ?? [], game, roundId),
+  };
 }

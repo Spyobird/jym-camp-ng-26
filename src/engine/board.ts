@@ -2,7 +2,7 @@ import { countdownEnd } from './clock.ts';
 import { killsOf } from './death.ts';
 import { livingCount } from './living.ts';
 import type { Mode } from './phase.ts';
-import type { Death, Participant, Round } from './round.ts';
+import type { Death, Participant, Round, ZoneState } from './round.ts';
 
 // What the board is computed from: the cached current Round (Ended between Rounds), its participants and deaths,
 // every player's name.
@@ -12,6 +12,7 @@ export type BoardInput = { round?: Round; participants: Record<string, Participa
 // Times are epoch milliseconds.
 export type BoardView = {
   mode: Mode | null; // null before the first Round: the holding screen
+  zones: { name: string; closed: boolean; next: boolean }[] | null; // Battle Royale: the Zone list in order
   announcement: string | null;
   timerEndsAt: number | null; // the countdown end; null when the clock is stopped
   caption: 'until the next Rotation' | 'clock stopped';
@@ -50,7 +51,23 @@ const battleRoyaleResult = (input: BoardInput) => {
   return winnerId ? `Round over. Last one standing: ${input.names[winnerId] ?? ''}.` : 'Round over. Called early, no winner.';
 };
 
-// Battle Royale rows (Zones, Safe period, Final arena) are added by tickets 36 to 38.
+// The Zone announcement of the current Rotation, from the Rotation numbers stored at each warning and closure, so it clears
+// at the next tick: "Field is CLOSED. Still open: Hall", then "Hall closes at the next Rotation".
+function zoneAnnouncement(round: Round) {
+  const zones = round.zones ?? [];
+  const names = (keep: (z: ZoneState) => boolean) => zones.filter(keep).map((z) => z.name);
+  const list = (n: string[]) => new Intl.ListFormat('en').format(n);
+  const closed = names((z) => z.closed === round.currentRotation);
+  const open = names((z) => z.closed === null);
+  const warned = names((z) => z.closed === null && z.warned === round.currentRotation);
+  const parts = [
+    closed.length && `${list(closed)} ${closed.length > 1 ? 'are' : 'is'} CLOSED. ${open.length ? `Still open: ${open.join(', ')}` : 'No Zones left open'}`,
+    warned.length && `${list(warned)} ${warned.length > 1 ? 'close' : 'closes'} at the next Rotation`,
+  ].filter(Boolean);
+  return parts.length ? parts.join('. ') : null;
+}
+
+// Safe period and Final arena rows are added by tickets 37 and 38.
 export function boardView(input: BoardInput, now: number): BoardView {
   const { round } = input;
   const kills = ranked(input);
@@ -60,9 +77,12 @@ export function boardView(input: BoardInput, now: number): BoardView {
     round?.state === 'Paused' ? 'PAUSED'
     : round?.state === 'Wrap-up' ? 'Round over, results soon'
     : round?.state === 'Ended' ? (dm ? deathmatchResult(kills) : battleRoyaleResult(input))
+    : running ? zoneAnnouncement(round)
     : null;
   return {
     mode: round?.mode ?? null,
+    // next: the next Zone to close, highlighted while its warning is out.
+    zones: round?.zones?.map((z) => ({ name: z.name, closed: z.closed !== null, next: z.closed === null && z.warned !== null })) ?? null,
     announcement,
     timerEndsAt: running ? countdownEnd(round) : null,
     caption: running ? 'until the next Rotation' : 'clock stopped',

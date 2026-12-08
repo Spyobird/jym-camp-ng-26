@@ -5,7 +5,7 @@ import type { BoardView } from '../src/engine/board.ts';
 
 const POLL_MS = 3000;
 
-// Clock-first layout (spec, TV board: Layout regions). Battle Royale fills the Zone list (ticket 36).
+// Clock-first layout (spec, TV board: Layout regions).
 function Board() {
   const [view, setView] = useState<BoardView>();
   const [offset, setOffset] = useState(0); // server time minus this laptop's time
@@ -43,6 +43,15 @@ function Board() {
     <div className="board">
       <header className="top-strip">
         <span className="mode">{view?.mode ?? 'Night Game'}</span>
+        {view?.zones && (
+          <ul className="zone-list">
+            {view.zones.map((z, i) => (
+              <li key={i} className={z.closed ? 'closed' : z.next ? 'next' : undefined}>
+                {z.name}
+              </li>
+            ))}
+          </ul>
+        )}
         {lost && (
           <span className="lost" role="status">
             connection lost

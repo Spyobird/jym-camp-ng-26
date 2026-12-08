@@ -6,6 +6,7 @@ import { freshRotation } from './pause.ts';
 import { nextPhase } from './phase.ts';
 import { startRound } from './round.ts';
 import type { BattleRoyaleSettings, Game, Outcome } from './round.ts';
+import { withZoneLines, zoneStep } from './zones.ts';
 
 // Why the setup fails, or undefined (spec Open questions, engine 4, default): Zone names non-empty; closing Rotations whole
 // numbers of at least 1, non-decreasing in list order (Zones may share one); trigger count at least 2; an arena name typed.
@@ -31,7 +32,11 @@ export function startBattleRoyale(game: Game, settings: BattleRoyaleSettings, no
         arenaTriggerCount: settings.arenaTriggerCount,
         arenaName: settings.arenaName.trim(),
       };
-  return startRound(game, 'Battle Royale', stored, invalid, roundStartBattleRoyale, now, rng);
+  const outcome = startRound(game, 'Battle Royale', stored, invalid, roundStartBattleRoyale, now, rng);
+  if ('refusal' in outcome) return outcome;
+  // Rotation zero runs the Zone step too: a Zone closing on Rotation 1 is warned in the Round start message.
+  const zones = zoneStep(stored.zones.map((z) => ({ ...z, warned: null, closed: null })), 0);
+  return { ...outcome, round: { ...outcome.round, zones: zones.zones }, messages: withZoneLines(outcome.messages, zones.lines, game, outcome.roundId) };
 }
 
 // Revive. In a Battle Royale Wrap-up entered at last alive, a Revive that brings the living count to two or more reopens

@@ -9,7 +9,9 @@ type State = { roster: { id: string; name: string; state?: string; hitmen?: Hitm
 type DeathRow = { playerId: string; name: string; puller: string | null; source: string; recordedAt: number };
 
 // The Round bar's Round, absent when there is no Round. Times are epoch milliseconds; nextRotationAt is null when the clock is stopped.
-type Round = { mode: string; state: string; currentRotation: number; nextRotationAt: number | null; endsAt: number; pausedAt: number | null };
+type Round = { mode: string; state: string; currentRotation: number; nextRotationAt: number | null; endsAt: number; pausedAt: number | null; zones?: ZoneRow[] };
+// Battle Royale: warned and closed are the Rotation numbers of the warning and the closure, null if not yet.
+type ZoneRow = { name: string; closesOnRotation: number; warned: number | null; closed: number | null };
 type ResultLine = { playerId: string; name: string; kills: number; position: number };
 type Zone = { name: string; closesOnRotation: number };
 type StartBody = { mode: string; timeLimitMinutes?: number; zones?: Zone[]; arenaTriggerCount?: number; arenaName?: string };
@@ -102,9 +104,21 @@ function Admin() {
           <RoundSetup rosterCount={state.roster.length} last={state.lastSettings} refresh={refresh} />
         </section>
       )}
-      <section className="area">
-        <h2>Zones</h2>
-      </section>
+      {state?.round?.zones && (
+        <section className="area">
+          <h2>Zones</h2>
+          <ol className="zones">
+            {state.round.zones.map((z, i) => (
+              <li key={i} className={z.closed !== null ? 'closed' : undefined}>
+                {z.name}, closes on Rotation {z.closesOnRotation}
+                {z.closed === null && z.warned !== null && <strong> (next to close: warning out)</strong>}
+              </li>
+            ))}
+          </ol>
+          {state.controls.includes('Close Zone early') && <ConfirmControl label="Close Zone early" path="close-zone-early" refresh={refresh} />}
+          {state.controls.includes('Hold Zone') && <ConfirmControl label="Hold Zone" path="hold-zone" refresh={refresh} />}
+        </section>
+      )}
       <section className="area">
         <h2>Last result</h2>
         {state?.lastResult && <LastResult result={state.lastResult} />}
