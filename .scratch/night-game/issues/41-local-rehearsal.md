@@ -74,3 +74,7 @@ In [spec.md](../spec.md):
 ## Open questions
 
 - **Admin 6, Deathmatch count alive on the board** (built to the spec's reading in [TV board](25-tv-board.md)): line 27 will show that choice; see Known deviations.
+
+## Comments
+
+2026-12-08: scope change from [42](42-test-checklist-namelist-and-photos.md) to [47](47-target-photos-and-kill-split.md): section 2 becomes Namelist and joining (CSV import, desk photo, join link, name search, claim flags, Ask again as a Remove) and sections 3 to 5 gain photo lines. Also blocked by 42 to 47; 42 maps the old line numbers in this ticket to the new ones.

@@ -66,3 +66,7 @@ In [spec.md](../spec.md):
 ## Open questions
 
 - **Lock-screen preview** (spec Open questions, bot 19): this ticket answers it.
+
+## Comments
+
+2026-12-08: scope change from [42](42-test-checklist-namelist-and-photos.md) and [47](47-target-photos-and-kill-split.md): the lock-screen line now also checks that a Target's photo does not show. Run that part once 47 is built (or in [48](48-registration-day-and-after-camp.md), step 5); checklist line numbers shift with 42.
