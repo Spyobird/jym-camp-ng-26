@@ -20,5 +20,5 @@ const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, players, s
 const port = Number(process.env.PORT ?? 3000);
 serve({ fetch: app.fetch, port }, () => console.log(`Night Game on http://localhost:${port} (/admin, /board)`));
 
-await bot.api.setMyCommands([{ command: 'code', description: 'Show my code' }]);
+bot.api.setMyCommands([{ command: 'code', description: 'Show my code' }]).catch(console.error); // a Telegram blip must not stop boot
 bot.start({ onStart: (me) => console.log(`Bot @${me.username} polling`) });

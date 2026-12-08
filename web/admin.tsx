@@ -14,8 +14,10 @@ function Admin() {
   async function load() {
     const res = await fetch('/api/admin/state').catch(() => undefined);
     if (!res) return; // network blip: keep the last state, try again on the next poll
-    setSignedIn(res.ok);
-    if (res.ok) setState(await res.json());
+    if (res.status === 401) return setSignedIn(false); // a 5xx blip must not ask for the passcode again
+    if (!res.ok) return;
+    setSignedIn(true);
+    setState(await res.json());
   }
   useEffect(() => {
     if (signedIn === false) return;

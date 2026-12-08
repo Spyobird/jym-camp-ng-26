@@ -7,6 +7,9 @@ const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code');
 export function createBot(token: string, players: Players) {
   const bot = new Bot(token);
 
+  // Private chats only: a /start in a group would store the group as the player's chat.
+  bot.use((ctx, next) => (ctx.chat?.type === 'private' ? next() : undefined));
+
   // A /start payload is a deep link (a scan), not a join. On the Roster already: no reply.
   bot.command('start', async (ctx) => {
     if (ctx.match || !(await players.startJoin(String(ctx.from!.id), ctx.chat.id))) return;
