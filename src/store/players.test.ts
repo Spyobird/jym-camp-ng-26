@@ -1,14 +1,10 @@
 import { expect, it } from 'vitest';
 import { Firestore } from '@google-cloud/firestore';
-import { checkName, decideName, nameKey, playerStore } from './players.ts';
+import { checkName, decideName, playerStore } from './players.ts';
 import type { Player } from './players.ts';
 
 const awaiting: Player = { chatId: 1, onRoster: false, joinState: 'awaitingName' };
 const sarah = { id: '7', chatId: 7, name: 'Sarah T', nameKey: 'saraht', onRoster: true, joinState: 'joined' as const };
-
-it('nameKey folds case and removes all whitespace', () => {
-  for (const name of ['sarah t', 'Sarah T', 'SarahT', ' Sarah  T ', 'Sarah\tT']) expect(nameKey(name)).toBe('saraht');
-});
 
 it("refuses a name matching another Roster player's nameKey, naming the holder", () => {
   expect(decideName('1', 'sarah t', awaiting, [sarah])).toEqual({ result: 'taken', holder: 'Sarah T', askedAgain: false });

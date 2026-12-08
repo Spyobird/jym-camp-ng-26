@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Firestore } from '@google-cloud/firestore';
 import { createApp } from './app.ts';
 import { checkName } from '../store/players.ts';
+import { checkEntryName, newEntry, planImport } from '../store/namelist.ts';
+import type { Entry, Namelist } from '../store/namelist.ts';
 import type { Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Game, Round } from '../engine/round.ts';
@@ -40,9 +42,30 @@ const rounds: Rounds = {
     return outcome;
   },
 };
-// The listener cache stand-in serves the same Game.
-const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), deaths: game.deaths ?? {} }) };
-const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, send: (m) => sent.push(...m), rounds, cache });
+// In-memory stand-in for the Namelist store, on the same pure rules.
+const entries: Record<string, Entry> = {};
+let nextEntry = 0;
+const namelist: Namelist = {
+  importCsv: async (text) => {
+    const plan = planImport(text, entries);
+    if ('added' in plan) for (const name of plan.added) entries[`e${++nextEntry}`] = newEntry(name);
+    return plan;
+  },
+  add: async (typed) => {
+    const check = checkEntryName(typed, entries);
+    if (check.result === 'accepted') entries[`e${++nextEntry}`] = newEntry(check.name);
+    return check;
+  },
+  editName: async (id, typed) => {
+    if (!entries[id]) return { result: 'unknown' };
+    const check = checkEntryName(typed, entries, id);
+    if (check.result === 'accepted') entries[id] = { ...entries[id], name: check.name, nameKey: check.nameKey };
+    return check;
+  },
+};
+// The listener cache stand-in serves the same Game and Namelist.
+const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), deaths: game.deaths ?? {}, namelist: entries }) };
+const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, namelist, send: (m) => sent.push(...m), rounds, cache });
 
 const login = (passcode: unknown) =>
   app.request('/api/login', {
@@ -120,6 +143,43 @@ it('Ask again sends that player the Ask again message, word for word, and nobody
 it('Rename and Ask again need a session', async () => {
   expect((await app.request('/api/admin/players/42/ask-again', { method: 'POST' })).status).toBe(401);
   expect((await app.request('/api/admin/players/42/rename', { method: 'POST' })).status).toBe(401);
+});
+
+it('Import Namelist, Add entry and Edit name answer with the added count, skipped rows and refusals; /api/admin/state lists the entries', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  const importCsv = async (csv: string) => {
+    const res = await app.request('/api/admin/namelist/import', { method: 'POST', headers: { cookie, 'content-type': 'text/csv' }, body: csv });
+    return { status: res.status, body: await res.json() };
+  };
+  expect(await importCsv('email,cabin\na@x,3\n')).toEqual({ status: 400, body: { error: 'The file has no name column. Nothing was imported.' } });
+  expect(await importCsv('﻿Name,cabin\r\nAna L,3\r\n,4\r\nana l,5\r\n')).toEqual({
+    status: 200,
+    body: { added: 1, skipped: [{ row: 3, name: '', reason: 'empty' }, { row: 4, name: 'ana l', reason: 'same name as row 2' }] },
+  });
+
+  expect(await post('/api/admin/namelist', { name: ' Sarah T ' })).toEqual({ status: 200, body: { ok: true } });
+  expect(await post('/api/admin/namelist', { name: 'sarah  t' })).toEqual({ status: 409, body: { error: 'Sarah T already has that name.' } });
+  expect(await post('/api/admin/namelist', { name: ' ' })).toEqual({ status: 400, body: { error: 'Type a name.' } });
+  expect(await post('/api/admin/namelist', { name: 'x'.repeat(61) })).toEqual({ status: 400, body: { error: 'Keep the name to 60 characters.' } });
+
+  const state = async () => (await (await app.request('/api/admin/state', { headers: { cookie } })).json()).namelist;
+  const ana = (await state()).find((e: { name: string }) => e.name === 'Ana L');
+  expect(await state()).toEqual([
+    { id: ana.id, name: 'Ana L', joined: false },
+    { id: expect.any(String), name: 'Sarah T', joined: false },
+  ]);
+  expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'SARAH t' })).toEqual({ status: 409, body: { error: 'Sarah T already has that name.' } });
+  expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: '' })).toEqual({ status: 400, body: { error: 'Type a name.' } });
+  expect(await post('/api/admin/namelist/nope/name', { name: 'Bo K' })).toEqual({ status: 404, body: { error: 'No such Namelist entry.' } });
+  expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'ana l' })).toEqual({ status: 200, body: { ok: true } });
+  expect(await post(`/api/admin/namelist/${ana.id}/name`, { name: 'Ana Lim' })).toEqual({ status: 200, body: { ok: true } });
+  expect((await state())[0]).toEqual({ id: ana.id, name: 'Ana Lim', joined: false });
+});
+
+it('the Namelist routes need a session', async () => {
+  for (const path of ['/api/admin/namelist/import', '/api/admin/namelist', '/api/admin/namelist/e1/name']) {
+    expect((await app.request(path, { method: 'POST', body: 'name\nZed Q\n' })).status).toBe(401);
+  }
 });
 
 it('Start Round starts a Deathmatch at Rotation 0 and messages every Roster player; a second press is refused with the current state', async () => {

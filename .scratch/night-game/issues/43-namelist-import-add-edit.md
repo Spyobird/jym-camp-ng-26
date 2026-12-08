@@ -1,7 +1,7 @@
 # Namelist on the admin panel: CSV import, Add entry, Edit name
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -48,17 +48,27 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test, parser: BOM, CRLF, quoted name with a comma, doubled quotes, `Name` header in another case, extra columns ignored; a file with no `name` column refused whole.
-- [ ] Unit test, planner: empty row, a 61-character name, a duplicate of an existing entry and a duplicate of an earlier row are skipped and listed with row number and reason; the rest are added.
-- [ ] Unit test: planning the same file twice adds nothing the second time.
-- [ ] Unit test, name rule: another entry's name in another case and spacing is refused and names the holder; the entry's own name in a new case is allowed; empty and over 60 refused.
-- [ ] Route tests (in-memory stand-in): import, Add entry and Edit name answer as above; `/api/admin/state` lists the entries; every route is 401 without the session.
+- [x] Unit test, parser: BOM, CRLF, quoted name with a comma, doubled quotes, `Name` header in another case, extra columns ignored; a file with no `name` column refused whole.
+- [x] Unit test, planner: empty row, a 61-character name, a duplicate of an existing entry and a duplicate of an earlier row are skipped and listed with row number and reason; the rest are added.
+- [x] Unit test: planning the same file twice adds nothing the second time.
+- [x] Unit test, name rule: another entry's name in another case and spacing is refused and names the holder; the entry's own name in a new case is allowed; empty and over 60 refused.
+- [x] Route tests (in-memory stand-in): import, Add entry and Edit name answer as above; `/api/admin/state` lists the entries; every route is 401 without the session.
 - [ ] Emulator tests written (skip without `FIRESTORE_EMULATOR_HOST`): two Add entry calls with the same name at once leave one entry; two imports of the same file at once add each name once. Unticked until run.
-- [ ] Manual, Chrome against the app with a stand-in store: import a CSV, see the entries and the skipped list; Add entry; Edit name refused when taken; the filter works.
-- [ ] Existing tests still pass; typed-name joining still works.
+- [x] Manual, Chrome against the app with a stand-in store: import a CSV, see the entries and the skipped list; Add entry; Edit name refused when taken; the filter works.
+- [x] Existing tests still pass; typed-name joining still works.
 
 ## Open questions
 
 - **CSV format** (spec Open questions, Namelist and photos 9): confirmed by the user on 2026-12-08, build as the spec says: one `name` column, names unique.
 - **Name validation** (Telegram bot 10): does not block; build the spec's default (trim, skip empty, 60-character cap, keep odd characters). Applying the same cap to Add entry and Edit name is a default, not in the spec.
 - **400-row cap on import**: a default, not in the spec.
+
+## Comments
+
+2026-12-08: Built. `src/store/namelist.ts` holds `Entry`, `nameKey` (moved from `players.ts`, which now imports it), `newEntry(name)`, the name rule `checkEntryName(typed, entries, ownId?)` (results `empty` / `tooLong` / `taken {holder}` / `accepted {name, nameKey}`), `parseCsv`, `planImport(text, entries)` (`{refusal}` or `{added: string[], skipped: {row, name, reason}[]}`; row numbers count the header as row 1, as a spreadsheet shows them) and `namelistStore(db)` with `importCsv`, `add`, `editName` (`unknown` for a missing entry). `createApp` takes a new `namelist: Namelist`; `LiveState.namelist` is fed by a `namelist` listener. Routes: `POST /api/admin/namelist/import` (raw CSV body; 200 `{added, skipped}`, 400 `{error}` for no name column or over 400 rows), `POST /api/admin/namelist` and `POST /api/admin/namelist/:id/name` (`{name}`; 400 empty or too long, 404 unknown entry, 409 `"<holder> already has that name."`); `/api/admin/state` gains `namelist: [{id, name, joined: false}]`.
+
+- The 60-character cap counts code points (`[...name].length`), so an emoji counts once.
+- Skipped reasons: `empty`, `over 60 characters`, `already on the Namelist as <name>`, `same name as row <n>`.
+- `photoAt` is typed `number | null` (epoch ms, like the Round fields); ticket 44 may change it. `claimFlags` is typed from the spec's `{at, telegramName, username}`.
+- For ticket 45: `joined` in `/api/admin/state` is hard-coded false; the "Not joined only" filter therefore hides nothing yet. Edit name does not touch `players` yet.
+- Unverified: the Firestore code (`namelistStore`'s three transactions and the `namelist` listener in `liveCache`) never ran; the two emulator tests in `src/store/namelist.test.ts` are written and skip without `FIRESTORE_EMULATOR_HOST`. The manual check ran in Chrome against `createApp` on an in-memory stand-in store (import, re-import adding nothing, skipped list, Add entry with an emoji, a refused Add, Edit name refused, the filter toggle).

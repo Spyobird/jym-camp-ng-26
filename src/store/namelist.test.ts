@@ -1,0 +1,72 @@
+import { expect, it } from 'vitest';
+import { Firestore } from '@google-cloud/firestore';
+import { checkEntryName, nameKey, namelistStore, newEntry, parseCsv, planImport } from './namelist.ts';
+
+const sarah = { e1: newEntry('Sarah T') };
+
+it('nameKey folds case and removes all whitespace', () => {
+  for (const name of ['sarah t', 'Sarah T', 'SarahT', ' Sarah  T ', 'Sarah\tT']) expect(nameKey(name)).toBe('saraht');
+});
+
+it('parser: BOM, CRLF, a quoted name with a comma, doubled quotes', () => {
+  expect(parseCsv('﻿Name,cabin\r\n"Tan, Ana",3\r\n"Bo ""Big"" K",4\r\n')).toEqual([
+    ['Name', 'cabin'],
+    ['Tan, Ana', '3'],
+    ['Bo "Big" K', '4'],
+  ]);
+});
+
+it('planner: a Name header in another case, extra columns ignored; a file with no name column is refused whole', () => {
+  expect(planImport('email, NAME ,cabin\na@x,Ana L,3\nb@x,Ben 🎸,4', {})).toEqual({ added: ['Ana L', 'Ben 🎸'], skipped: [] });
+  expect(planImport('first,last\nAna,L\n', {})).toEqual({ refusal: 'The file has no name column. Nothing was imported.' });
+  expect(planImport('', {})).toHaveProperty('refusal');
+});
+
+it('planner: empty, too long, an existing entry and an earlier row are skipped with row number and reason; the rest are added', () => {
+  const long = 'x'.repeat(61);
+  expect(planImport(`name\nAna L\n\n${long}\n sarah  t\nana l\nBen K\n`, sarah)).toEqual({
+    added: ['Ana L', 'Ben K'],
+    skipped: [
+      { row: 3, name: '', reason: 'empty' },
+      { row: 4, name: long, reason: 'over 60 characters' },
+      { row: 5, name: 'sarah  t', reason: 'already on the Namelist as Sarah T' },
+      { row: 6, name: 'ana l', reason: 'same name as row 2' },
+    ],
+  });
+});
+
+it('planning the same file twice adds nothing the second time', () => {
+  const file = 'name\nAna L\nBen K\n';
+  const first = planImport(file, {});
+  if (!('added' in first)) throw new Error('refused');
+  const entries = Object.fromEntries(first.added.map((name, i) => [`e${i}`, newEntry(name)]));
+  expect(planImport(file, entries)).toMatchObject({ added: [], skipped: [{ row: 2 }, { row: 3 }] });
+});
+
+it('planner: more than 400 rows is refused whole', () => {
+  expect(planImport(`name\n${Array.from({ length: 401 }, (_, i) => `P${i}`).join('\n')}`, {})).toHaveProperty('refusal');
+});
+
+it("name rule: another entry's name in another case and spacing is refused, naming the holder; own name in a new case is allowed", () => {
+  expect(checkEntryName('  sARAH   t', sarah)).toEqual({ result: 'taken', holder: 'Sarah T' });
+  expect(checkEntryName('sarah t', sarah, 'e1')).toEqual({ result: 'accepted', name: 'sarah t', nameKey: 'saraht' });
+  expect(checkEntryName('  ', sarah)).toEqual({ result: 'empty' });
+  expect(checkEntryName('x'.repeat(61), sarah)).toEqual({ result: 'tooLong' });
+  expect(checkEntryName(` ${'é'.repeat(60)} `, {})).toMatchObject({ result: 'accepted' });
+});
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two Add entry calls with the same name at once leave one entry', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const namelist = namelistStore(db);
+  const results = await Promise.all([namelist.add('Ana L'), namelist.add('ana l')]);
+  expect(results.map((r) => r.result).sort()).toEqual(['accepted', 'taken']);
+  expect((await db.collection('namelist').get()).size).toBe(1);
+});
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two imports of the same file at once add each name once', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const namelist = namelistStore(db);
+  await Promise.all([namelist.importCsv('name\nAna L\nBen K\n'), namelist.importCsv('name\nAna L\nBen K\n')]);
+  expect((await db.collection('namelist').get()).docs.map((d) => d.data().name).sort()).toEqual(['Ana L', 'Ben K']);
+});

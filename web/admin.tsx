@@ -20,7 +20,10 @@ type PanelData = State & {
   controls: string[];
   lastSettings: { Deathmatch?: { timeLimitMinutes: number }; 'Battle Royale'?: { zones: Zone[]; arenaTriggerCount: number; arenaName: string } };
   lastResult?: ResultLine[] | { winner: string | null }; // Battle Royale: the winner's name, null for no winner
+  namelist: Entry[];
 };
+type Entry = { id: string; name: string; joined: boolean };
+type Skipped = { row: number; name: string; reason: string };
 
 const POLL_MS = 3000;
 
@@ -127,7 +130,123 @@ function Admin() {
         <h2>Last result</h2>
         {state?.lastResult && <LastResult result={state.lastResult} />}
       </section>
+      <section className="area">
+        <h2>Namelist</h2>
+        {state && <NamelistArea entries={state.namelist} refresh={refresh} />}
+      </section>
     </div>
+  );
+}
+
+// Every Namelist entry, the CSV import, Add entry and Edit name. All are offered in every Round state, with no confirm tap.
+function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => void }) {
+  const [notJoinedOnly, setNotJoinedOnly] = useState(false);
+  const [editing, setEditing] = useState<string>();
+  const [notice, setNotice] = useState('');
+  const [skipped, setSkipped] = useState<Skipped[]>([]);
+  const rows = entries.filter((e) => !notJoinedOnly || !e.joined).sort((a, b) => a.name.localeCompare(b.name));
+
+  // A Namelist action; a refusal is shown to the GM. The answer's body on success, undefined on a refusal.
+  async function act(path: string, body: string, type = 'application/json') {
+    const res = await fetch(`/api/admin/${path}`, { method: 'POST', headers: { 'content-type': type }, body }).catch(() => undefined);
+    refresh();
+    const answer = res ? await res.json().catch(() => ({})) : {};
+    if (res?.ok) return answer;
+    setNotice(!res ? 'No connection. Try again.' : (answer.error ?? 'Something went wrong.'));
+  }
+
+  async function importCsv(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = ''; // the same file can be picked again
+    if (!file) return;
+    setSkipped([]);
+    const answer = await act('namelist/import', await file.text(), 'text/csv');
+    if (!answer) return;
+    setNotice(`Imported ${file.name}: ${answer.added} added, ${answer.skipped.length} skipped.`);
+    setSkipped(answer.skipped);
+  }
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get('name'));
+    if (!(await act('namelist', JSON.stringify({ name })))) return;
+    form.reset();
+    setNotice(`Added ${name.trim()}.`);
+  }
+
+  async function editName(event: FormEvent<HTMLFormElement>, e: Entry) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get('name'));
+    if (!(await act(`namelist/${e.id}/name`, JSON.stringify({ name })))) return;
+    setEditing(undefined);
+    setNotice(`Renamed ${e.name} to ${name.trim()}.`);
+  }
+
+  return (
+    <>
+      <label>
+        Import Namelist (CSV with a name column){' '}
+        <input type="file" accept=".csv,text/csv" onChange={(e) => importCsv(e.currentTarget)} />
+      </label>
+      <form className="rename" onSubmit={add}>
+        <input name="name" aria-label="New entry's name" placeholder="Name of a late sign-up" required />
+        <button>Add entry</button>
+      </form>
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {skipped.length > 0 && (
+        <ul className="skipped">
+          {skipped.map((s) => (
+            <li key={s.row}>
+              Row {s.row}
+              {s.name && ` (${s.name})`}: {s.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+      <label>
+        <input type="checkbox" checked={notJoinedOnly} onChange={(e) => setNotJoinedOnly(e.target.checked)} /> Not joined only
+      </label>
+      <p className="count">
+        {rows.length} {rows.length === 1 ? 'entry' : 'entries'}
+      </p>
+      {rows.length > 0 && (
+        <table className="roster">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Joined</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((e) => (
+              <tr key={e.id}>
+                <td>
+                  {editing === e.id ? (
+                    <form className="rename" onSubmit={(event) => editName(event, e)}>
+                      <input name="name" aria-label={`New name for ${e.name}`} defaultValue={e.name} autoFocus required />
+                      <button>Save</button>
+                      <button type="button" onClick={() => setEditing(undefined)}>
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    e.name
+                  )}
+                </td>
+                <td>{e.joined ? 'joined' : 'not joined'}</td>
+                <td className="actions">
+                  <button type="button" onClick={() => setEditing(e.id)}>
+                    Edit name
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 }
 

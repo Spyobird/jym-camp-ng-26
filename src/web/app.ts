@@ -5,6 +5,8 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import type { Firestore } from '@google-cloud/firestore';
 import { readConfigCurrent } from '../store/config.ts';
 import type { Players } from '../store/players.ts';
+import { MAX_NAME } from '../store/namelist.ts';
+import type { NameCheck, Namelist } from '../store/namelist.ts';
 import { askAgain } from '../bot/messages.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
 import type { Rounds } from '../store/rounds.ts';
@@ -40,10 +42,21 @@ const deathView = (names: Record<string, string>, d: Death) => ({
   recordedAt: d.recordedAt,
 });
 
+// A Namelist name check as an answer: 400 empty or too long, 409 another entry's name.
+const nameAnswer = (check: NameCheck) =>
+  check.result === 'empty'
+    ? { body: { error: 'Type a name.' }, status: 400 as const }
+    : check.result === 'tooLong'
+      ? { body: { error: `Keep the name to ${MAX_NAME} characters.` }, status: 400 as const }
+      : check.result === 'taken'
+        ? { body: { error: `${check.holder} already has that name.` }, status: 409 as const }
+        : { body: { ok: true }, status: 200 as const };
+
 export function createApp({
   adminPasscode,
   db,
   players,
+  namelist,
   send,
   rounds,
   cache,
@@ -51,6 +64,7 @@ export function createApp({
   adminPasscode: string;
   db: Firestore;
   players: Players;
+  namelist: Namelist;
   send: Send;
   rounds: Rounds;
   cache: Live;
@@ -114,7 +128,29 @@ export function createApp({
       lastSettings: config?.lastSettings ?? {},
       // until the next Start: the Deathmatch ranking, or the Battle Royale winner's name (null: no winner)
       lastResult: round?.state !== 'Ended' || !round.result ? undefined : Array.isArray(round.result) ? round.result : { winner: round.result.winnerId && (names[round.result.winnerId] ?? '') },
+      namelist: Object.entries(game.namelist).map(([id, e]) => ({ id, name: e.name, joined: false })), // nobody claims an entry until ticket 45
     });
+  });
+
+  // Import Namelist: the body is the CSV text. Answers how many entries were added and the skipped rows.
+  app.post('/api/admin/namelist/import', async (c) => {
+    const plan = await namelist.importCsv(await c.req.text());
+    return 'refusal' in plan ? c.json({ error: plan.refusal }, 400) : c.json({ added: plan.added.length, skipped: plan.skipped });
+  });
+
+  app.post('/api/admin/namelist', async (c) => {
+    const { name } = await c.req.json().catch(() => ({}));
+    const { body, status } = nameAnswer(await namelist.add(typeof name === 'string' ? name : ''));
+    return c.json(body, status);
+  });
+
+  // Edit name: messages nobody.
+  app.post('/api/admin/namelist/:id/name', async (c) => {
+    const { name } = await c.req.json().catch(() => ({}));
+    const check = await namelist.editName(c.req.param('id'), typeof name === 'string' ? name : '');
+    if (check.result === 'unknown') return c.json({ error: 'No such Namelist entry.' }, 404);
+    const { body, status } = nameAnswer(check);
+    return c.json(body, status);
   });
 
   app.post('/api/admin/start-round', async (c) => {

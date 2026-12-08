@@ -1,19 +1,20 @@
 import type { Firestore, QuerySnapshot } from '@google-cloud/firestore';
 import type { Config, Death, Game, Participant, Round } from '../engine/round.ts';
 import type { Player } from './players.ts';
+import type { Entry } from './namelist.ts';
 
 // The in-memory copy the admin panel and the board are served from (spec, Live updates).
 // round is the current Round, which between Rounds is the last one, Ended. names holds every player, on the Roster or not.
-export type LiveState = Game & { roundId?: string; names: Record<string, string>; deaths: Record<string, Death> };
+export type LiveState = Game & { roundId?: string; names: Record<string, string>; deaths: Record<string, Death>; namelist: Record<string, Entry> };
 export type Live = { state(): LiveState };
 
 const byId = <T>(s: QuerySnapshot) => Object.fromEntries(s.docs.map((d) => [d.id, d.data() as T]));
 
-// Firestore listeners on config/current, the current Round, its participants and deaths, and players.
+// Firestore listeners on config/current, the current Round, its participants and deaths, players and namelist.
 // They follow currentRoundId to a new Round. Writes still go through runCommand; the listeners bring them back.
 // Empty until the first snapshots arrive, a moment after boot.
 export function liveCache(db: Firestore): Live {
-  let state: LiveState = { participants: {}, roster: [], names: {}, deaths: {} };
+  let state: LiveState = { participants: {}, roster: [], names: {}, deaths: {}, namelist: {} };
   let stopRound = () => {};
 
   db.doc('config/current').onSnapshot((s) => {
@@ -43,6 +44,8 @@ export function liveCache(db: Firestore): Live {
       roster: Object.entries(players).flatMap(([id, p]) => (p.onRoster ? [{ id, name: p.name!, chatId: p.chatId }] : [])),
     };
   }, console.error);
+
+  db.collection('namelist').onSnapshot((s) => (state = { ...state, namelist: byId<Entry>(s) }), console.error);
 
   return { state: () => state };
 }

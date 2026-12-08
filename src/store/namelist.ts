@@ -1,0 +1,128 @@
+import type { Firestore, QuerySnapshot } from '@google-cloud/firestore';
+
+// namelist/{entryId}, a Firestore auto-ID (spec, Proposed data model). Only name and nameKey are used until the claim and photo tickets.
+export type Entry = {
+  name: string;
+  nameKey: string;
+  claimedBy: string | null;
+  photoAt: number | null;
+  photoFileId: string | null;
+  claimFlags: { at: number; telegramName: string; username?: string }[];
+};
+
+export type NameCheck = { result: 'empty' } | { result: 'tooLong' } | { result: 'taken'; holder: string } | { result: 'accepted'; name: string; nameKey: string };
+export type Skipped = { row: number; name: string; reason: string };
+export type ImportPlan = { refusal: string } | { added: string[]; skipped: Skipped[] };
+
+export type Namelist = {
+  importCsv(text: string): Promise<ImportPlan>;
+  add(typed: string): Promise<NameCheck>;
+  // 'unknown' when no entry has that id.
+  editName(entryId: string, typed: string): Promise<NameCheck | { result: 'unknown' }>;
+};
+
+export const MAX_NAME = 60;
+export const MAX_ROWS = 400; // Firestore allows 500 writes in one transaction; camp is about 50
+
+export const nameKey = (name: string) => name.replace(/\s/g, '').toLowerCase();
+export const newEntry = (name: string): Entry => ({ name, nameKey: nameKey(name), claimedBy: null, photoAt: null, photoFileId: null, claimFlags: [] });
+
+// The name rule for Import, Add entry and Edit name: trimmed, not empty, at most 60 characters, no other entry's nameKey.
+// ownId: the entry being edited, which may keep its own name in a new case or spacing.
+export function checkEntryName(typed: string, entries: Record<string, Pick<Entry, 'name' | 'nameKey'>>, ownId?: string): NameCheck {
+  const name = typed.trim();
+  if (!name) return { result: 'empty' };
+  if ([...name].length > MAX_NAME) return { result: 'tooLong' };
+  const key = nameKey(name);
+  const holder = Object.entries(entries).find(([id, e]) => id !== ownId && e.nameKey === key)?.[1];
+  return holder ? { result: 'taken', holder: holder.name } : { result: 'accepted', name, nameKey: key };
+}
+
+// RFC 4180 records: quoted fields may hold commas, line breaks and doubled quotes; CRLF or LF; a leading BOM is dropped.
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  text = text.replace(/^﻿/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') {
+      row.push(field);
+      field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      rows.push([...row, field]);
+      row = [];
+      field = '';
+    } else field += c;
+  }
+  if (field || row.length) rows.push([...row, field]); // no final line break
+  return rows;
+}
+
+// Which rows of a CSV import add an entry; the rest are skipped with their row number (the header is row 1) and reason.
+export function planImport(text: string, entries: Record<string, Pick<Entry, 'name' | 'nameKey'>>): ImportPlan {
+  const [header = [], ...rows] = parseCsv(text);
+  const column = header.findIndex((h) => h.trim().toLowerCase() === 'name');
+  if (column < 0) return { refusal: 'The file has no name column. Nothing was imported.' };
+  if (rows.length > MAX_ROWS) return { refusal: `The file has ${rows.length} rows; import at most ${MAX_ROWS} at a time. Nothing was imported.` };
+  const added: string[] = [];
+  const skipped: Skipped[] = [];
+  const earlier = new Map<string, number>(); // nameKey -> the row that added it
+  rows.forEach((cells, i) => {
+    const row = i + 2;
+    const name = (cells[column] ?? '').trim();
+    const check = checkEntryName(name, entries);
+    if (check.result === 'empty') skipped.push({ row, name, reason: 'empty' });
+    else if (check.result === 'tooLong') skipped.push({ row, name, reason: `over ${MAX_NAME} characters` });
+    else if (check.result === 'taken') skipped.push({ row, name, reason: `already on the Namelist as ${check.holder}` });
+    else if (earlier.has(check.nameKey)) skipped.push({ row, name, reason: `same name as row ${earlier.get(check.nameKey)}` });
+    else {
+      earlier.set(check.nameKey, row);
+      added.push(check.name);
+    }
+  });
+  return { added, skipped };
+}
+
+const byId = (s: QuerySnapshot) => Object.fromEntries(s.docs.map((d) => [d.id, d.data() as Entry]));
+
+// Each control is one transaction that reads every entry its name rule needs, so two GMs at once cannot add the same name twice.
+export function namelistStore(db: Firestore): Namelist {
+  const namelist = db.collection('namelist');
+  const sameKey = (typed: string) => namelist.where('nameKey', '==', nameKey(typed));
+  return {
+    importCsv: (text) =>
+      db.runTransaction(async (t) => {
+        const plan = planImport(text, byId(await t.get(namelist)));
+        if ('added' in plan) for (const name of plan.added) t.create(namelist.doc(), newEntry(name));
+        return plan;
+      }),
+
+    add: (typed) =>
+      db.runTransaction(async (t) => {
+        const check = checkEntryName(typed, byId(await t.get(sameKey(typed))));
+        if (check.result === 'accepted') t.create(namelist.doc(), newEntry(check.name));
+        return check;
+      }),
+
+    editName: (entryId, typed) =>
+      db.runTransaction(async (t) => {
+        const ref = namelist.doc(entryId);
+        const entry = await t.get(ref);
+        const holders = await t.get(sameKey(typed));
+        if (!entry.exists) return { result: 'unknown' as const };
+        const check = checkEntryName(typed, byId(holders), entryId);
+        if (check.result === 'accepted') t.update(ref, { name: check.name, nameKey: check.nameKey });
+        return check;
+      }),
+  };
+}

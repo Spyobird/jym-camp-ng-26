@@ -2,6 +2,7 @@ import { Timestamp } from '@google-cloud/firestore';
 import type { Firestore } from '@google-cloud/firestore';
 import { joinRound } from '../engine/roster.ts';
 import type { Config, Participant, Round } from '../engine/round.ts';
+import { nameKey } from './namelist.ts';
 
 // players/{telegramUserId} (spec, Proposed data model). name, nameKey and joinedAt are set once a name is accepted.
 export type Player = {
@@ -30,8 +31,6 @@ export type Players = {
   // Sets a Roster player to awaiting a name, keeping them on the Roster; their chatId, or undefined when not on the Roster.
   askAgain(userId: string): Promise<number | undefined>;
 };
-
-export const nameKey = (name: string) => name.replace(/\s/g, '').toLowerCase();
 
 // The uniqueness rule for every way a name is set: trimmed, not empty, no other Roster player's nameKey.
 export function checkName(userId: string, typed: string, others: (Player & { id: string })[]): NameCheck {
