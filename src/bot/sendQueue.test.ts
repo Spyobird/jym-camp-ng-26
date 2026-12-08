@@ -117,14 +117,14 @@ const twoPlayers = (currentRotation: number, targetSent: Record<string, number>)
 const targetFor1 = (rotation: number): Outbound => ({ playerId: '1', roundId: 'r1', chatId: 101, text: newTarget('Ben K'), targetRotation: rotation });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
-it('drops a queued Target message for an older Rotation and sends the player the current one', async () => {
+it('drops a queued Target message for an older Rotation; the later Rotation message goes', async () => {
   const { api, sent } = stubApi();
-  const game = twoPlayers(2, { '2': 2 }); // Ann A last got Rotation 1's Target
+  const game = twoPlayers(2, { '2': 2 });
   const recorded: Outbound[] = [];
   const queue = createSendQueue(api, async (m) => recorded.push(m), async (m) => m.targetRotation! < game.round!.currentRotation, async () => game);
-  queue.send([{ ...targetFor1(1), text: newTarget('Old T') }]);
-  await vi.waitFor(() => expect(sent.map((s) => [s.chatId, s.text])).toEqual([[101, newTarget('Ben K')]]));
+  queue.send([{ ...targetFor1(1), text: newTarget('Old T') }, targetFor1(2)]);
   await vi.waitFor(() => expect(recorded).toEqual([targetFor1(2)]));
+  expect(sent.map((s) => [s.chatId, s.text])).toEqual([[101, newTarget('Ben K')]]);
 });
 
 it('a 403 is not retried, not even by a re-send, until the next Rotation', async () => {
@@ -146,15 +146,17 @@ it('a 403 is not retried, not even by a re-send, until the next Rotation', async
   expect(sent.map((s) => s.chatId)).toEqual([101, 101]);
 });
 
-it('other failures get 3 retries with backoff without holding the queue, then wait for the next re-send trigger', async () => {
+it('other failures of a message without a Target get 3 retries with backoff, without holding the queue', async () => {
   vi.useFakeTimers();
   const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
   const { api, sent } = stubApi((chatId) => (chatId === 101 ? serverError : undefined));
-  const game = twoPlayers(1, { '2': 1 });
-  const queue = createSendQueue(api, async () => {}, async () => false, async () => game);
+  const queue = createSendQueue(api, async () => {});
   const t0 = Date.now();
-  queue.send([targetFor1(1), { playerId: '2', roundId: 'r1', chatId: 102, text: '🕶 A notice' }]);
-  await vi.advanceTimersByTimeAsync(10_000); // before the give-up's own re-send, 10 s after it
+  queue.send([
+    { playerId: '1', roundId: 'r1', chatId: 101, text: '⏸ PAUSED.' },
+    { playerId: '2', roundId: 'r1', chatId: 102, text: '🕶 A notice' },
+  ]);
+  await vi.advanceTimersByTimeAsync(60_000);
   expect(sent.map((s) => [s.chatId, s.at - t0])).toEqual([
     [101, 0],
     [102, 40],
@@ -162,10 +164,31 @@ it('other failures get 3 retries with backoff without holding the queue, then wa
     [101, 3000],
     [101, 7000],
   ]);
+});
 
-  void queue.resend(); // the next trigger tries again
-  await vi.advanceTimersByTimeAsync(100);
-  expect(sent).toHaveLength(6);
+it('a failed Target message is not retried itself: one re-send 10 s later sends every failed player their current Target', async () => {
+  vi.useFakeTimers();
+  const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
+  const { api, sent } = stubApi(() => (sent.length <= 50 ? serverError : undefined)); // the first 50 sends fail fast
+  const ids = Array.from({ length: 50 }, (_, i) => String(i + 1));
+  const game: Game = {
+    config: { currentRoundId: 'r1' },
+    round: { state: 'In play', currentRotation: 1, ring: ids } as Round,
+    participants: Object.fromEntries(ids.map((id) => [id, { state: 'alive', kills: 0, recentHitmen: [], targetSentRotation: 0 }])),
+    roster: ids.map((id) => ({ id, name: `P${id}`, chatId: Number(id) })),
+  };
+  const readGame = vi.fn(async () => game);
+  const queue = createSendQueue(api, async () => {}, async () => false, readGame);
+  const t0 = Date.now();
+  queue.send(ids.map((id) => ({ playerId: id, roundId: 'r1', chatId: Number(id), text: 'stale', targetRotation: 1 })));
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(sent).toHaveLength(50);
+  expect(readGame).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(readGame).toHaveBeenCalledTimes(1);
+  expect(sent[50].at - t0).toBe(10_000);
+  expect(sent.slice(50).map((s) => s.text).sort()).toEqual(ids.map((id) => newTarget(`P${(Number(id) % 50) + 1}`)).sort());
 });
 
 it('a 4xx other than 429 (chat not found) is not retried, not even by a re-send', async () => {
@@ -180,46 +203,47 @@ it('a 4xx other than 429 (chat not found) is not retried, not even by a re-send'
   expect(sent).toHaveLength(1);
 });
 
-it('drops a delayed retry of a Target once a newer Target for that player was delivered', async () => {
+it('a failed Target never follows a newer Target for that player', async () => {
   vi.useFakeTimers();
   const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
   let calls = 0;
   const { api, sent } = stubApi(() => (calls++ === 0 ? serverError : undefined));
   const queue = createSendQueue(api, async () => {});
-  queue.send([{ ...targetFor1(1), text: newTarget('Old T') }]); // fails; its retry waits 1 s
+  queue.send([{ ...targetFor1(1), text: newTarget('Old T') }]); // fails; not retried
   await vi.advanceTimersByTimeAsync(100);
   queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]); // an Inherited Target, same Rotation
   await vi.advanceTimersByTimeAsync(10_000);
   expect(sent.map((s) => s.text)).toEqual([newTarget('Old T'), newTarget('Cal M')]);
 });
 
-it('an overtaken retry of a Kill by scan still sends its Kill line, without the Target', async () => {
+it('a failed Kill by scan with a Target retries its Kill line alone, without the Target', async () => {
   vi.useFakeTimers();
   const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
   let calls = 0;
   const { api, sent } = stubApi(() => (calls++ === 0 ? serverError : undefined));
   const queue = createSendQueue(api, async () => {});
   const kill = "✅ Ben K is down. That's 3.";
-  queue.send([{ ...targetFor1(1), text: `${kill}\n${newTarget('Old T')}`, textIfHeld: kill }]); // fails; its retry waits 1 s
+  queue.send([{ ...targetFor1(1), text: `${kill}\n${newTarget('Old T')}`, textIfHeld: kill }]); // fails; the Kill line alone is retried 1 s later
   await vi.advanceTimersByTimeAsync(100);
   queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(sent.map((s) => s.text)).toEqual([`${kill}\n${newTarget('Old T')}`, newTarget('Cal M'), kill]);
 });
 
-it('an inherited Target that gives up is re-sent 10 s later, though the Rotation Target was delivered and recorded', async () => {
+it('a failed inherited Target is re-sent 10 s later, though the Rotation Target was delivered and recorded', async () => {
   vi.useFakeTimers();
   const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
   let calls = 0;
-  const { api, sent } = stubApi(() => (++calls >= 2 && calls <= 5 ? serverError : undefined)); // the inherited Target fails 4 times
+  const { api, sent } = stubApi(() => (++calls === 2 ? serverError : undefined)); // the inherited Target fails
   const game = twoPlayers(1, { '1': 1, '2': 1 }); // the Rotation Target's record overwrote the owed marker
   const queue = createSendQueue(api, async () => {}, async () => false, async () => game);
   queue.send([targetFor1(1)]);
   await vi.advanceTimersByTimeAsync(100);
   queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]);
-  await vi.advanceTimersByTimeAsync(16_000);
-  expect(sent).toHaveLength(5); // given up at 7 s
+  await vi.advanceTimersByTimeAsync(9_000);
+  expect(sent).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(2_000);
   expect(sent.map((s) => s.text).at(-1)).toBe(newTarget('Ben K')); // the current Target, read at re-send time
-  expect(sent).toHaveLength(6);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sent).toHaveLength(3); // once
 });

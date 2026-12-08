@@ -24,9 +24,11 @@ export type Outbound = {
 const GAP_MS = 1000 / 25;
 
 // Default, not in the spec (Open questions, bot 20): a failure other than a 4xx is retried 3 times, 1, 2 and 4 s later.
+// Target messages are not retried themselves: see RESEND_AFTER_MS.
 const RETRIES = 3;
 
-// After the retries give up, the player's Target is re-sent this much later, so an outage retries spaced out, never tight.
+// A failed Target message arms one re-send this much later, which sends every failed player their current Target, so an
+// outage retries spaced out, never tight, and a stale Target never follows a newer one.
 const RESEND_AFTER_MS = 10_000;
 
 // A hung Telegram call fails after this, into the retry path, instead of holding the queue for grammY's 500 s.
@@ -34,12 +36,12 @@ const SEND_TIMEOUT_MS = 10_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-type Item = { m: Outbound; tries: number; seq: number }; // seq: queue order of the first try, kept by its retries
+type Item = { m: Outbound; tries: number };
 
 // The one in-process send queue. recordTargetSent is called once a Target-carrying message is delivered.
 // targetsHeld: read just before a Target-carrying message goes out; true drops it (a Pause, or a later Rotation applied).
-// readGame: the Game for resend(), the re-send of Targets (spec, Delivery rules), run at boot and after a Target message
-// fails or is dropped.
+// readGame: the Game for resend(), the re-send of Targets (spec, Delivery rules), run at boot and RESEND_AFTER_MS after a
+// Target message fails.
 export function createSendQueue(
   api: Api,
   recordTargetSent: (m: Outbound) => Promise<unknown>,
@@ -49,11 +51,11 @@ export function createSendQueue(
   const queue: Item[] = [];
   const pending = new Set<Item>(); // queued, being sent, or waiting to retry
   const done = new Map<string, number>(); // roundId/playerId -> last Rotation whose Target this process delivered or got a 4xx for
-  const delivered = new Map<string, number>(); // roundId/playerId -> seq of the last Target message this process delivered
-  let queued = 0;
-  const fresh = (m: Outbound): Item => ({ m, tries: 0, seq: queued++ });
+  const failed = new Set<string>(); // roundId/playerId whose last Target message failed: owed, whatever the Game read says
+  const fresh = (m: Outbound): Item => ({ m, tries: 0 });
   let draining = false;
   let resends = Promise.resolve();
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   function push(items: Item[]) {
     for (const item of items) pending.add(item);
@@ -61,33 +63,31 @@ export function createSendQueue(
     if (!draining) void drain();
   }
 
-  // One re-send at a time, so two never pick the same player. except: the player whose failed send triggered it.
-  // owed: a player who gave up on this Rotation's Target, re-sent even if a racing delivery record says otherwise.
-  function resend(except?: string, owed?: string) {
+  // One re-send at a time, so two never pick the same player.
+  function resend() {
     if (!readGame) return resends;
     return (resends = resends
       .then(async () => {
-        let game = await readGame();
-        const p = owed && game.participants[owed];
-        if (p) game = { ...game, participants: { ...game.participants, [owed!]: { ...p, targetSentRotation: -1 } } };
+        const game = await readGame();
         const roundId = game.config?.currentRoundId;
         const rotation = game.round?.currentRotation ?? 0;
+        // A failed player is owed even if the Game says otherwise (an inherited Target failed after the Rotation's was recorded).
+        const participants = Object.fromEntries(
+          Object.entries(game.participants).map(([id, p]) => [id, failed.has(`${roundId}/${id}`) ? { ...p, targetSentRotation: -1 } : p]),
+        );
         // done covers a delivery whose targetSentRotation write the Game read may have missed.
         const waiting = (id: string) =>
-          id === except ||
           (done.get(`${roundId}/${id}`) ?? -1) >= rotation ||
           [...pending].some(({ m }) => m.playerId === id && m.roundId === roundId && (m.targetRotation ?? -1) >= rotation);
-        push(resendTargets(game, waiting).map(fresh));
+        push(resendTargets({ ...game, participants }, waiting).map(fresh));
       })
       .catch((err) => console.error('Target re-send failed:', err)));
   }
 
-  async function deliver({ m, tries, seq }: Item): Promise<void> {
+  async function deliver({ m, tries }: Item): Promise<void> {
     const key = `${m.roundId}/${m.playerId}`;
-    const overtaken = tries > 0 && m.targetRotation !== undefined && (delivered.get(key) ?? -1) > seq; // a newer Target was delivered
-    // A failed read sends it anyway. A dropped one is replaced by the current Target, if the player still has none.
-    if (m.targetRotation !== undefined && (overtaken || (await targetsHeld(m).catch(() => false)))) {
-      if (!overtaken) void resend();
+    // A failed read sends it anyway. A dropped one is superseded: the later Rotation, or the Resume, queues the current Target.
+    if (m.targetRotation !== undefined && (await targetsHeld(m).catch(() => false))) {
       if (m.textIfHeld === undefined) return;
       m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld };
     }
@@ -100,29 +100,32 @@ export function createSendQueue(
       const retryAfter = err instanceof GrammyError ? err.parameters.retry_after : undefined;
       if (retryAfter !== undefined) {
         await sleep(retryAfter * 1000); // a 429 holds the whole queue, since the limit is the bot's; it is not a retry
-        return deliver({ m, tries, seq });
+        return deliver({ m, tries });
       }
       console.error(`Send to player ${m.playerId} failed:`, err);
       // A 4xx (the player blocked the bot, chat not found) fails the same way every time; a 429 without retry_after is retried.
       const blocked = err instanceof GrammyError && err.error_code >= 400 && err.error_code < 500 && err.error_code !== 429;
+      if (m.targetRotation !== undefined) {
+        if (blocked) done.set(key, m.targetRotation); // not retried until the next Rotation
+        else {
+          done.delete(key); // an earlier delivery this Rotation (before an inherited Target) no longer counts
+          failed.add(key);
+          timer ??= setTimeout(() => ((timer = undefined), void resend()), RESEND_AFTER_MS);
+        }
+        if (blocked || m.textIfHeld === undefined) return;
+        m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld }; // its Kill line is retried alone
+      }
       if (!blocked && tries < RETRIES) {
-        const next = { m, tries: tries + 1, seq };
+        const next = { m, tries: tries + 1 };
         pending.add(next);
         setTimeout(() => push([next]), 1000 * 2 ** tries); // off the queue, so a failure never holds the rest
-        return;
       }
-      if (m.targetRotation === undefined) return;
-      if (blocked) done.set(key, m.targetRotation); // not retried until the next Rotation
-      else {
-        done.delete(key); // an earlier delivery this Rotation (before an inherited Target) no longer counts
-        setTimeout(() => void resend(undefined, m.playerId), RESEND_AFTER_MS);
-      }
-      return void resend(m.playerId);
+      return;
     }
     if (m.targetRotation === undefined) return;
     done.set(key, m.targetRotation);
-    delivered.set(key, seq);
-    await recordTargetSent(m).catch((err) => console.error('Recording targetSentRotation failed:', err));
+    failed.delete(key);
+    void recordTargetSent(m).catch((err) => console.error('Recording targetSentRotation failed:', err));
   }
 
   async function drain() {
@@ -140,6 +143,6 @@ export function createSendQueue(
     send(messages: Outbound[]) {
       push(messages.map(fresh));
     },
-    resend: () => resend(),
+    resend,
   };
 }

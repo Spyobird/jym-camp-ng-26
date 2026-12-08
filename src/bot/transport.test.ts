@@ -1,7 +1,9 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Bot } from 'grammy';
 import { Hono } from 'hono';
 import { startTransport } from './transport.ts';
+
+afterEach(() => vi.restoreAllMocks());
 
 function setup() {
   const bot = new Bot('123:test');
@@ -36,6 +38,25 @@ it('rejects a webhook call without the right secret and runs no handler; handles
 
   expect((await post(app, 's3cret_-x')).status).toBe(200);
   expect(handled).toHaveBeenCalledTimes(1);
+});
+
+it('a handler that throws still answers 200, so Telegram does not re-send the update', async () => {
+  const { bot, app, handled } = setup();
+  handled.mockRejectedValue(new Error('boom'));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await startTransport(bot, app, webhookEnv);
+  expect((await post(app, 's3cret_-x')).status).toBe(200);
+  expect(handled).toHaveBeenCalledTimes(1);
+  expect((await post(app, 'wrong')).status).toBe(401);
+});
+
+it('a failed setWebhook is logged and does not stop boot', async () => {
+  const { bot, app } = setup();
+  bot.api.config.use(async () => ({ ok: false, error_code: 502, description: 'Bad Gateway' }) as never);
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await startTransport(bot, app, webhookEnv);
+  expect(error).toHaveBeenCalledWith('setWebhook failed:', expect.anything());
+  expect((await post(app, 's3cret_-x')).status).toBe(200);
 });
 
 it('webhook mode registers the webhook at startup with the configured URL and secret, and does not poll', async () => {

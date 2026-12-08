@@ -21,6 +21,6 @@ process.on('exit', () => console.log(`${accepted}/50 accepted in ${Date.now() - 
 createSendQueue(api, async () => {}).send(
   Array.from({ length: 50 }, (_, i) => {
     const chatId = chatIds[i % chatIds.length];
-    return { playerId: String(chatId), roundId: 'burst', chatId, text: `Burst test ${i + 1}/50` };
+    return { playerId: String(chatId), roundId: 'burst', chatId, text: `Burst test ${i + 1}/50`, targetRotation: 0 }; // as a Rotation burst: the Target path
   }),
 );
