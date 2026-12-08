@@ -90,6 +90,8 @@ Code half built (not deployed). `startTransport(bot, app, env)` in `src/bot/tran
 
 Item 4 (cookie on HTTPS): `secure` is set when `X-Forwarded-Proto` is `https`, which Cloud Run's front end sends. Read only, not checked on a real URL (line 68).
 
+Container line not ticked: `docker build` here hung at resolving `node:24-slim` (the local Docker daemon could not pull from Docker Hub), so the image was never built. Checked instead: plain `node` (no tsx) imports `src/web/app.ts` from the repo root and serves `/admin`, `/board` (from `dist/web`) and `/health` with 200. To finish the line: `docker build -t night-game . && docker run --rm -p 8080:8080 -e PORT=8080 ...` (needs a Firestore emulator host for `/health`, and `TRANSPORT=webhook` without `PUBLIC_BASE_URL` so no real token polls; boot still calls `setMyCommands`, so use the real token only when no deployed service is live, or accept that one call failing with a fake token).
+
 **Still for the user** (no cloud or Telegram call was made): the "For the human only" steps 1-7 via the runbook below; item 7 free-tier figures (not looked up); running the burst script (line 67); all "On the deployed service" lines.
 
 ### Runbook (run in order, from the repo root)

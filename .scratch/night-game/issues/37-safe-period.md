@@ -96,7 +96,7 @@ In [spec.md](../spec.md):
 - [x] Unit test: the count trigger sets the pending flag at once when a death or Remove brings the living count to the trigger number; the Safe period starts at the next tick, not before.
 - [x] Unit test: Start Final arena sets the flag; undo clears it; undo while the count condition holds leaves it set.
 - [x] Unit test: a Revive that lifts the count above the trigger number leaves a pending trigger set.
-- [x] Unit test for the schedule trigger, per the user's answer to Engine 3.
+- [ ] Unit test for the schedule trigger, per the user's answer to Engine 3. (Test exists for the built reading; the user has not answered yet.)
 - [x] Unit test: the Safe period tick closes every open Zone with no Zone lines, sends one Safe period message to everyone including NPCs, and sends no Target.
 - [x] Unit test: with the trigger pending, the living count reaching one enters Wrap-up and no Safe period starts.
 - [x] Unit test: the living count reaching one during the Safe period enters Wrap-up.
