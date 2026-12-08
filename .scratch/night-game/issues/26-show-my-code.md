@@ -1,7 +1,7 @@
 # Show my code: mint a one-use QR code
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 23
 
 ## Goal
@@ -71,8 +71,8 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test (pure): the refusal choice for each state: not joined, awaiting name, no Round, dead (Deathmatch), NPC, each of Pause, Safe period, Wrap-up and Final arena, Waiting, Not in this Round; and mint for In ring in Playing. Include a dead player during a Pause (gets "already down").
-- [ ] Unit test: the token is 22 characters from `A-Z a-z 0-9 _ -` (fits the deep-link payload rule).
+- [x] Unit test (pure): the refusal choice for each state: not joined, awaiting name, no Round, dead (Deathmatch), NPC, each of Pause, Safe period, Wrap-up and Final arena, Waiting, Not in this Round; and mint for In ring in Playing. Include a dead player during a Pause (gets "already down").
+- [x] Unit test: the token is 22 characters from `A-Z a-z 0-9 _ -` (fits the deep-link payload rule).
 - [ ] Integration test (emulator): a second tap cancels the first code; exactly one `live` code exists for the owner afterwards.
 - [ ] Integration test: the code stores the owner's current Hitman from `round.ring`, the current Round id and `mintedAt`.
 - [ ] Manual, localhost: with a Round in play, tap Show my code → a QR photo arrives with the caption carrying your Roster name; the phone's camera reads it as `https://t.me/<bot_username>?start=<22 characters>`.
@@ -86,3 +86,22 @@ In [spec.md](../spec.md):
 - **Command name** (bot 6): `/code`. A default the user may overturn.
 - **Re-send Target on request** (bot 8): build to the spec: no such command.
 - **Deleting the code photo** (bot 18): build to the spec: not built.
+
+## Comments
+
+Built without the Firestore emulator (Java here is 1.8) and without Telegram. Pure choice and mint: `showMyCode(game, playerId, token, now, botUsername)` in `src/engine/code.ts`; QR PNG: `qrPng(text)` in `src/bot/qr.ts`; handlers for `/code` and the `code` button in `src/bot/bot.ts`.
+
+Not verified:
+- **Firestore code never run**: the code writes in `runCommand` (`src/store/rounds.ts`) and the `awaitingName` roster field. The emulator test (second tap cancels the first, exactly one live code; stored Hitman, Round id, `mintedAt`) is written and skips without the emulator: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store`. Those two boxes are unticked; the same fields are checked in the pure test.
+- **Manual lines not run** (they need real Telegram accounts). A rendered PNG of `https://t.me/night_game_bot?start=<22 chars>` (410x410 px) decodes back to the same link with OpenCV's QR reader; not tried on a phone camera or a dim screen.
+- The bot tests check the button is answered, the "No Round" refusal for the button and `/code`, and the token format; the queue test checks `sendPhoto` with `protect_content` and the caption.
+
+Decisions for later tickets:
+- `codes/{token}` = `{ token, owner, hitman, round, mintedAt, state }` (`Code` in `src/engine/round.ts`); `mintedAt` is epoch ms; `hitman` is `''` for a player alone in the ring; `state` is `'live' | 'cancelled'` (ticket 27 adds its used state).
+- `Outcome` may carry `code`: `runCommand` then reads the owner's live codes in the same transaction, sets them `cancelled`, and creates the new one. So the one-live-code rule lives in the store, not the engine.
+- `Outbound.qr`: when set, the queue sends a `sendPhoto` of that text as a QR code with `text` as the caption and `protect_content` on.
+- `Game.roster` entries now carry `awaitingName` (true while the player owes a name, including after Ask again).
+- An empty refusal string means "not offered": the bot sends no reply.
+- `createBot(token, players, rounds)` now takes the round store; `src/main.ts` builds `rounds` first with `(m) => queue.send(m)`.
+- New dependency: `qrcode-generator` (no dependencies of its own); the PNG is encoded by hand with `node:zlib`. Module size 10 px, 4-module quiet zone.
+- The two new refusal lines (Waiting, Not in this Round) and the refusal order are defaults for the user's review.

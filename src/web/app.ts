@@ -7,6 +7,8 @@ import { readConfigCurrent } from '../store/config.ts';
 import type { Players } from '../store/players.ts';
 import { askAgain } from '../bot/messages.ts';
 import type { Rounds } from '../store/rounds.ts';
+import type { Live } from '../store/live.ts';
+import { boardView } from '../engine/board.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { countdownEnd } from '../engine/clock.ts';
 import { availableControls } from '../engine/controls.ts';
@@ -23,12 +25,14 @@ export function createApp({
   players,
   send,
   rounds,
+  cache,
 }: {
   adminPasscode: string;
   db: Firestore;
   players: Players;
   send: Send;
   rounds: Rounds;
+  cache: Live;
 }) {
   const app = new Hono();
 
@@ -53,14 +57,14 @@ export function createApp({
     if (!expiresAt || Number(expiresAt) <= Date.now()) return c.json({ error: 'Not signed in' }, 401);
     await next();
   });
-  // What the admin panel shows. shortcut: reads Firestore on every poll; ticket 25's listener cache replaces it.
-  app.get('/api/admin/state', async (c) => {
-    const [roster, { round, participants, config }] = await Promise.all([players.roster(), rounds.current()]);
+  // What the admin panel shows, from the listener cache: no Firestore read per poll.
+  app.get('/api/admin/state', (c) => {
+    const { roster, round, participants, config } = cache.state();
     const live = round?.state === 'Ended' ? undefined : round;
     const state = panelState(live ?? null);
     const clockRuns = live?.state === 'In play' || live?.state === 'Safe period';
     return c.json({
-      roster: roster.map((p) => ({ ...p, state: live && participants[p.id]?.state })),
+      roster: roster.map(({ id, name }) => ({ id, name, state: live && participants[id]?.state })),
       round: live && {
         mode: live.mode,
         state,
@@ -95,6 +99,9 @@ export function createApp({
     await send(chatId, askAgain());
     return c.json({ ok: true });
   });
+
+  // The TV board, open to anyone (no passcode), from the listener cache.
+  app.get('/api/board', (c) => c.json(boardView(cache.state(), Date.now())));
 
   app.get('/health', async (c) => {
     await readConfigCurrent(db);

@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Api } from 'grammy';
+import { Api, InputFile } from 'grammy';
 import { createSendQueue } from './sendQueue.ts';
 import type { Outbound } from './sendQueue.ts';
+import { qrPng } from './qr.ts';
 
 afterEach(() => vi.useRealTimers());
 
@@ -33,4 +34,18 @@ it('waits retry_after on a 429, then delivers and records targetSentRotation 0 f
     { chat_id: 102, text: notice.text },
   ]);
   expect(recorded).toEqual([start]);
+});
+
+it('sends a message with a qr as a protected PNG photo captioned with its text', async () => {
+  const api = new Api('123:test');
+  const sent: { method: string; payload: Record<string, unknown> }[] = [];
+  api.config.use(async (_prev, method, payload) => {
+    sent.push({ method, payload: payload as Record<string, unknown> });
+    return { ok: true, result: {} } as never;
+  });
+  const caption = "💀 Ben K\nHold this up for your Hitman's camera. It burns in 2 minutes.";
+  createSendQueue(api, async () => {}).send([{ playerId: '2', roundId: 'r1', chatId: 102, text: caption, qr: 'https://t.me/night_game_bot?start=abc' }]);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ method: 'sendPhoto', payload: { chat_id: 102, caption, protect_content: true, photo: expect.any(InputFile) } });
+  expect(qrPng('x').subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 });

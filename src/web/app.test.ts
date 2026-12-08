@@ -21,7 +21,7 @@ const players = {
 } as Players;
 const sent: [number, string][] = [];
 // In-memory stand-in for the Round store. shortcut: an outcome replaces the stored Game instead of merging, enough for Start.
-let game: Game = { participants: {}, roster: [] };
+let game: Game = { participants: {}, roster: [{ ...roster[0], chatId: 42 }] };
 const outbound: Outbound[] = [];
 const rounds: Rounds = {
   current: async () => game,
@@ -33,7 +33,9 @@ const rounds: Rounds = {
     return outcome;
   },
 };
-const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, send: async (...m) => sent.push(m), rounds });
+// The listener cache stand-in serves the same Game.
+const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), deaths: {} }) };
+const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, send: async (...m) => sent.push(m), rounds, cache });
 
 const login = (passcode: unknown) =>
   app.request('/api/login', {
@@ -125,7 +127,11 @@ it('Start Round starts a Deathmatch at Rotation 0 and messages every Roster play
   const now = Date.now();
   const after = await state();
   expect(after).toMatchObject({
-    roster: [{ id: '42', name: 'Ana L', state: 'alive' }],
+    roster: [
+      { id: '42', name: 'Ana L', state: 'alive' },
+      { id: '7', name: 'Sarah T', state: 'alive' },
+      { id: '9', name: 'Ben K', state: 'alive' },
+    ],
     round: { mode: 'Deathmatch', state: 'In play', currentRotation: 0, nextRotationAt: now + 5 * 60_000, endsAt: now + 45 * 60_000 },
     lastSettings: { Deathmatch: { timeLimitMinutes: 45 } },
   });
@@ -138,4 +144,24 @@ it('Start Round starts a Deathmatch at Rotation 0 and messages every Roster play
     body: { error: 'A Round is already running (In play). Start is refused until its result is confirmed.' },
   });
   expect(outbound).toHaveLength(3);
+});
+
+it('/api/board is open, served from the cache: mode, timer end, Round end, Top Kills and the server time', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const now = Date.now();
+  game = {
+    participants: { '42': { state: 'dead', kills: 2, recentHitmen: [] }, '7': { state: 'alive', kills: 0, recentHitmen: [] } },
+    roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }],
+    round: { mode: 'Deathmatch', state: 'In play', settings: { timeLimitMinutes: 45 }, startedAt: now, endsAt: now + 45 * 60_000, anchorAt: now, anchorRotation: 0, currentRotation: 0, ring: ['42', '7'] },
+  };
+  const res = await app.request('/api/board');
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({
+    mode: 'Deathmatch',
+    timerEndsAt: now + 5 * 60_000,
+    caption: 'until the next Rotation',
+    roundEndsAt: now + 45 * 60_000,
+    topKills: [{ name: 'Ana L', kills: 2 }],
+    serverTime: now,
+  });
 });

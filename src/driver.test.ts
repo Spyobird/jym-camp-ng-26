@@ -1,0 +1,93 @@
+import { expect, it } from 'vitest';
+import { Firestore } from '@google-cloud/firestore';
+import { driverPass } from './driver.ts';
+import { ROTATION_MS } from './engine/clock.ts';
+import type { Game, Round } from './engine/round.ts';
+import type { Outbound } from './bot/sendQueue.ts';
+import type { Rounds } from './store/rounds.ts';
+import { currentRound, roundStore } from './store/rounds.ts';
+
+const NOW = Date.UTC(2026, 11, 8, 19, 0);
+const ids = ['1', '2', '3', '4'];
+
+// In-memory stand-in for the Round store: commands see the committed Game, outcomes merge into it.
+function memoryStore(round: Partial<Round>) {
+  const game: Game = {
+    config: { currentRoundId: 'r' },
+    round: { mode: 'Deathmatch', state: 'In play', anchorAt: NOW, anchorRotation: 0, currentRotation: 0, endsAt: NOW + 45 * 60_000, ring: ids, ...round } as Round,
+    participants: Object.fromEntries(ids.map((id) => [id, { state: 'alive' as const, kills: 0, recentHitmen: [] }])),
+    roster: ids.map((id) => ({ id, name: `P${id}`, chatId: Number(id) })),
+  };
+  const sent: Outbound[] = [];
+  const rounds: Rounds = {
+    current: async () => game,
+    runCommand: async (command) => {
+      const outcome = command(game);
+      if ('refusal' in outcome) return outcome;
+      Object.assign(game.round!, outcome.round);
+      for (const [id, p] of Object.entries(outcome.participants ?? {})) Object.assign(game.participants[id], p);
+      sent.push(...outcome.messages);
+      return outcome;
+    },
+  };
+  return { game, sent, rounds, pass: (now: number) => driverPass(async () => game.round, rounds, now, Math.random) };
+}
+
+it('a collapsed step (three Rotations missed) sends one message per player, numbered dueIndex(now)', async () => {
+  const store = memoryStore({ currentRotation: 1 });
+  await store.pass(NOW + 4 * ROTATION_MS + 30_000);
+  expect(store.sent.map((m) => m.playerId).sort()).toEqual(ids);
+  expect(store.sent.every((m) => m.targetRotation === 4)).toBe(true);
+  expect(store.game.round!.currentRotation).toBe(4);
+});
+
+it('does not run the step in Paused, Final arena, Wrap-up or Ended', async () => {
+  for (const state of ['Paused', 'Final arena', 'Wrap-up', 'Ended'] as const) {
+    const store = memoryStore({ state } as Partial<Round>);
+    await store.pass(NOW + 2 * ROTATION_MS);
+    expect(store.sent).toEqual([]);
+    expect(store.game.round!.currentRotation).toBe(0);
+  }
+});
+
+it('fires no tick at or after the Deathmatch endsAt', async () => {
+  const store = memoryStore({ endsAt: NOW + 2 * ROTATION_MS, currentRotation: 1 });
+  await store.pass(NOW + 2 * ROTATION_MS);
+  expect(store.sent).toEqual([]);
+});
+
+it('two drivers running the same due step at once commit it once and send one message per player', async () => {
+  const store = memoryStore({});
+  await Promise.all([store.pass(NOW + ROTATION_MS), store.pass(NOW + ROTATION_MS)]);
+  expect(store.sent.map((m) => m.playerId).sort()).toEqual(ids);
+});
+
+it('after a stop mid-Round and a restart past a Rotation boundary, ticks fire on the original grid', async () => {
+  const store = memoryStore({});
+  await store.pass(NOW + 60_000); // first process, mid-Rotation 0: nothing due
+  expect(store.sent).toEqual([]);
+  // A new process holds nothing in memory; it reads the same stored Round.
+  await store.pass(NOW + ROTATION_MS + 7_000);
+  expect(store.game.round!.currentRotation).toBe(1);
+  await store.pass(NOW + 2 * ROTATION_MS - 1);
+  expect(store.game.round!.currentRotation).toBe(1);
+  await store.pass(NOW + 2 * ROTATION_MS);
+  expect(store.game.round).toMatchObject({ currentRotation: 2, anchorAt: NOW, anchorRotation: 0 });
+});
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/driver.test.ts
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Firestore: two drivers running the same due step at once commit it once and send one message per player', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const { game } = memoryStore({});
+  for (const p of game.roster) await db.doc(`players/${p.id}`).set({ chatId: p.chatId, name: p.name, onRoster: true, joinState: 'joined' });
+  await db.doc('config/current').set(game.config!);
+  await db.doc('rounds/r').set(game.round!);
+  for (const [id, p] of Object.entries(game.participants)) await db.doc(`rounds/r/participants/${id}`).set(p);
+  const sent: Outbound[] = [];
+  const rounds = roundStore(db, (messages) => sent.push(...messages));
+  const pass = () => driverPass(() => currentRound(db), rounds, NOW + ROTATION_MS, Math.random);
+
+  await Promise.all([pass(), pass()]);
+  expect(sent.map((m) => m.playerId).sort()).toEqual(ids);
+  expect((await currentRound(db))!.currentRotation).toBe(1);
+});

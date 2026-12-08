@@ -1,10 +1,10 @@
 import type { Outbound } from '../bot/sendQueue.ts';
-import { roundStartDeathmatch } from '../bot/messages.ts';
+import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
 import { deathmatchEndsAt } from './clock.ts';
 import { availableControls } from './controls.ts';
 import { panelState } from './phase.ts';
 import type { Mode, Phase } from './phase.ts';
-import { newAssignments, reshuffle, updateRecentHitmen } from './ring.ts';
+import { newAssignments, reshuffle, targetOf, updateRecentHitmen } from './ring.ts';
 import type { RecentHitman } from './ring.ts';
 
 // rounds/{roundId} (spec, Proposed data model). Times are epoch milliseconds.
@@ -16,6 +16,7 @@ export type Round = Phase & {
   anchorAt: number;
   anchorRotation: number;
   currentRotation: number;
+  pausedAt?: number; // set while Paused (ticket 31)
   ring: string[];
 };
 
@@ -35,11 +36,14 @@ export type Game = {
   config?: Config;
   round?: Round;
   participants: Record<string, Participant>;
-  roster: { id: string; name: string; chatId: number }[];
+  roster: { id: string; name: string; chatId: number; awaitingName?: boolean }[];
 };
 
+// codes/{token}. hitman is the mint-time Hitman, '' for a player alone in the ring.
+export type Code = { token: string; owner: string; hitman: string; round: string; mintedAt: number; state: 'live' | 'cancelled' };
+
 // A refusal writes nothing. Otherwise the writes are merged into rounds/{roundId}, its participants and config/current,
-// and the messages go to the send queue after the commit.
+// a new code is created (cancelling the owner's earlier live codes), and the messages go to the send queue after the commit.
 export type Outcome =
   | { refusal: string }
   | {
@@ -47,6 +51,7 @@ export type Outcome =
       round?: Partial<Round>;
       participants?: Record<string, Partial<Participant>>;
       config?: Config;
+      code?: Code;
       messages: Outbound[];
     };
 
@@ -92,4 +97,40 @@ export function startDeathmatch(game: Game, { timeLimitMinutes }: { timeLimitMin
     config: { currentRoundId: roundId, lastSettings: { Deathmatch: { timeLimitMinutes } } },
     messages,
   };
+}
+
+// The Rotation step, numbered due (missed Rotations collapse into this one step). Guard, re-checked in the transaction:
+// the Round still ticks and its stored currentRotation is still below due, so overlapping drivers fire it once.
+export function rotationStep(game: Game, due: number, rng: () => number): Outcome {
+  const round = game.round;
+  if (!round || (round.state !== 'In play' && round.state !== 'Safe period') || round.currentRotation >= due) {
+    return { refusal: `Rotation ${due} is not due.` };
+  }
+  const roundId = game.config!.currentRoundId!;
+  const participants: Record<string, Partial<Participant>> = {};
+
+  // 1. Waiting players join the ring.
+  const joiners = Object.keys(game.participants).filter((id) => game.participants[id].state === 'waiting');
+  for (const id of joiners) participants[id] = { state: 'alive' };
+  let ring = [...round.ring, ...joiners];
+
+  // 2. Battle Royale events due at this Rotation go here (tickets 36, 37); their lines go above each Target block.
+
+  // 3. Only Playing holds Targets; in other phases the ring keeps its membership and nobody is sent a Target.
+  const messages: Outbound[] = [];
+  if (round.state === 'In play') {
+    const previousTargets: Record<string, string> = {};
+    for (const id of round.ring) {
+      const target = targetOf(round.ring, id);
+      if (target) previousTargets[id] = target;
+    }
+    ring = reshuffle(ring, previousTargets, rng);
+    const player = new Map(game.roster.map((p) => [p.id, p]));
+    for (const { hitmanId, targetId } of newAssignments([], ring, due)) {
+      participants[targetId] = { ...participants[targetId], recentHitmen: updateRecentHitmen(game.participants[targetId].recentHitmen, hitmanId, due, due) };
+      messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: newTarget(player.get(targetId)!.name), targetRotation: due });
+    }
+  }
+
+  return { roundId, round: { currentRotation: due, ring }, participants, messages };
 }

@@ -1,8 +1,8 @@
-import { expect, it } from 'vitest';
-import { startDeathmatch } from './round.ts';
+import { describe, expect, it } from 'vitest';
+import { rotationStep, startDeathmatch } from './round.ts';
 import type { Game, Round } from './round.ts';
-import { targetOf } from './ring.ts';
-import { roundStartDeathmatch } from '../bot/messages.ts';
+import { hitmanOf, targetOf } from './ring.ts';
+import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
 
 const roster = ['Ana L', 'Ben K', 'Cy D', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 100 + i }));
 const game = (over: Partial<Game> = {}): Game => ({ participants: {}, roster, ...over });
@@ -76,4 +76,70 @@ it('refuses a time limit that is not a whole number of minutes above zero', () =
       refusal: 'The time limit must be a whole number of minutes above zero.',
     });
   }
+});
+
+describe('rotationStep', () => {
+  const ringOf = (ids: string[], over: Partial<Round> = {}) =>
+    ({ mode: 'Deathmatch', state: 'In play', anchorAt: NOW, anchorRotation: 0, currentRotation: 0, endsAt: NOW + 45 * 60_000, ring: ids, ...over }) as Round;
+  const alive = (ids: string[]): Game['participants'] => Object.fromEntries(ids.map((id) => [id, { state: 'alive', kills: 0, recentHitmen: [] }]));
+  const step = (g: Partial<Game>, due = 1) => {
+    const outcome = rotationStep(game({ config: { currentRoundId: 'r' }, ...g }), due, Math.random);
+    if ('refusal' in outcome) throw new Error(outcome.refusal);
+    return outcome;
+  };
+  const name = (id: string) => roster.find((p) => p.id === id)!.name;
+
+  it('a Waiting player joins the ring as alive and gets a Target', () => {
+    const outcome = step({ round: ringOf(['1', '2', '3', '4']), participants: { ...alive(['1', '2', '3', '4']), '5': { state: 'waiting', kills: 0, recentHitmen: [] } } });
+    const ring = outcome.round!.ring!;
+    expect([...ring].sort()).toEqual(['1', '2', '3', '4', '5']);
+    expect(outcome.participants!['5'].state).toBe('alive');
+    expect(outcome.messages.find((m) => m.playerId === '5')).toEqual({ playerId: '5', roundId: 'r', chatId: 104, text: newTarget(name(targetOf(ring, '5')!)), targetRotation: 1 });
+  });
+
+  it('nobody keeps their previous Target in a ring of four or more; everyone gets one New Target message with the name last', () => {
+    for (const ids of [['1', '2', '3', '4'], ['1', '2', '3', '4', '5']]) {
+      for (let i = 0; i < 100; i++) {
+        const old = [...ids].sort(() => Math.random() - 0.5);
+        const outcome = step({ round: ringOf(old), participants: alive(ids) });
+        const ring = outcome.round!.ring!;
+        for (const id of ids) expect(targetOf(ring, id)).not.toBe(targetOf(old, id));
+        expect(outcome.messages.map((m) => m.playerId).sort()).toEqual(ids);
+        for (const m of outcome.messages) expect(m.text).toBe(`🎯 New Target\n${name(targetOf(ring, m.playerId)!)}`);
+      }
+    }
+  });
+
+  it('a ring of two: the pair each get the other as Target', () => {
+    const outcome = step({ round: ringOf(['1', '2']), participants: alive(['1', '2']) });
+    expect(outcome.messages.map((m) => [m.playerId, m.text]).sort()).toEqual([['1', newTarget('Ben K')], ['2', newTarget('Ana L')]]);
+  });
+
+  it('a ring of one: no Target message is sent, the Rotation still advances', () => {
+    const outcome = step({ round: ringOf(['1']), participants: alive(['1']) }, 3);
+    expect(outcome.messages).toEqual([]);
+    expect(outcome.round).toEqual({ currentRotation: 3, ring: ['1'] });
+  });
+
+  it('currentRotation becomes due; recentHitmen gains an entry for due and drops entries older than due - 2', () => {
+    const participants = alive(['1', '2', '3']);
+    participants['1'].recentHitmen = [{ hitmanId: '2', rotation: 4 }, { hitmanId: '3', rotation: 5 }, { hitmanId: '2', rotation: 6 }];
+    const outcome = step({ round: ringOf(['1', '2', '3'], { currentRotation: 6 }), participants }, 7);
+    expect(outcome.round!.currentRotation).toBe(7);
+    const hitman = hitmanOf(outcome.round!.ring!, '1');
+    expect(outcome.participants!['1'].recentHitmen).toEqual([{ hitmanId: '3', rotation: 5 }, { hitmanId: '2', rotation: 6 }, { hitmanId: hitman, rotation: 7 }]);
+  });
+
+  it("a renamed player's new name appears in the next Rotation message", () => {
+    const renamed = roster.map((p) => (p.id === '2' ? { ...p, name: 'Benji K' } : p));
+    const outcome = step({ roster: renamed, round: ringOf(['1', '2']), participants: alive(['1', '2']) });
+    expect(outcome.messages.find((m) => m.playerId === '1')!.text).toBe('🎯 New Target\nBenji K');
+  });
+
+  it('is refused, writing nothing, once currentRotation has reached due or the Round no longer ticks', () => {
+    expect(rotationStep(game({ round: ringOf(['1', '2'], { currentRotation: 1 }), participants: alive(['1', '2']) }), 1, Math.random)).toHaveProperty('refusal');
+    for (const state of ['Paused', 'Final arena', 'Wrap-up', 'Ended'] as const) {
+      expect(rotationStep(game({ round: ringOf(['1', '2'], { state } as Partial<Round>), participants: alive(['1', '2']) }), 1, Math.random)).toHaveProperty('refusal');
+    }
+  });
 });

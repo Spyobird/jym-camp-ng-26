@@ -1,7 +1,7 @@
 # Rotation driver: ticks every five minutes with new Targets
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 23
 
 ## Goal
@@ -58,19 +58,34 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit tests of the step on fixture states:
+- [x] Unit tests of the step on fixture states:
   - a Waiting player joins the ring and gets a Target;
   - nobody keeps their previous Target in a ring of four or more;
   - a ring of two: the pair each get the other as Target;
   - a ring of one: no Target message is sent;
   - `currentRotation` becomes `due` and `recentHitmen` gains an entry for `due` and drops entries older than `due - 2`;
   - a collapsed step (three Rotations missed) produces one message per player numbered `dueIndex(now)`.
-- [ ] Unit test: the driver does not run the step in Paused, Wrap-up or Ended.
-- [ ] Unit test: a renamed player's new name appears in the next Rotation message.
+- [x] Unit test: the driver does not run the step in Paused, Wrap-up or Ended.
+- [x] Unit test: a renamed player's new name appears in the next Rotation message.
 - [ ] Integration test (emulator): two drivers running the same due step at once commit it once and send one message per player.
-- [ ] Integration test: stop the process mid-Round, restart after a Rotation boundary, and the next tick fires on the original grid.
+- [x] Integration test: stop the process mid-Round, restart after a Rotation boundary, and the next tick fires on the original grid.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 28: wait 5 minutes after Start → everyone gets a new Target.
 
 ## Open questions
 
 None for this ticket. How a collapsed tick applies skipped Battle Royale events (spec Open questions, engine 2) is handled in the Zones and Safe period tickets.
+
+## Comments
+
+Pure step `rotationStep(game, due, rng)` in `src/engine/round.ts`; driver `driverPass` / `startDriver` in `src/driver.ts`, started in `src/main.ts`; cheap poll `currentRound(db)` in `src/store/rounds.ts`; message `newTarget(target)` in `src/bot/messages.ts`. Tests: `src/engine/round.test.ts` (step), `src/driver.test.ts` (driver).
+
+Not verified:
+- **Firestore code never run** (no emulator here): `currentRound(db)` and the step going through the real `runCommand` transaction. The emulator test "two drivers at once commit once" is written in `src/driver.test.ts` and skips without `FIRESTORE_EMULATOR_HOST`, so that box stays unticked. The same race passes against the in-memory store (the losing pass is refused by the guard).
+- The restart test runs against the in-memory store. The driver keeps no state between passes, and every pass reads the stored Round, so a new process uses the same grid.
+- Manual line 28 has not been run.
+
+Decisions for later tickets:
+- `rotationStep(game, due, rng)` guard: the Round is In play or Safe period and the stored `currentRotation < due`. Otherwise it returns a refusal (`Rotation N is not due.`) and writes nothing. Waiting players become `alive` and join the ring in any phase. Only `In play` reshuffles and sends Targets; in Safe period the ring keeps its order and nobody is sent a Target (ticket 37 fills that in). It writes `{ currentRotation: due, ring }` and, per Target, `recentHitmen` (via `newAssignments([], ring, due)`). In a ring of one, nobody's `recentHitmen` is pruned.
+- Step 2 (Battle Royale events) is only a comment in `rotationStep`. Tickets 36 and 37 add the Zone lines, and ticket 31 adds the `▶️ Back on.` lead above `newTarget(...)`. The guard is in the same function, so Resume (ticket 31) has to split it out or set `currentRotation` below the Rotation it fires.
+- The driver pass reads only `config/current` and the Round (2 reads a second, about 7,200 an hour while a Round exists). It runs the transaction only when `dueTick(round, now)` is not null and `tickMayFire(round, due)` holds, so no tick fires at or after `endsAt`. If `endsAt` passed during an outage, nothing fires until ticket 30's end check, which goes where the comment in `driverPass` marks, before the Rotation check.
+- `startDriver` skips a pass while the previous one is still running.

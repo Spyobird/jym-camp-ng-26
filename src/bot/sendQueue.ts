@@ -1,8 +1,10 @@
-import { GrammyError } from 'grammy';
+import { GrammyError, InputFile } from 'grammy';
 import type { Api } from 'grammy';
+import { qrPng } from './qr.ts';
 
 // One message to one player in a Round. targetRotation: the Rotation of the Target it carries, if it carries one.
-export type Outbound = { playerId: string; roundId: string; chatId: number; text: string; targetRotation?: number };
+// qr: text to send as a QR code photo, with text as its caption.
+export type Outbound = { playerId: string; roundId: string; chatId: number; text: string; targetRotation?: number; qr?: string };
 
 // Default, not in the spec (Open questions, bot 20): about 25 messages a second overall, so 50 go out in about 2 seconds.
 const GAP_MS = 1000 / 25;
@@ -16,7 +18,8 @@ export function createSendQueue(api: Api, recordTargetSent: (m: Outbound) => Pro
 
   async function deliver(m: Outbound): Promise<void> {
     try {
-      await api.sendMessage(m.chatId, m.text);
+      if (m.qr) await api.sendPhoto(m.chatId, new InputFile(qrPng(m.qr), 'code.png'), { caption: m.text, protect_content: true });
+      else await api.sendMessage(m.chatId, m.text);
     } catch (err) {
       const retryAfter = err instanceof GrammyError ? err.parameters.retry_after : undefined;
       // shortcut: other failures are dropped; ticket 39 retries them and re-sends Targets.

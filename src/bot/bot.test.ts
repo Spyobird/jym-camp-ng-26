@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { createBot } from './bot.ts';
 import { decideName } from '../store/players.ts';
 import type { Player, Players } from '../store/players.ts';
+import type { Rounds } from '../store/rounds.ts';
+import type { Game, Outcome } from '../engine/round.ts';
 
 const JOIN_PROMPT =
   '🕶 The agency has been expecting you.\nWhat do they call you around camp? First name and surname initial, like "Sarah T".';
@@ -36,9 +38,26 @@ function memoryPlayers() {
   return { docs, players };
 }
 
+// In-memory stand-in for runCommand: runs the command on a fixed Round state with the Roster from the player docs.
+function memoryRounds(docs = new Map<string, Player>(), state: Omit<Game, 'roster'> = { participants: {} }) {
+  const outcomes: Outcome[] = [];
+  const rounds: Rounds = {
+    runCommand: async (command) => {
+      const roster = [...docs].filter(([, p]) => p.onRoster).map(([id, p]) => ({ id, name: p.name!, chatId: p.chatId, awaitingName: p.joinState === 'awaitingName' }));
+      outcomes.push(command({ ...state, roster }));
+      return outcomes.at(-1)!;
+    },
+    current: async () => {
+      throw new Error('not used by the bot');
+    },
+  };
+  return { outcomes, rounds };
+}
+
 // Runs updates through the real handlers; outgoing API calls are captured instead of sent to Telegram.
-function testBot(players = memoryPlayers().players) {
-  const bot = createBot('123:test', players);
+// The text '[Show my code]' taps the inline button instead of sending a message.
+function testBot(players = memoryPlayers().players, rounds = memoryRounds().rounds) {
+  const bot = createBot('123:test', players, rounds);
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Night Game', username: 'night_game_bot' } as typeof bot.botInfo;
   let calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
@@ -48,17 +67,13 @@ function testBot(players = memoryPlayers().players) {
   return async (from: number, text: string) => {
     calls = [];
     const command = text.startsWith('/') ? [{ type: 'bot_command' as const, offset: 0, length: text.split(' ')[0].length }] : undefined;
-    await bot.handleUpdate({
-      update_id: 1,
-      message: {
-        message_id: 1,
-        date: 0,
-        chat: { id: from, type: 'private', first_name: 'Ana' },
-        from: { id: from, is_bot: false, first_name: 'Ana' },
-        text,
-        entities: command,
-      },
-    });
+    const chat = { id: from, type: 'private' as const, first_name: 'Ana' };
+    const user = { id: from, is_bot: false, first_name: 'Ana' };
+    await bot.handleUpdate(
+      text === '[Show my code]'
+        ? { update_id: 1, callback_query: { id: 'cb1', from: user, chat_instance: 'c', data: 'code', message: { message_id: 1, date: 0, chat, text: 'Joined' } } }
+        : { update_id: 1, message: { message_id: 1, date: 0, chat, from: user, text, entities: command } },
+    );
     return calls;
   };
 }
@@ -160,4 +175,36 @@ it("after Ask again, another player's name is refused and the player keeps waiti
     { id: '1', name: 'Sarah T' },
     { id: '42', name: 'Ana L' },
   ]);
+});
+
+it('Show my code before any Round answers the button and refuses with the Roster name; /code does the same', async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players, memoryRounds(docs).rounds);
+  await send(42, '/start');
+  await send(42, 'Ana L');
+  const noRound = "🕶 No Round is running. You're on the books as Ana L.";
+  expect(await send(42, '[Show my code]')).toEqual([
+    { method: 'answerCallbackQuery', payload: { callback_query_id: 'cb1' } },
+    ...reply(42, noRound),
+  ]);
+  expect(await send(42, '/code')).toEqual(reply(42, noRound));
+});
+
+it('Show my code in play mints a code with a 22-character base64url token and sends nothing directly (the queue sends the photo)', async () => {
+  const { docs, players } = memoryPlayers();
+  const state = {
+    config: { currentRoundId: 'r1' },
+    round: { mode: 'Deathmatch', state: 'In play', ring: ['1', '42'] } as Game['round'],
+    participants: {},
+  };
+  const { outcomes, rounds } = memoryRounds(docs, state);
+  const send = testBot(players, rounds);
+  await send(42, '/start');
+  await send(42, 'Ana L');
+  expect(await send(42, '/code')).toEqual([]);
+  expect(await send(42, '[Show my code]')).toEqual([{ method: 'answerCallbackQuery', payload: { callback_query_id: 'cb1' } }]);
+  const tokens = outcomes.map((o) => ('code' in o ? o.code!.token : ''));
+  for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(tokens[0]).not.toBe(tokens[1]);
+  expect(outcomes[0]).toMatchObject({ code: { owner: '42', hitman: '1', round: 'r1', state: 'live' }, messages: [{ qr: `https://t.me/night_game_bot?start=${tokens[0]}` }] });
 });

@@ -105,45 +105,164 @@ body.tv {
   --ink: #f2f0ea;
   --muted: #8d8a94;
   --line: #26252c;
+  --panel: #16161b;
+  --gold: #f2c14e;
+  --alarm: #d92d20;
   color: var(--ink);
+  overflow: hidden;
 }
 
 .board {
   display: grid;
-  grid-template-columns: 3fr 1fr;
-  grid-template-rows: auto 1fr;
-  gap: 2vh 2vw;
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 3vh 3vw;
   height: 100vh;
-  padding: 3vh 3vw;
+  padding: 4vh 4vw;
 }
 
 .top-strip {
   grid-column: 1 / -1;
-  min-height: 6vh;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2vw;
+  padding-bottom: 2vh;
   border-bottom: 1px solid var(--line);
 }
 
+.mode {
+  font-size: 3.2vh;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.lost {
+  font-size: 2.4vh;
+  font-weight: 700;
+  padding: 0.4em 0.9em;
+  border-radius: 99px;
+  background: var(--alarm);
+  color: #fff;
+}
+
+/* Equal rows above and below the timer: an announcement never moves or shrinks it. */
 .main-area {
   display: grid;
-  grid-template-rows: 12vh auto 6vh;
-  align-content: center;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   justify-items: center;
+  text-align: center;
+  min-height: 0;
+}
+
+.announcement {
+  align-self: end;
+  max-height: 100%;
+  overflow: hidden;
+  padding-bottom: 3vh;
+}
+
+.announcement p {
+  margin: 0;
+  padding: 0.4em 0.9em;
+  border-radius: 0.4em;
+  font-size: 5vh;
+  font-weight: 800;
+  background: var(--ink);
+  color: var(--bg);
 }
 
 .timer {
-  font-size: 28vh;
+  font-size: 30vh;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   line-height: 1;
 }
 
+.timer.stopped {
+  color: var(--muted);
+}
+
 .caption {
-  font-size: 3vh;
+  align-self: start;
+  padding-top: 2vh;
+  font-size: 3.5vh;
   color: var(--muted);
 }
 
 .side-column {
-  padding-left: 2vw;
-  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.5vh;
+  min-height: 0;
+  padding: 3vh 2vw;
+  background: var(--panel);
+  border-radius: 2vh;
+}
+
+.round-left {
+  padding-bottom: 2vh;
+  border-bottom: 1px solid var(--line);
+  font-size: 2.6vh;
+  color: var(--muted);
+}
+
+.round-left .big {
+  display: block;
+  font-size: 8vh;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.side-column h2 {
+  display: flex;
+  align-items: center;
+  gap: 1vw;
+  font-size: 2.4vh;
+}
+
+.final {
+  padding: 0.15em 0.6em;
+  border: 1px solid var(--gold);
+  border-radius: 99px;
+  color: var(--gold);
+}
+
+.kills {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kills li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1vw;
+  padding: 0.9vh 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 3.6vh;
+}
+
+.kills li span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kills li span:last-child {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.no-kills {
+  margin: 0;
+  font-size: 2.6vh;
+  color: var(--muted);
 }
 
 /* HQ desk */

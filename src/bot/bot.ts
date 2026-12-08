@@ -1,14 +1,32 @@
+import { randomBytes } from 'node:crypto';
 import { Bot, InlineKeyboard } from 'grammy';
+import type { Context } from 'grammy';
+import { showMyCode } from '../engine/code.ts';
 import type { Players } from '../store/players.ts';
+import type { Rounds } from '../store/rounds.ts';
 import { askAgain, joined, joinPrompt, nameAcceptedAfterAskAgain, nameTaken } from './messages.ts';
 
 const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code');
 
-export function createBot(token: string, players: Players) {
+// A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
+export const newToken = () => randomBytes(16).toString('base64url');
+
+export function createBot(token: string, players: Players, rounds: Rounds) {
   const bot = new Bot(token);
 
   // Private chats only: a /start in a group would store the group as the player's chat.
   bot.use((ctx, next) => (ctx.chat?.type === 'private' ? next() : undefined));
+
+  // Show my code, from the button or /code. The photo goes out through the send queue; a refusal is a direct reply.
+  async function code(ctx: Context) {
+    const outcome = await rounds.runCommand((game) => showMyCode(game, String(ctx.from!.id), newToken(), Date.now(), ctx.me.username!)); // every bot has a username
+    if ('refusal' in outcome && outcome.refusal) await ctx.reply(outcome.refusal);
+  }
+  bot.command('code', code);
+  bot.callbackQuery('code', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await code(ctx);
+  });
 
   // A /start payload is a deep link (a scan), not a join. On the Roster already: no reply.
   bot.command('start', async (ctx) => {

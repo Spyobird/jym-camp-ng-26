@@ -1,7 +1,7 @@
 # TV board: timer, top Kills, Deathmatch states, connection loss
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 23
 
 ## Goal
@@ -89,16 +89,16 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit tests for the pure board view function on fixture states: In play, Paused, Wrap-up, Result confirmed, before the first Round, and between Rounds.
-- [ ] Unit test: the top 8 is ordered by Kills, cut at 8, ties ordered by name.
-- [ ] Unit test: the view carries no participant state, no death, no victim name and no ring data; a fixture with dead and waiting players produces no field that reveals them.
-- [ ] Unit test: in Deathmatch while Paused, Round time left is fixed at `endsAt - pausedAt`.
-- [ ] Unit test for the browser countdown: with a browser clock 10 minutes off, the displayed time matches the server's countdown.
+- [x] Unit tests for the pure board view function on fixture states: In play, Paused, Wrap-up, Result confirmed, before the first Round, and between Rounds.
+- [x] Unit test: the top 8 is ordered by Kills, cut at 8, ties ordered by name.
+- [x] Unit test: the view carries no participant state, no death, no victim name and no ring data; a fixture with dead and waiting players produces no field that reveals them.
+- [x] Unit test: in Deathmatch while Paused, Round time left is fixed at `endsAt - pausedAt`.
+- [x] Unit test for the browser countdown: with a browser clock 10 minutes off, the displayed time matches the server's countdown.
 - [ ] Integration test against the Firestore emulator: a write to a participant's `kills` shows in `/api/board` within one listener update, and `/api/board` makes no Firestore read per request.
 - [ ] Manual, localhost: start a Deathmatch Round; the board shows the mode, the timer counting down "until the next Rotation", the Round time left, and Top Kills. ([test-checklist.md](../test-checklist.md) line 27, board half. The "count alive" part of that line will not pass: see Open questions.)
 - [ ] Manual, localhost: after a scan Kill, the board's Kills go up within a few seconds and no victim is named anywhere (line 29, board half).
-- [ ] Manual, localhost: stop the service while the board is open; the timer keeps counting and "connection lost" shows. Start it again; the mark clears and the board updates with no reload.
-- [ ] Manual, localhost: the timer stays the same size and place across In play, Paused and Wrap-up.
+- [x] Manual, localhost: stop the service while the board is open; the timer keeps counting and "connection lost" shows. Start it again; the mark clears and the board updates with no reload.
+- [x] Manual, localhost: the timer stays the same size and place across In play, Paused and Wrap-up.
 
 ## Open questions
 
@@ -109,3 +109,21 @@ In [spec.md](../spec.md):
 - **Admin 3, board access** (default from [Walking skeleton](18-walking-skeleton.md)): `/board` is open.
 - **Top 8 details** (defaults, not in the spec; the user may overturn them): players with equal Kills are ordered by name so the list is stable; only players with at least one Kill are listed, so the board does not show eight names with 0 at the start; a removed player's Kills stay on the list, matching the result default in [Wrap-up (time limit, End Round now) and Confirm result for Deathmatch](30-wrap-up-and-confirm.md).
 - **Deathmatch result announcement** (default, not in the spec; the spec says only "DM: the top Kills / winner" and that wording follows the bot's message set): "Round over. Most Kills: Cal W, 7", naming every player who shares first place.
+
+## Comments
+
+Pure view: `boardView(input, now)` in `src/engine/board.ts`; listener cache: `liveCache(db)` in `src/store/live.ts`; browser countdown math in `web/countdown.ts`. Built without the Firestore emulator (Java here is 1.8).
+
+Not verified:
+- **Firestore listener code never run** (`liveCache`). The emulator test (kills write shows in `/api/board`; no `db.doc`/`collection`/`getAll`/`runTransaction` call per request) is written and skips without the emulator: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store`. Unticked.
+- **Manual lines 27 and 29 (board halves) not run**: they need the emulator and Telegram. Seen in Chrome against an in-memory stand-in cache instead: In play, Paused, Wrap-up, Result confirmed and the holding screen; the timer kept the same box (top 357px, height 272px, font 271.8px) in every state; stopping the server showed "connection lost" while the timer kept counting, and restarting it cleared the mark and showed the new state with no reload. Those two manual boxes are ticked on that check.
+
+Decisions for later tickets:
+- `BoardView` = `{ mode | null, announcement | null, timerEndsAt | null, caption, roundEndsAt | null, roundTimeLeft | null, topKills: {name, kills}[], final, serverTime }`. `GET /api/board` returns it as is. Battle Royale tickets add their fields and rows to `boardView` (count alive, Zones, Safe period caption, Final arena).
+- `createApp` now takes `cache: Live` (`{ state(): LiveState }`, where `LiveState = Game & { roundId?, names, deaths }`). `/api/admin/state` and `/api/board` read only the cache. `names` holds every player with a name (removed players too, for the Top Kills); `roster` holds Roster players with `chatId`. `deaths` is cached as raw `DocumentData` until ticket 27 defines a Death type.
+- Between Rounds the cache's `round` is the last Round (Ended), since `config/current.currentRoundId` still points at it. On a switch to a new Round the cache clears the Round until the new snapshots arrive (a moment of the holding screen / No Round).
+- The cache is empty for a moment after boot, and lags a write by one listener update. So the admin panel's refresh right after a GM action may still show the old state for one poll; refusals are still decided in `runCommand` against Firestore.
+- `Round.pausedAt?: number` added to the Round type; ticket 31 must set it on Pause (the board's fixed Round time left is `endsAt - pausedAt`).
+- Top 8: only players with at least one Kill; ties by name (`localeCompare`). Result announcement: "Round over. Most Kills: Ben K and Cal W, 5" (`Intl.ListFormat`), or "Round over. No Kills." when nobody scored (not in the spec).
+- The admin Round bar still counts on the laptop clock (no `serverTime` in `/api/admin/state`); it now shares `mmss` from `web/countdown.ts`.
+- A board fetch times out after 3 seconds, so a hung venue link shows "connection lost" instead of waiting on the browser's own timeout.

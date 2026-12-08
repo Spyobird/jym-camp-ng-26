@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { mmss } from './countdown.ts';
 
 type State = { roster: { id: string; name: string; state?: string }[] };
 
@@ -173,11 +174,6 @@ function HqDesk({ roster, refresh }: State & { refresh: () => void }) {
     </>
   );
 }
-
-const mmss = (ms: number) => {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
 
 // shortcut: counts down on this laptop's clock; a laptop clock that is off shows the countdown off by as much.
 function RoundBar({ round }: { round?: Round }) {
