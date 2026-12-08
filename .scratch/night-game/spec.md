@@ -477,7 +477,7 @@ For a player who missed the desk, could not scan, or was unlinked:
 
 1. On `/start` with no payload from an account that is not on the Roster, the bot sends the join prompt.
 2. Any text from an account not on the Roster is taken as a name and searched for on the Namelist. The bot keeps no conversation state: every step is either a fresh search or a button whose data names the entry.
-3. **Match rule**: an entry matches when its whole name, or any single word of it, starts with the typed text, ignoring case and with runs of spaces treated as one. "john", "John D" and "doe" all match "John Doe"; "ohn" and "Doe John" do not.
+3. **Match rule**: an entry matches when its whole name, or any single word of it, starts with the typed text, ignoring case and with runs of spaces treated as one. "john", "John D" and "doe" all match "John Doe"; "ohn" and "Doe John" do not. Typed text shorter than 3 characters matches nothing and gets the Too many matches reply, unless it is an entry's whole name, so one stray letter cannot flag half the Namelist (decided by the user, 2026-12-08).
 4. The bot answers by the matching **unclaimed** entries:
 
    | Unclaimed matches | Bot sends |

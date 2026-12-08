@@ -35,7 +35,7 @@ Rules are in [spec.md](../spec.md); vocabulary in [GLOSSARY.md](../../../GLOSSAR
 ### Name search (bot)
 
 - `/start` with no payload from an account not on the Roster: the Join prompt, reworded per the spec. No write: the bot keeps no join state.
-- Any text that is not a command, from an account not on the Roster, is a search. A pure function implements the spec's match rule (whole name or any word starts with the typed text, ignoring case, runs of spaces as one) on the live cache's Namelist. The bot gets the cache (`createBot` gains it; reorder `src/main.ts` so the cache exists first). Answer per the table in Join flow, Name search: one unclaimed match → Is this you?; two to eight → Which one is you? with `pick:<entryId>` buttons; more than eight → Too many matches; only claimed matches → Already claimed, and flag every claimed match (one transaction); none → No match.
+- Any text that is not a command, from an account not on the Roster, is a search. A pure function implements the spec's match rule (whole name or any word starts with the typed text, ignoring case, runs of spaces as one) on the live cache's Namelist. The bot gets the cache (`createBot` gains it; reorder `src/main.ts` so the cache exists first). Answer per the table in Join flow, Name search: one unclaimed match → Is this you?; two to eight → Which one is you? with `pick:<entryId>` buttons; more than eight → Too many matches; only claimed matches → Already claimed, and flag every claimed match (one transaction); none → No match. Typed text shorter than 3 characters gets the Too many matches reply and flags nothing, unless it is an entry's whole name (decided by the user, 2026-12-08; spec, Match rule).
 - Is this you?: the entry's name last, with `yes:<entryId>` and `no` buttons. In this ticket it is sent by name only; [Target photos](47-target-photos-and-kill-split.md) adds the photo.
 - `pick:<entryId>` → Is this you? for that entry. `yes:<entryId>` → the claim above. `no` → Said no. Every join button from an account on the Roster → Already on the Roster. Answer the callback query first, as the `code` handler does.
 - Accounts on the Roster: `/start` with no payload and typed text still get no reply (default from ticket 21).
@@ -87,6 +87,7 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
+- [ ] Unit test: "jo" gets Too many matches and flags nothing; "jo" still matches an entry named exactly "Jo".
 - [ ] Unit test, match rule: "john", "John D" and "doe" match "John Doe"; "ohn" and "Doe John" do not; extra spaces in the typed text are ignored.
 - [ ] Unit test, search answer: one, two, eight, nine, only-claimed and no matches give the right reply; claimed entries are never offered.
 - [ ] Unit test, claim decision: unclaimed entry and new account → claimed with `joinRound`'s reply; entry claimed by another → Already claimed and one flag; account on the Roster → Already on the Roster with its name; unknown entry → Bad entry.
