@@ -1,7 +1,7 @@
 # Update the test checklist for the Namelist and photos
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -58,12 +58,16 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Section 2 has no line about typing a free name, "Name already taken" or Rename.
-- [ ] Every item of the spec's Local dev rehearsal list 1 to 5 has a checklist line.
-- [ ] Each new line names the action and the expected result.
-- [ ] Tickets 33, 40 and 41 each have a dated comment mapping old line numbers to new ones.
+- [x] Section 2 has no line about typing a free name, "Name already taken" or Rename.
+- [x] Every item of the spec's Local dev rehearsal list 1 to 5 has a checklist line.
+- [x] Each new line names the action and the expected result.
+- [x] Tickets 33, 40 and 41 each have a dated comment mapping old line numbers to new ones.
 
 ## Open questions
 
 - **Lock-screen photo preview** (spec Open questions, bot 19): does not block; the line checks it.
 - **Photo consent** (Namelist and photos 1): does not block; use test accounts' own photos for the rehearsal.
+
+## Comments
+
+2026-12-08: checklist updated (doc only). Section 2 runs as one story: photos on A's (camera) and B's (library) entries, C's left without one so the no-photo lines (Is this you? by name, Target by name only) have a subject; A joins by the join link, B by name search, C tries several/too-many/no-match searches and A's join link (Already claimed, flag) before claiming its own entry; Ask again is pressed on B, who reclaims. The CSV must hold A's, B's and C's names. Line numbers mapped in comments on 33, 40 and 41; section 1 keeps its numbers. Nothing run against the build.

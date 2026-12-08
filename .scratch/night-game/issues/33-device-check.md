@@ -70,3 +70,5 @@ In [spec.md](../spec.md):
 ## Comments
 
 2026-12-08: scope change from [42](42-test-checklist-namelist-and-photos.md) and [47](47-target-photos-and-kill-split.md): the lock-screen line now also checks that a Target's photo does not show. Run that part once 47 is built (or in [48](48-registration-day-and-after-camp.md), step 5); checklist line numbers shift with 42.
+
+2026-12-08: checklist line numbers after [42](42-test-checklist-namelist-and-photos.md): lines 11, 12, 13 and 14 keep their numbers. Line 14 now reads "a Target message with a photo … neither the name nor the photo shows".

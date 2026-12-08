@@ -78,3 +78,5 @@ In [spec.md](../spec.md):
 ## Comments
 
 2026-12-08: scope change from [42](42-test-checklist-namelist-and-photos.md) to [47](47-target-photos-and-kill-split.md): section 2 becomes Namelist and joining (CSV import, desk photo, join link, name search, claim flags, Ask again as a Remove) and sections 3 to 5 gain photo lines. Also blocked by 42 to 47; 42 maps the old line numbers in this ticket to the new ones.
+
+2026-12-08: checklist line numbers after [42](42-test-checklist-namelist-and-photos.md): section 2 lines 18 to 21 are replaced by lines 18 to 29 (Namelist and joining). Section 3: 27 → 35, 28 → 36, 29 to 45 → 38 to 54 (so 40 → 49, 42 → 51, 43 → 52, 44 → 53, 45 → 54, and "28 to 43" → "36 to 52"); new line 37 (photo retake). Section 4: 49 → 58, 51 to 57 → 60 to 66 (51 → 60, 52 → 61, 53 → 62, 54 → 63, 55 → 64, 56 → 65, 57 → 66). Section 5: 63 to 68 → 72 to 77; new line 78 (desk photo over mobile data). Acceptance range becomes lines 18 to 29, 35 to 54, 58 to 66, 72 to 78. Lines 51 and 63 now read "a new account claims an entry mid-Round": the fourth account needs an unclaimed Namelist entry (Add entry one).
