@@ -38,5 +38,5 @@ export function enterDeath(
   const dead = game.roster.find((p) => p.id === playerId)?.name ?? game.names?.[playerId] ?? '';
   const kill = puller && kills ? [{ playerId: puller.id, roundId: outcome.roundId, chatId: puller.chatId, text: killAtHq(dead, kills) }] : [];
   // Default, not in the spec (Open questions, bot 12): a puller who is also the current Hitman reads the Kill before the Inherited Target.
-  return stopAtLastAlive(game, { ...outcome, messages: [...messages.filter((m) => m.playerId === playerId), ...kill, ...messages.filter((m) => m.playerId !== playerId)] });
+  return stopAtLastAlive(game, { ...outcome, messages: [...messages.filter((m) => m.playerId === playerId), ...kill, ...messages.filter((m) => m.playerId !== playerId)] }, at);
 }

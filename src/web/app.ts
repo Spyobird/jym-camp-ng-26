@@ -19,6 +19,7 @@ import type { Death } from '../engine/round.ts';
 import { pause, resume } from '../engine/pause.ts';
 import { removePlayer } from '../engine/roster.ts';
 import { closeZoneEarly, holdZone } from '../engine/zones.ts';
+import { startFinalArena, undoStartFinalArena } from '../engine/safePeriod.ts';
 import { countdownEnd } from '../engine/clock.ts';
 import { availableControls } from '../engine/controls.ts';
 import { panelState } from '../engine/phase.ts';
@@ -105,7 +106,7 @@ export function createApp({
         pausedAt: live.pausedAt ?? null, // the Deathmatch time left stays at endsAt - pausedAt while Paused
         zones: live.zones, // Battle Royale: each Zone's closing Rotation and the Rotations it was warned and closed on
       },
-      controls: Object.keys(availableControls(state, live?.mode ?? 'Deathmatch', { arenaPending: false, returnedRotationFired: false })),
+      controls: Object.keys(availableControls(state, live?.mode ?? 'Deathmatch', { arenaPending: live?.arenaRequestedAt != null, returnedRotationFired: false })),
       lastSettings: config?.lastSettings ?? {},
       // until the next Start: the Deathmatch ranking, or the Battle Royale winner's name (null: no winner)
       lastResult: round?.state !== 'Ended' || !round.result ? undefined : Array.isArray(round.result) ? round.result : { winner: round.result.winnerId && (names[round.result.winnerId] ?? '') },
@@ -146,6 +147,17 @@ export function createApp({
 
   app.post('/api/admin/hold-zone', async (c) => {
     const outcome = await rounds.runCommand(holdZone);
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  // Start Final arena sets the pending trigger; its undo is refused while the living count holds the count trigger.
+  app.post('/api/admin/start-final-arena', async (c) => {
+    const outcome = await rounds.runCommand((game) => startFinalArena(game, Date.now()));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  app.post('/api/admin/undo-start-final-arena', async (c) => {
+    const outcome = await rounds.runCommand(undoStartFinalArena);
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 
@@ -201,7 +213,7 @@ export function createApp({
 
   // Remove: off the Roster at once, in any state; an In-ring player's ring is repaired as at a death, with no Kill.
   app.post('/api/admin/players/:id/remove', async (c) => {
-    const outcome = await rounds.runCommand((game) => removePlayer(game, c.req.param('id')));
+    const outcome = await rounds.runCommand((game) => removePlayer(game, c.req.param('id'), Date.now()));
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 

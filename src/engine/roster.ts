@@ -16,7 +16,7 @@ export function joinRound(round: Round | undefined, participant: Participant | u
 
 // Remove, any time and in any player state: off the Roster with any name wait cleared, the participant (if any) removed,
 // and an In-ring player's ring repaired as at a death, with no death record and no Kill.
-export function removePlayer(game: Game, playerId: string): Outcome {
+export function removePlayer(game: Game, playerId: string, now: number): Outcome {
   const player = game.roster.find((p) => p.id === playerId);
   if (!player) return { refusal: 'Not on the Roster.' };
   const roundId = game.config?.currentRoundId ?? '';
@@ -24,9 +24,9 @@ export function removePlayer(game: Game, playerId: string): Outcome {
   const participants: Record<string, Partial<Participant>> = game.participants[playerId] ? { [playerId]: { state: 'removed' } } : {};
   const messages: Outbound[] = [{ playerId, roundId, chatId: player.chatId, text: removedFromRoster() }];
   const outcome = { roundId, players: { [playerId]: { onRoster: false, joinState: 'removed' as const } }, participants, messages };
-  if (!round?.ring.includes(playerId)) return stopAtLastAlive(game, outcome); // a Waiting player was living too
+  if (!round?.ring.includes(playerId)) return stopAtLastAlive(game, outcome, now); // a Waiting player was living too
 
   const { ring, messages: inherited } = repairRing(game, playerId, participants);
   messages.push(...inherited);
-  return stopAtLastAlive(game, { ...outcome, round: { ring } });
+  return stopAtLastAlive(game, { ...outcome, round: { ring } }, now);
 }

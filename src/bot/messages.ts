@@ -52,6 +52,9 @@ export const zoneWarning = (zones: string[]) => `⚠️ ${listed(zones)} ${zones
 export const zoneClosure = (zones: string[], stillOpen: string[]) =>
   `⛔ ${listed(zones)} ${zones.length > 1 ? 'are' : 'is'} closed. ${stillOpen.length ? `Still open: ${stillOpen.join(', ')}.` : 'No Zones left open.'}`;
 
+export const safePeriod = (arenaName: string) =>
+  `⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the ${arenaName}: the Final arena is next.`;
+
 export const newTarget = (target: string) => `🎯 New Target\n${target}`;
 
 export const inheritedTarget = (target: string) => `🎯 Your last Target is already down. New Target\n${target}`;

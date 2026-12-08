@@ -117,6 +117,10 @@ function Admin() {
           </ol>
           {state.controls.includes('Close Zone early') && <ConfirmControl label="Close Zone early" path="close-zone-early" refresh={refresh} />}
           {state.controls.includes('Hold Zone') && <ConfirmControl label="Hold Zone" path="hold-zone" refresh={refresh} />}
+          {state.controls.includes('Start Final arena') && (
+            <ConfirmControl label="Start Final arena" question="Start the Final arena? The Safe period starts at the next Rotation." path="start-final-arena" refresh={refresh} />
+          )}
+          {state.controls.includes('Undo Start Final arena') && <ConfirmControl label="Undo Start Final arena" path="undo-start-final-arena" refresh={refresh} />}
         </section>
       )}
       <section className="area">

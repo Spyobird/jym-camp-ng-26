@@ -1,7 +1,7 @@
 # Final arena triggers and the Safe period
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 31, 36
 
 ## Goal
@@ -93,16 +93,16 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: the count trigger sets the pending flag at once when a death or Remove brings the living count to the trigger number; the Safe period starts at the next tick, not before.
-- [ ] Unit test: Start Final arena sets the flag; undo clears it; undo while the count condition holds leaves it set.
-- [ ] Unit test: a Revive that lifts the count above the trigger number leaves a pending trigger set.
-- [ ] Unit test for the schedule trigger, per the user's answer to Engine 3.
-- [ ] Unit test: the Safe period tick closes every open Zone with no Zone lines, sends one Safe period message to everyone including NPCs, and sends no Target.
-- [ ] Unit test: with the trigger pending, the living count reaching one enters Wrap-up and no Safe period starts.
-- [ ] Unit test: the living count reaching one during the Safe period enters Wrap-up.
-- [ ] Unit test: Pause in the Safe period, Resume at `R`: `anchorAt = R`, `anchorRotation = n`, no reshuffle; the next tick is `n + 1` at `R + 5 min`.
-- [ ] Unit test: a collapsed tick with the trigger pending starts the Safe period.
-- [ ] Unit test for the board view's Safe period row.
+- [x] Unit test: the count trigger sets the pending flag at once when a death or Remove brings the living count to the trigger number; the Safe period starts at the next tick, not before.
+- [x] Unit test: Start Final arena sets the flag; undo clears it; undo while the count condition holds leaves it set.
+- [x] Unit test: a Revive that lifts the count above the trigger number leaves a pending trigger set.
+- [x] Unit test for the schedule trigger, per the user's answer to Engine 3.
+- [x] Unit test: the Safe period tick closes every open Zone with no Zone lines, sends one Safe period message to everyone including NPCs, and sends no Target.
+- [x] Unit test: with the trigger pending, the living count reaching one enters Wrap-up and no Safe period starts.
+- [x] Unit test: the living count reaching one during the Safe period enters Wrap-up.
+- [x] Unit test: Pause in the Safe period, Resume at `R`: `anchorAt = R`, `anchorRotation = n`, no reshuffle; the next tick is `n + 1` at `R + 5 min`.
+- [x] Unit test: a collapsed tick with the trigger pending starts the Safe period.
+- [x] Unit test for the board view's Safe period row.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 55: when the Safe period starts, nobody has a Target and scans are refused on both phones; the board shows the Safe period row.
 - [ ] Manual: press Start Final arena, undo it, press it again; the Safe period starts at the next tick.
 
@@ -114,3 +114,15 @@ In [spec.md](../spec.md):
 - **Engine 6, Revive during the Safe period** (build to the spec's reading): the player is Waiting, counts toward the living count, and is a survivor when the Final arena starts; no Target. Note for the user: the settled Revive message ends "Target arrives at the next Rotation", which is untrue here because the next Rotation starts the Final arena. Default: send it as written; the user may want a variant.
 - **Engine 2, a Safe period due during an outage** (default): the collapsed tick starts the Safe period if the trigger was pending.
 - **Bot 14, Resume after a Pause in the Safe period** (default): everyone gets `▶️ Back on.` only; the Safe period message is not repeated.
+
+## Comments
+
+- **Engine 3 was not answered when this was built.** Built reading: the Safe period starts on the last Zone's closing tick itself (`due >= lastZone.closesOnRotation`), that closure folded into the Safe period message. The other reading is a one-line change in `safePeriodStarts` (`src/engine/safePeriod.ts`): test `last.closed !== null` instead, so the closure goes out normally and the Safe period starts one tick later. The schedule is not a pending flag: nothing is written before the tick, so Undo never applies to it.
+- New: `src/engine/safePeriod.ts` with `safePeriodStarts(round, due)`, `startSafePeriod(game, due)` (used by `rotationStep` step 2, which then skips the Zone events and step 3), `startFinalArena(game, now)`, `undoStartFinalArena(game)`. Routes `POST /api/admin/start-final-arena` and `/api/admin/undo-start-final-arena`; panel buttons in the Zones area. `/api/admin/state` now passes `arenaPending` to `availableControls`.
+- Round fields: `arenaRequestedAt?: number | null`, `scoreboardFrozen?: boolean` (board `final` is `Ended || scoreboardFrozen`, so it stays through the Final arena and Wrap-up). Message: `safePeriod(arenaName)`.
+- Count trigger lives in `stopAtLastAlive(game, outcome, now)` (now takes `now`; `removePlayer(game, playerId, now)` too). Set only when the write actually lowers the living count to or below the trigger number, In play or Paused from play, and not already pending. It is also set on the death that reaches last alive, so a Revive that reopens that Wrap-up starts the Safe period at the reopen tick (the trigger is still pending).
+- Undo while the count condition holds is a refusal ("the Final arena stays on"), writing nothing. Start Final arena pressed again while pending is refused.
+- Resume from a Safe period: state Safe period, `anchorAt = R`, `anchorRotation = n`, everyone `▶️ Back on.` only, no Rotation step.
+- Revive in the Safe period: unchanged from ticket 29/35 (Waiting, living, no Target, joins the ring at the next step); the Revive message still says "Target arrives at the next Rotation" (engine 6 note).
+- Ticket 38: the tick from Safe period still runs `rotationStep` as before (Waiting join, no Targets, `zoneStep` a no-op); the Final arena start is yours. The `Start Final arena` button stays shown next to Undo while pending (pressing it is refused).
+- Not verified: the two manual lines (localhost), and the new routes and panel buttons (no app test).

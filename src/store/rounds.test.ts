@@ -131,7 +131,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Remove and a scan of the same
 
   const now = Date.now();
   await Promise.all([
-    rounds.runCommand((game) => removePlayer(game, owner)),
+    rounds.runCommand((game) => removePlayer(game, owner, Date.now())),
     rounds.runCommand((game) => scan(game, { scannerId: hitman, scannerChatId: Number(hitman), tapAt: now, now }), token),
   ]);
 

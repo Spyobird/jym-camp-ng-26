@@ -7,6 +7,7 @@ import { panelState } from './phase.ts';
 import type { Mode, Phase } from './phase.ts';
 import { newAssignments, reshuffle, targetOf, updateRecentHitmen } from './ring.ts';
 import type { RecentHitman } from './ring.ts';
+import { safePeriodStarts, startSafePeriod } from './safePeriod.ts';
 import { withZoneLines, zoneStep } from './zones.ts';
 
 // Battle Royale settings: Zones in list order, the living count that triggers the Final arena, the arena's name.
@@ -28,6 +29,8 @@ export type Round = Phase & {
   pausedAt?: number | null; // set while Paused (ticket 31); null once cleared
   ring: string[];
   zones?: ZoneState[]; // Battle Royale only
+  arenaRequestedAt?: number | null; // Battle Royale: the pending Final arena trigger (count or button); null once cleared
+  scoreboardFrozen?: boolean; // set when the Safe period starts: the board marks Top Kills "final"
   result?: ResultLine[] | { winnerId: string | null }; // fixed at Confirm result: the Deathmatch ranking, or the Battle Royale winner (null: none)
 };
 
@@ -155,12 +158,13 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
   for (const id of joiners) participants[id] = { state: 'alive' };
   let ring = [...round.ring, ...joiners];
 
-  // 2. Battle Royale events due at this Rotation: Zone closures and warnings; the Safe period goes here too (ticket 37).
-  const zones = round.zones && zoneStep(round.zones, due);
+  // 2. Battle Royale events due at this Rotation: the Safe period's start (in place of the Zone events), or Zone closures and warnings.
+  const safe = safePeriodStarts(round, due) ? startSafePeriod(game, due) : undefined;
+  const zones = safe ? undefined : round.zones && zoneStep(round.zones, due);
 
   // 3. Only Playing holds Targets; in other phases the ring keeps its membership and nobody is sent a Target.
   const messages: Outbound[] = [];
-  if (round.state === 'In play') {
+  if (round.state === 'In play' && !safe) {
     const previousTargets: Record<string, string> = {};
     for (const id of round.ring) {
       const target = targetOf(round.ring, id);
@@ -176,8 +180,8 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
 
   return {
     roundId,
-    round: { currentRotation: due, ring, ...(zones && { zones: zones.zones }) },
+    round: { currentRotation: due, ring, ...(zones && { zones: zones.zones }), ...safe?.round },
     participants,
-    messages: withZoneLines(messages, zones?.lines ?? [], game, roundId),
+    messages: safe?.messages ?? withZoneLines(messages, zones?.lines ?? [], game, roundId),
   };
 }

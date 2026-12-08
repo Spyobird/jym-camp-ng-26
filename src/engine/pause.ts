@@ -17,10 +17,16 @@ export function pause(game: Game, now: number): Outcome {
 }
 
 // Resume from a Pause that interrupted play: a Deathmatch time limit moves by the paused time, then a fresh Rotation.
-// Resume from a Safe period (replayed as Rotation n) is ticket 37's.
+// From a Safe period started at Rotation n: it restarts as a full Rotation n at now, with no Rotation step, and everyone
+// gets the Resume message only (spec Open questions, bot 14, default). The Final arena is due at the tick after.
 export function resume(game: Game, now: number, rng: () => number): Outcome {
   const round = game.round;
-  if (round?.state !== 'Paused' || round.pausedFrom !== 'In play' || round.pausedAt == null) return notOffered(game);
+  if (round?.state !== 'Paused' || round.pausedAt == null) return notOffered(game);
+  if (round.pausedFrom === 'Safe period') {
+    const roundId = game.config!.currentRoundId!;
+    const grid = resumeAnchors('Safe period', round.currentRotation, now);
+    return { roundId, round: { state: 'Safe period', pausedAt: null, ...grid }, messages: game.roster.map((p) => ({ playerId: p.id, roundId, chatId: p.chatId, text: backOn() })) };
+  }
   const endsAt = round.endsAt === undefined ? {} : { endsAt: resumeEndsAt(round.endsAt, round.pausedAt, now) };
   return freshRotation(game, { pausedAt: null, ...endsAt }, now, rng);
 }

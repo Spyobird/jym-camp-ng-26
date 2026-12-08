@@ -1,8 +1,9 @@
+import { safePeriod } from '../bot/messages.ts';
 import { countdownEnd } from './clock.ts';
 import { killsOf } from './death.ts';
 import { livingCount } from './living.ts';
 import type { Mode } from './phase.ts';
-import type { Death, Participant, Round, ZoneState } from './round.ts';
+import type { BattleRoyaleSettings, Death, Participant, Round, ZoneState } from './round.ts';
 
 // What the board is computed from: the cached current Round (Ended between Rounds), its participants and deaths,
 // every player's name.
@@ -15,7 +16,7 @@ export type BoardView = {
   zones: { name: string; closed: boolean; next: boolean }[] | null; // Battle Royale: the Zone list in order
   announcement: string | null;
   timerEndsAt: number | null; // the countdown end; null when the clock is stopped
-  caption: 'until the next Rotation' | 'clock stopped';
+  caption: 'until the next Rotation' | 'until the Final arena' | 'clock stopped';
   roundEndsAt: number | null; // Deathmatch In play: counts down
   roundTimeLeft: number | null; // Deathmatch Paused: fixed
   countAlive: string | null; // Battle Royale until Ended: "23 of 40 alive", of the players In ring at Start
@@ -67,31 +68,33 @@ function zoneAnnouncement(round: Round) {
   return parts.length ? parts.join('. ') : null;
 }
 
-// Safe period and Final arena rows are added by tickets 37 and 38.
+// The Final arena row is added by ticket 38.
 export function boardView(input: BoardInput, now: number): BoardView {
   const { round } = input;
   const kills = ranked(input);
   const running = round?.state === 'In play';
+  const safe = round?.state === 'Safe period';
   const dm = round?.mode === 'Deathmatch';
   const announcement =
     round?.state === 'Paused' ? 'PAUSED'
     : round?.state === 'Wrap-up' ? 'Round over, results soon'
     : round?.state === 'Ended' ? (dm ? deathmatchResult(kills) : battleRoyaleResult(input))
     : running ? zoneAnnouncement(round)
+    : safe ? safePeriod((round.settings as BattleRoyaleSettings).arenaName).replace(/^⚠️ /, '') // the bot's line without its emoji
     : null;
   return {
     mode: round?.mode ?? null,
     // next: the next Zone to close, highlighted while its warning is out.
     zones: round?.zones?.map((z) => ({ name: z.name, closed: z.closed !== null, next: z.closed === null && z.warned !== null })) ?? null,
     announcement,
-    timerEndsAt: running ? countdownEnd(round) : null,
-    caption: running ? 'until the next Rotation' : 'clock stopped',
+    timerEndsAt: running || safe ? countdownEnd(round) : null,
+    caption: running ? 'until the next Rotation' : safe ? 'until the Final arena' : 'clock stopped',
     roundEndsAt: dm && running ? round.endsAt! : null,
     roundTimeLeft: dm && round.state === 'Paused' && round.pausedAt != null ? round.endsAt! - round.pausedAt : null,
     // In Battle Royale only Start makes participants, so their number is the count In ring at Start.
     countAlive: round?.mode === 'Battle Royale' && round.state !== 'Ended' ? `${livingCount(input.participants)} of ${Object.keys(input.participants).length} alive` : null,
     topKills: kills.slice(0, 8),
-    final: round?.state === 'Ended',
+    final: round?.state === 'Ended' || !!round?.scoreboardFrozen,
     serverTime: now,
   };
 }

@@ -91,9 +91,9 @@ it('the living count: deaths and Removes lower it, Revive raises it at once; Not
   g = apply(g, reviveAndReopen(g, '1', NOW, Math.random));
   expect(livingCount(g.participants)).toBe(3);
   expect(g.participants['1'].state).toBe('waiting');
-  g = apply(g, removePlayer(g, '1')); // a Waiting player counts too
+  g = apply(g, removePlayer(g, '1', NOW)); // a Waiting player counts too
   expect(livingCount(g.participants)).toBe(2);
-  g = apply(g, removePlayer(g, '5')); // Not in this Round: nothing changes
+  g = apply(g, removePlayer(g, '5', NOW)); // Not in this Round: nothing changes
   expect(livingCount(g.participants)).toBe(2);
 });
 
@@ -121,12 +121,12 @@ it('the same death in the Final arena does not end play', () => {
   const recorded = recordDeath(g, { playerId: '2', pullerId: null, source: 'arena', at: NOW });
   if ('refusal' in recorded) throw new Error(recorded.refusal);
   const { kills: _k, hitmanId: _h, inheritedTargetId: _t, ...outcome } = recorded;
-  expect(stopAtLastAlive(g, outcome)).toEqual(outcome);
+  expect(stopAtLastAlive(g, outcome, NOW)).toEqual(outcome);
 });
 
 it('a Remove of the second-last living player enters Wrap-up; the removed player is not sent the Wrap-up message', () => {
   const g = game({ round: round({ ring: ['1', '2'] }), participants: { '1': p('alive'), '2': p('alive'), '3': p('dead'), '4': p('dead') } });
-  const outcome = removePlayer(g, '2');
+  const outcome = removePlayer(g, '2', NOW);
   expect(apply(g, outcome).round).toMatchObject({ state: 'Wrap-up', wrapUpReason: 'last alive', ring: ['1'] });
   expect(texts(outcome).filter(([, text]) => text === wrapUp())).toEqual(everyone(wrapUp(), ['1', '3', '4', '5']));
 });

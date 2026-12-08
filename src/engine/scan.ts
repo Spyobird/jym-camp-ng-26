@@ -44,5 +44,5 @@ export function scan(
   // If a Pause or Rotation holds the inherited Target back, the Kill line still goes out on its own.
   const withTarget = inherited ? { targetRotation: round.currentRotation, textIfHeld: killByScan(owner!.name, kills!) } : {};
   const kill = { ...scanner(killByScan(owner!.name, kills!, inherited)), ...withTarget };
-  return stopAtLastAlive(game, { ...outcome, code: { ...code, state: 'used' }, messages: [...outcome.messages, kill] });
+  return stopAtLastAlive(game, { ...outcome, code: { ...code, state: 'used' }, messages: [...outcome.messages, kill] }, now);
 }
