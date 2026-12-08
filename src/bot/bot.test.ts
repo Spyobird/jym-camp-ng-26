@@ -23,6 +23,15 @@ function memoryPlayers() {
       return decision;
     },
     roster: async () => [...docs].filter(([, p]) => p.onRoster).map(([id, p]) => ({ id, name: p.name! })),
+    rename: async () => {
+      throw new Error('not used by the bot');
+    },
+    askAgain: async (userId) => {
+      const player = docs.get(userId);
+      if (!player?.onRoster) return undefined;
+      docs.set(userId, { ...player, joinState: 'awaitingName' });
+      return player.chatId;
+    },
   };
   return { docs, players };
 }
@@ -122,4 +131,33 @@ it('/start with a payload, typed text before /start, and a command while awaitin
   await send(42, '/start');
   expect(await send(42, '/code')).toEqual([]);
   expect(docs.get('42')?.onRoster).toBe(false);
+});
+
+it('after Ask again, retyping the same name is accepted with the confirmation, sent only to that player', async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players);
+  await send(42, '/start');
+  await send(42, 'Ana L');
+  expect(await players.askAgain('42')).toBe(42);
+  expect(docs.get('42')).toMatchObject({ name: 'Ana L', onRoster: true, joinState: 'awaitingName' });
+  expect(await send(42, '/start')).toEqual([]); // on the Roster: no reply; the typed text is the name
+  expect(await send(42, ' ana  l ')).toEqual(reply(42, "🕶 Got it. You're on the books as ana  l."));
+  expect(docs.get('42')).toMatchObject({ name: 'ana  l', nameKey: 'anal', onRoster: true, joinState: 'joined' });
+});
+
+it("after Ask again, another player's name is refused and the player keeps waiting under the old name", async () => {
+  const { docs, players } = memoryPlayers();
+  const send = testBot(players);
+  await send(1, '/start');
+  await send(1, 'Sarah T');
+  await send(42, '/start');
+  await send(42, 'Ana L');
+  await players.askAgain('42');
+  expect(await send(42, 'SARAH T')).toEqual(reply(42, '🕶 We already have a Sarah T on file. Give me your name again, with your full surname.'));
+  expect(await send(42, '  ')).toEqual(reply(42, "🕶 HQ can't read your file. Give me your name again: first name and surname initial."));
+  expect(docs.get('42')).toMatchObject({ name: 'Ana L', onRoster: true, joinState: 'awaitingName' });
+  expect(await players.roster()).toEqual([
+    { id: '1', name: 'Sarah T' },
+    { id: '42', name: 'Ana L' },
+  ]);
 });

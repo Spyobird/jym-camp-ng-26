@@ -5,11 +5,14 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import type { Firestore } from '@google-cloud/firestore';
 import { readConfigCurrent } from '../store/config.ts';
 import type { Players } from '../store/players.ts';
+import { askAgain } from '../bot/messages.ts';
 
 const SESSION_SECONDS = 24 * 60 * 60;
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
-export function createApp({ adminPasscode, db, players }: { adminPasscode: string; db: Firestore; players: Players }) {
+type Send = (chatId: number, text: string) => Promise<unknown>;
+
+export function createApp({ adminPasscode, db, players, send }: { adminPasscode: string; db: Firestore; players: Players; send: Send }) {
   const app = new Hono();
 
   app.post('/api/login', async (c) => {
@@ -35,6 +38,23 @@ export function createApp({ adminPasscode, db, players }: { adminPasscode: strin
   });
   // What the admin panel shows. shortcut: reads Firestore on every poll; ticket 25's listener cache replaces it.
   app.get('/api/admin/state', async (c) => c.json({ roster: await players.roster() }));
+
+  // Rename: refused for an empty name or another Roster player's name; messages nobody.
+  app.post('/api/admin/players/:id/rename', async (c) => {
+    const { name } = await c.req.json().catch(() => ({}));
+    const check = await players.rename(c.req.param('id'), typeof name === 'string' ? name : '');
+    if (check.result === 'ignored') return c.json({ error: 'Not on the Roster.' }, 404);
+    if (check.result === 'empty') return c.json({ error: 'Type a name.' }, 400);
+    if (check.result === 'taken') return c.json({ error: `${check.holder} already has that name.` }, 409);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/admin/players/:id/ask-again', async (c) => {
+    const chatId = await players.askAgain(c.req.param('id'));
+    if (chatId === undefined) return c.json({ error: 'Not on the Roster.' }, 404);
+    await send(chatId, askAgain());
+    return c.json({ ok: true });
+  });
 
   app.get('/health', async (c) => {
     await readConfigCurrent(db);

@@ -210,3 +210,42 @@ body.tv {
 .roster tbody tr:hover {
   background: var(--bg);
 }
+
+.notice {
+  margin: 0;
+  color: var(--accent);
+}
+
+.rename {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.rename input {
+  flex: 1;
+  min-width: 6rem;
+}
+
+.rename input,
+.rename button,
+.actions button {
+  font: inherit;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.actions button + button {
+  margin-left: 0.4rem;
+}
+
+.rename button,
+.actions button {
+  cursor: pointer;
+}

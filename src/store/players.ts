@@ -11,29 +11,39 @@ export type Player = {
   joinedAt?: Timestamp;
 };
 
+export type NameCheck = { result: 'empty' } | { result: 'taken'; holder: string } | { result: 'accepted'; name: string; nameKey: string };
+
+// askedAgain: the player is on the Roster already and is retyping after Ask again.
 export type NameDecision =
   | { result: 'ignored' } // not awaiting a name, e.g. a re-delivered old update
-  | { result: 'empty' }
-  | { result: 'taken'; holder: string }
-  | { result: 'accepted'; name: string; nameKey: string };
+  | (NameCheck & { askedAgain: boolean });
 
 export type Players = {
   // Sets the account to awaiting a name; false (and no write) when it is already on the Roster.
   startJoin(userId: string, chatId: number): Promise<boolean>;
   submitName(userId: string, typed: string): Promise<NameDecision>;
   roster(): Promise<{ id: string; name: string }[]>;
+  // A GM's rename; 'ignored' when the player is not on the Roster.
+  rename(userId: string, typed: string): Promise<NameCheck | { result: 'ignored' }>;
+  // Sets a Roster player to awaiting a name, keeping them on the Roster; their chatId, or undefined when not on the Roster.
+  askAgain(userId: string): Promise<number | undefined>;
 };
 
 export const nameKey = (name: string) => name.replace(/\s/g, '').toLowerCase();
 
-// The join rules, given the player and any players whose nameKey may match.
-export function decideName(userId: string, typed: string, player: Player | undefined, others: (Player & { id: string })[]): NameDecision {
-  if (player?.joinState !== 'awaitingName') return { result: 'ignored' };
+// The uniqueness rule for every way a name is set: trimmed, not empty, no other Roster player's nameKey.
+export function checkName(userId: string, typed: string, others: (Player & { id: string })[]): NameCheck {
   const name = typed.trim();
   if (!name) return { result: 'empty' };
   const key = nameKey(name);
   const holder = others.find((p) => p.id !== userId && p.onRoster && p.nameKey === key);
   return holder ? { result: 'taken', holder: holder.name! } : { result: 'accepted', name, nameKey: key };
+}
+
+// The join rules, given the player and any players whose nameKey may match.
+export function decideName(userId: string, typed: string, player: Player | undefined, others: (Player & { id: string })[]): NameDecision {
+  if (player?.joinState !== 'awaitingName') return { result: 'ignored' };
+  return { ...checkName(userId, typed, others), askedAgain: player.onRoster };
 }
 
 export function playerStore(db: Firestore): Players {
@@ -55,12 +65,34 @@ export function playerStore(db: Firestore): Players {
         const sameKey = await t.get(players.where('nameKey', '==', nameKey(typed)));
         const decision = decideName(userId, typed, player, sameKey.docs.map((d) => ({ id: d.id, ...(d.data() as Player) })));
         if (decision.result === 'accepted') {
-          t.update(ref, { name: decision.name, nameKey: decision.nameKey, onRoster: true, joinState: 'joined', joinedAt: Timestamp.now() });
+          const named = { name: decision.name, nameKey: decision.nameKey, joinState: 'joined' };
+          // A retype after Ask again keeps the original joinedAt.
+          t.update(ref, decision.askedAgain ? named : { ...named, onRoster: true, joinedAt: Timestamp.now() });
         }
         return decision;
       }),
 
     roster: async () =>
       (await players.where('onRoster', '==', true).get()).docs.map((d) => ({ id: d.id, name: d.data().name })),
+
+    rename: (userId, typed) =>
+      db.runTransaction(async (t) => {
+        const ref = players.doc(userId);
+        const player = (await t.get(ref)).data() as Player | undefined;
+        const sameKey = await t.get(players.where('nameKey', '==', nameKey(typed)));
+        if (!player?.onRoster) return { result: 'ignored' as const };
+        const check = checkName(userId, typed, sameKey.docs.map((d) => ({ id: d.id, ...(d.data() as Player) })));
+        if (check.result === 'accepted') t.update(ref, { name: check.name, nameKey: check.nameKey });
+        return check;
+      }),
+
+    askAgain: (userId) =>
+      db.runTransaction(async (t) => {
+        const ref = players.doc(userId);
+        const player = (await t.get(ref)).data() as Player | undefined;
+        if (!player?.onRoster) return undefined;
+        t.update(ref, { joinState: 'awaitingName' });
+        return player.chatId;
+      }),
   };
 }

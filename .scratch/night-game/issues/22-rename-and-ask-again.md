@@ -1,7 +1,7 @@
 # Rename and Ask again
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 21
 
 ## Goal
@@ -48,10 +48,10 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit or integration test: Rename to another player's name in different case and spacing is refused, and the refusal names the holder.
-- [ ] Test: Rename sends no message to anyone.
-- [ ] Test: Ask again, then the player retypes their same name → accepted, the confirmation is sent, nobody else is messaged.
-- [ ] Test: Ask again, then the player types another player's name → "Name already taken" and still waiting; the panel still shows the old name.
+- [x] Unit or integration test: Rename to another player's name in different case and spacing is refused, and the refusal names the holder.
+- [x] Test: Rename sends no message to anyone.
+- [x] Test: Ask again, then the player retypes their same name → accepted, the confirmation is sent, nobody else is messaged.
+- [x] Test: Ask again, then the player types another player's name → "Name already taken" and still waiting; the panel still shows the old name.
 - [ ] Test: a player awaiting a name after Ask again stays on the Roster and, during a Round, keeps their Round state.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 20: GM presses Ask again on A → A gets the Ask again message and is asked for a name.
 - [ ] Manual, line 21: GM renames B to A's name → refused, naming A.
@@ -60,3 +60,19 @@ In [spec.md](../spec.md):
 
 - **Confirmation after an Ask again retype** (spec Open questions, bot 9): build the line above, `🕶 Got it. You're on the books as Ana L.`, new Handler voice. A default the user may overturn; flag it for review.
 - **Name validation** (bot 10): same default as joining: trim, refuse empty, no length limit; own current name not counted. A default the user may overturn.
+
+## Comments
+
+Built before ticket 23's `runCommand` existed: one Firestore transaction per action (`rename`, `askAgain` in `src/store/players.ts`), with the Ask again message sent after the transaction through a `send` function passed into `createApp` (`bot.api.sendMessage` in `src/main.ts`). Move both onto `runCommand` once it lands. Routes: `POST /api/admin/players/:id/rename` (`{ name }`; 400 empty, 404 not on the Roster, 409 `"<holder> already has that name."`) and `POST /api/admin/players/:id/ask-again`. The uniqueness rule is now `checkName`, shared by joining, the Ask again retype and Rename. The panel refreshes right after each action and shows a refusal or confirmation line above the Roster.
+
+Decisions not in the spec:
+- An empty retype after Ask again re-sends the Ask again message (not the Join prompt, which greets a new player).
+- A retype after Ask again keeps the original `joinedAt`.
+- A Rename while the player is still awaiting a name after Ask again leaves them waiting; their next typed text still replaces the name.
+- The "Got it" confirmation line is the ticket's default and still needs the user's review.
+
+Not verified:
+- **Firestore code never run.** `rename` and `askAgain` have not touched Firestore or the emulator. The rules are covered through `checkName`/`decideName` and the in-memory stand-ins.
+- **Round state kept during Ask again** (5th box) is not tested: no Round state existed on this branch when this was built. Ask again and Rename write only `name`, `nameKey` and `joinState` on `players/{id}`, and Round state lives in `rounds/{roundId}`, so nothing should change. Add a test once ticket 23's round state exists. Staying on the Roster is tested.
+- **Manual lines 20 and 21 not run** (they need the emulator and real Telegram accounts). The panel was checked in Chrome against the real app with an in-memory Roster: renaming Josh M to "ana  l" showed "Ana L already has that name.", renaming to Joshua M worked, and Ask again on Sarah T called `send` once with the Ask again text.
+

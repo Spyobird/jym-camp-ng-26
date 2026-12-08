@@ -6,6 +6,11 @@ export const joinPrompt = () =>
 
 export const nameTaken = (holder: string) => `🕶 We already have a ${holder} on file. Give me your name again, with your full surname.`;
 
+export const askAgain = () => "🕶 HQ can't read your file. Give me your name again: first name and surname initial.";
+
+// Not in the spec (Open questions, bot 9): a default Handler-voice line for the user to review.
+export const nameAcceptedAfterAskAgain = (name: string) => `🕶 Got it. You're on the books as ${name}.`;
+
 export const joined = (name: string) =>
   `🕶 You're on the books, ${name}.\n` +
   'Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.';

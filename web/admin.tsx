@@ -10,15 +10,15 @@ function Admin() {
   const [error, setError] = useState('');
   const [state, setState] = useState<State>();
 
-  // Polls while signed in; a lapsed session drops back to the passcode form.
+  // Polls while signed in, and right after a GM action; a lapsed session drops back to the passcode form.
+  async function load() {
+    const res = await fetch('/api/admin/state').catch(() => undefined);
+    if (!res) return; // network blip: keep the last state, try again on the next poll
+    setSignedIn(res.ok);
+    if (res.ok) setState(await res.json());
+  }
   useEffect(() => {
     if (signedIn === false) return;
-    const load = async () => {
-      const res = await fetch('/api/admin/state').catch(() => undefined);
-      if (!res) return; // network blip: keep the last state, try again on the next poll
-      setSignedIn(res.ok);
-      if (res.ok) setState(await res.json());
-    };
     load();
     const timer = setInterval(load, POLL_MS);
     return () => clearInterval(timer);
@@ -56,7 +56,7 @@ function Admin() {
       </section>
       <section className="area hq-desk">
         <h2>HQ desk</h2>
-        {state && <HqDesk roster={state.roster} />}
+        {state && <HqDesk roster={state.roster} refresh={load} />}
       </section>
       <section className="area">
         <h2>Round setup</h2>
@@ -71,11 +71,39 @@ function Admin() {
   );
 }
 
-function HqDesk({ roster }: State) {
+type Player = State['roster'][number];
+
+function HqDesk({ roster, refresh }: State & { refresh: () => void }) {
   const [search, setSearch] = useState('');
+  const [renaming, setRenaming] = useState<string>();
+  const [notice, setNotice] = useState('');
   const rows = roster
     .filter((p) => p.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
+
+  // A Roster action; a refusal is shown to the GM. True on success.
+  async function act(path: string, body = {}) {
+    const res = await fetch(`/api/admin/players/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }).catch(() => undefined);
+    refresh();
+    if (!res?.ok) setNotice(res ? ((await res.json().catch(() => ({}))).error ?? 'Something went wrong.') : 'No connection. Try again.');
+    return !!res?.ok;
+  }
+
+  async function rename(event: FormEvent<HTMLFormElement>, p: Player) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get('name'));
+    if (!(await act(`${p.id}/rename`, { name }))) return;
+    setRenaming(undefined);
+    setNotice(`Renamed ${p.name} to ${name.trim()}.`);
+  }
+
+  async function askAgain(p: Player) {
+    if (await act(`${p.id}/ask-again`)) setNotice(`Asked ${p.name} for their name again.`);
+  }
 
   return (
     <>
@@ -90,19 +118,41 @@ function HqDesk({ roster }: State) {
       <p className="count">
         {search ? `${rows.length} of ${roster.length}` : roster.length} {roster.length === 1 ? 'player' : 'players'} on the Roster
       </p>
+      {notice && <p className="notice" role="status">{notice}</p>}
       {rows.length > 0 ? (
         <table className="roster">
           <thead>
             <tr>
               <th>Name</th>
               <th>State</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((p) => (
               <tr key={p.id}>
-                <td>{p.name}</td>
+                <td>
+                  {renaming === p.id ? (
+                    <form className="rename" onSubmit={(e) => rename(e, p)}>
+                      <input name="name" aria-label={`New name for ${p.name}`} defaultValue={p.name} autoFocus required />
+                      <button>Save</button>
+                      <button type="button" onClick={() => setRenaming(undefined)}>
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    p.name
+                  )}
+                </td>
                 <td />
+                <td className="actions">
+                  <button type="button" onClick={() => setRenaming(p.id)}>
+                    Rename
+                  </button>
+                  <button type="button" onClick={() => askAgain(p)}>
+                    Ask again
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

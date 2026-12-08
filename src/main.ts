@@ -15,10 +15,10 @@ if ((process.env.TRANSPORT ?? 'polling') !== 'polling') throw new Error('TRANSPO
 // With FIRESTORE_EMULATOR_HOST set, the client talks to the emulator.
 const db = new Firestore({ projectId: setting('FIRESTORE_PROJECT_ID') });
 const players = playerStore(db);
-const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, players });
+const bot = createBot(setting('BOT_TOKEN'), players);
+const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, players, send: (chatId, text) => bot.api.sendMessage(chatId, text) });
 const port = Number(process.env.PORT ?? 3000);
 serve({ fetch: app.fetch, port }, () => console.log(`Night Game on http://localhost:${port} (/admin, /board)`));
 
-const bot = createBot(setting('BOT_TOKEN'), players);
 await bot.api.setMyCommands([{ command: 'code', description: 'Show my code' }]);
 bot.start({ onStart: (me) => console.log(`Bot @${me.username} polling`) });
