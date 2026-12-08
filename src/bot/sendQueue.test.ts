@@ -247,3 +247,36 @@ it('a failed inherited Target is re-sent 10 s later, though the Rotation Target 
   await vi.advanceTimersByTimeAsync(60_000);
   expect(sent).toHaveLength(3); // once
 });
+
+it('a failed Game read in the re-send tries again 10 s later', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
+  let calls = 0;
+  const { api, sent } = stubApi(() => (calls++ === 0 ? serverError : undefined));
+  const readGame = vi.fn(async () => twoPlayers(1, { '2': 1 }));
+  readGame.mockRejectedValueOnce(new Error('UNAVAILABLE'));
+  createSendQueue(api, async () => {}, async () => false, readGame).send([targetFor1(1)]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(readGame).toHaveBeenCalledTimes(2);
+  expect(sent.map((s) => s.at - sent[0].at)).toEqual([0, 20_000]);
+  vi.restoreAllMocks();
+});
+
+it('a Target that fails during the re-send Game read is not answered from that stale read', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
+  let calls = 0;
+  const { api, sent } = stubApi(() => (calls++ < 2 ? serverError : undefined));
+  const slowRead = async () => (await new Promise((r) => setTimeout(r, 1000)), twoPlayers(1, { '2': 1 }));
+  const queue = createSendQueue(api, async () => {}, async () => false, slowRead);
+  queue.send([targetFor1(1)]); // fails; the re-send's read runs from 10 s to 11 s
+  await vi.advanceTimersByTimeAsync(10_500);
+  queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]); // an inherited Target, fails during the read
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(sent).toHaveLength(2); // the stale read sent nothing
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(sent).toHaveLength(3); // the re-send that failure armed did
+  vi.restoreAllMocks();
+});

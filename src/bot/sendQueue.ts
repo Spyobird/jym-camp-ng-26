@@ -51,11 +51,13 @@ export function createSendQueue(
   const queue: Item[] = [];
   const pending = new Set<Item>(); // queued, being sent, or waiting to retry
   const done = new Map<string, number>(); // roundId/playerId -> last Rotation whose Target this process delivered or got a 4xx for
-  const failed = new Set<string>(); // roundId/playerId whose last Target message failed: owed, whatever the Game read says
+  const failed = new Map<string, number>(); // roundId/playerId whose last Target message failed (owed, whatever the Game read says) -> which failure
   const fresh = (m: Outbound): Item => ({ m, tries: 0 });
   let draining = false;
   let resends = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let fails = 0;
+  const arm = () => (timer ??= setTimeout(() => ((timer = undefined), void resend()), RESEND_AFTER_MS));
 
   function push(items: Item[]) {
     for (const item of items) pending.add(item);
@@ -68,6 +70,7 @@ export function createSendQueue(
     if (!readGame) return resends;
     return (resends = resends
       .then(async () => {
+        const seen = new Map(failed);
         const game = await readGame();
         const roundId = game.config?.currentRoundId;
         const rotation = game.round?.currentRotation ?? 0;
@@ -76,12 +79,17 @@ export function createSendQueue(
           Object.entries(game.participants).map(([id, p]) => [id, failed.has(`${roundId}/${id}`) ? { ...p, targetSentRotation: -1 } : p]),
         );
         // done covers a delivery whose targetSentRotation write the Game read may have missed.
+        // A failure during the read is newer than the Game read: left to the re-send that failure armed.
         const waiting = (id: string) =>
+          failed.get(`${roundId}/${id}`) !== seen.get(`${roundId}/${id}`) ||
           (done.get(`${roundId}/${id}`) ?? -1) >= rotation ||
           [...pending].some(({ m }) => m.playerId === id && m.roundId === roundId && (m.targetRotation ?? -1) >= rotation);
         push(resendTargets({ ...game, participants }, waiting).map(fresh));
       })
-      .catch((err) => console.error('Target re-send failed:', err)));
+      .catch((err) => {
+        console.error('Target re-send failed:', err);
+        if (failed.size) arm(); // a failed Game read must not strand the failed players until the next Rotation
+      }));
   }
 
   async function deliver({ m, tries }: Item): Promise<void> {
@@ -109,8 +117,8 @@ export function createSendQueue(
         if (blocked) done.set(key, m.targetRotation); // not retried until the next Rotation
         else {
           done.delete(key); // an earlier delivery this Rotation (before an inherited Target) no longer counts
-          failed.add(key);
-          timer ??= setTimeout(() => ((timer = undefined), void resend()), RESEND_AFTER_MS);
+          failed.set(key, ++fails);
+          arm();
         }
         if (blocked || m.textIfHeld === undefined) return;
         m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld }; // its Kill line is retried alone
