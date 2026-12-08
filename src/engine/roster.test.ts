@@ -24,7 +24,7 @@ const REMOVED = "🕶 HQ has pulled your file. If that's a mistake, send /start 
 const removedMessage = (id: string, chatId: number) => ({ playerId: id, roundId: 'r1', chatId, text: REMOVED });
 
 it('a name accepted in each Round state gives the right participant and message', () => {
-  const waiting = { state: 'waiting', kills: 0, recentHitmen: [] };
+  const waiting = { state: 'waiting', kills: 0, recentHitmen: [], returnedAt: null };
   const cases: [Round | undefined, { reply: string; participant?: Participant }][] = [
     [undefined, { reply: JOINED }],
     [round({ state: 'Ended' }), { reply: JOINED }],
@@ -37,9 +37,9 @@ it('a name accepted in each Round state gives the right participant and message'
   for (const [r, expected] of cases) expect(joinRound(r, undefined, 'Ana L')).toEqual(expected);
 });
 
-it('a removed player rejoining mid-Deathmatch is waiting with their earlier Kills; in Battle Royale they stay removed', () => {
-  const removed: Participant = { state: 'removed', kills: 2, recentHitmen: [] };
-  expect(joinRound(round(), removed, 'Ana L').participant).toEqual({ state: 'waiting', kills: 2, recentHitmen: [] });
+it('a removed player rejoining mid-Deathmatch is waiting (not Returned) with their earlier Kills; in Battle Royale they stay removed', () => {
+  const removed: Participant = { state: 'removed', kills: 2, recentHitmen: [], returnedAt: 1000 }; // removed while Returned
+  expect(joinRound(round(), removed, 'Ana L').participant).toEqual({ state: 'waiting', kills: 2, recentHitmen: [], returnedAt: null });
   expect(joinRound(round({ mode: 'Battle Royale' }), removed, 'Ana L').participant).toBeUndefined();
 });
 
@@ -59,7 +59,7 @@ it('Remove of an In-ring player in a ring of 4: the Hitman inherits at once; no 
     roundId: 'r1',
     round: { ring: ['1', '3', '4'] },
     players: { '2': { onRoster: false, joinState: 'removed' } },
-    participants: { '2': { state: 'removed' }, '3': { recentHitmen: [{ hitmanId: '1', rotation: 4 }] } },
+    participants: { '1': { targetSentRotation: 3 }, '2': { state: 'removed' }, '3': { recentHitmen: [{ hitmanId: '1', rotation: 4 }] } },
     messages: [removedMessage('2', 102), { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 Your last Target is already down. New Target\nCal M', targetRotation: 4 }],
   });
 });

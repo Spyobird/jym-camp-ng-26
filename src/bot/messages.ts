@@ -39,6 +39,10 @@ export const roundStartDeathmatch = (timeLimitMinutes: number, target: string) =
   `🎯 Deathmatch is live. ${timeLimitMinutes} minutes, most Kills wins. Expect a new Target every 5 minutes.\n` +
   `Your Target: ${target}`;
 
+export const roundStartBattleRoyale = (target: string) =>
+  '🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.\n' +
+  `Your Target: ${target}`;
+
 export const newTarget = (target: string) => `🎯 New Target\n${target}`;
 
 export const inheritedTarget = (target: string) => `🎯 Your last Target is already down. New Target\n${target}`;
@@ -88,3 +92,7 @@ export const wrapUp = () => '⏹ Time. Stand down. If your sash was pulled and n
 
 export const resultDeathmatch = (lines: { position: number; name: string; kills: number }[], ownKills: number) =>
   ['🏆 Round over.', ...lines.map((l) => `${l.position}. ${l.name}, ${l.kills}`), `Your count: ${ownKills}.`].join('\n');
+
+export const resultBattleRoyale = (winner: string) => `🏆 Round over. Last one standing: ${winner}.`;
+
+export const resultCalledEarly = () => '⏹ Round over. Called early, no winner.';

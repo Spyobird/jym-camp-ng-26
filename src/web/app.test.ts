@@ -252,3 +252,24 @@ it('Change puller, Returned, Undo Returned and Revive from the panel; a stale pr
   expect(await state()).toMatchObject({ deaths: [], roster: expect.arrayContaining([expect.objectContaining({ id: '9', state: 'alive' })]) });
   expect(game.participants['9'].kills).toBe(0);
 });
+
+it('Battle Royale from the panel: refused with the reason on a bad setting, started with its settings; the last alive wins at Confirm result', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }] };
+  const settings = { zones: [{ name: 'Field', closesOnRotation: 3 }], arenaTriggerCount: 4, arenaName: 'Basketball Court' };
+
+  expect(await post('/api/admin/start-round', { mode: 'Battle Royale', ...settings, zones: [{ name: '', closesOnRotation: 3 }] })).toEqual({
+    status: 409,
+    body: { error: 'Zone 1 needs a name.' },
+  });
+  expect(await post('/api/admin/start-round', { mode: 'Battle Royale', ...settings })).toEqual({ status: 200, body: { ok: true } });
+  expect(game.round).toMatchObject({ mode: 'Battle Royale', settings });
+  expect(game.config!.lastSettings).toEqual({ 'Battle Royale': settings });
+  expect((await state()).controls).not.toContain('Returned');
+
+  await post('/api/admin/players/7/death', { pullerId: null });
+  expect(await state()).toMatchObject({ round: { state: 'Wrap-up' } });
+  expect(await post('/api/admin/confirm-result')).toEqual({ status: 200, body: { ok: true } });
+  expect((await state()).lastResult).toEqual({ winner: 'Ana L' });
+});

@@ -5,7 +5,7 @@ import type { BoardView } from '../src/engine/board.ts';
 
 const POLL_MS = 3000;
 
-// Clock-first layout (spec, TV board: Layout regions). Battle Royale fills the Zone list and count alive (tickets 35, 36).
+// Clock-first layout (spec, TV board: Layout regions). Battle Royale fills the Zone list (ticket 36).
 function Board() {
   const [view, setView] = useState<BoardView>();
   const [offset, setOffset] = useState(0); // server time minus this laptop's time
@@ -58,6 +58,11 @@ function Board() {
         {roundLeft && (
           <div className="round-left">
             <span className="big">{roundLeft}</span> left in the Round
+          </div>
+        )}
+        {view?.countAlive && (
+          <div className="round-left">
+            <span className="big">{view.countAlive}</span>
           </div>
         )}
         <h2>

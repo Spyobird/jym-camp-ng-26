@@ -77,6 +77,12 @@ it('on Resume a Waiting player joins the ring and gets Back on with a Target; de
   expect(outcome.messages).toHaveLength(5);
 });
 
+it('Pause is refused once the Deathmatch time limit is up, before the driver enters Wrap-up', () => {
+  const endsAt = game().round!.endsAt!;
+  expect(pause(game(), endsAt)).toEqual({ refusal: 'The time limit is up: Wrap-up is about to start.' });
+  expect(pause(game(), endsAt - 1)).not.toHaveProperty('refusal');
+});
+
 it('a second Pause or a second Resume is refused as stale with the current state', async () => {
   const store = memoryStore(game());
   await store.rounds.runCommand((g) => pause(g, S));

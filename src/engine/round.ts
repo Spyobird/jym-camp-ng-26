@@ -8,18 +8,21 @@ import type { Mode, Phase } from './phase.ts';
 import { newAssignments, reshuffle, targetOf, updateRecentHitmen } from './ring.ts';
 import type { RecentHitman } from './ring.ts';
 
+// Battle Royale settings: Zones in list order, the living count that triggers the Final arena, the arena's name.
+export type BattleRoyaleSettings = { zones: { name: string; closesOnRotation: number }[]; arenaTriggerCount: number; arenaName: string };
+
 // rounds/{roundId} (spec, Proposed data model). Times are epoch milliseconds.
 export type Round = Phase & {
   mode: Mode;
-  settings: { timeLimitMinutes: number };
+  settings: { timeLimitMinutes: number } | BattleRoyaleSettings;
   startedAt: number;
-  endsAt: number;
+  endsAt?: number; // Deathmatch only
   anchorAt: number;
   anchorRotation: number;
   currentRotation: number;
   pausedAt?: number | null; // set while Paused (ticket 31); null once cleared
   ring: string[];
-  result?: ResultLine[]; // fixed at Confirm result
+  result?: ResultLine[] | { winnerId: string | null }; // fixed at Confirm result: the Deathmatch ranking, or the Battle Royale winner (null: none)
 };
 
 // One player's place in a Deathmatch result: most Kills first; equal Kills share a position, the next skips (1, 2, 2, 4).
@@ -38,7 +41,7 @@ export type Participant = {
 export type Config = {
   currentRoundId?: string | null;
   lastRoundId?: string;
-  lastSettings?: { Deathmatch?: { timeLimitMinutes: number } };
+  lastSettings?: { Deathmatch?: { timeLimitMinutes: number }; 'Battle Royale'?: BattleRoyaleSettings };
 };
 
 // What every command is given, read in its transaction: the current Round (possibly Ended), its participants, the Roster.
@@ -79,14 +82,28 @@ export type Command = (game: Game) => Outcome;
 
 // Start Round in Deathmatch: Rotation zero fires at once.
 export function startDeathmatch(game: Game, { timeLimitMinutes }: { timeLimitMinutes: number }, now: number, rng: () => number): Outcome {
+  const invalid = Number.isInteger(timeLimitMinutes) && timeLimitMinutes > 0 ? undefined : 'The time limit must be a whole number of minutes above zero.';
+  const outcome = startRound(game, 'Deathmatch', { timeLimitMinutes }, invalid, (target) => roundStartDeathmatch(timeLimitMinutes, target), now, rng);
+  return 'refusal' in outcome ? outcome : { ...outcome, round: { ...outcome.round, endsAt: deathmatchEndsAt(now, timeLimitMinutes) } };
+}
+
+// Start Round in either mode, once the mode's settings are checked (invalid: the reason they fail): every Roster player
+// In ring, alive with zero Kills, a fresh random ring, and Rotation zero at once with each player's first Target.
+export function startRound(
+  game: Game,
+  mode: Mode,
+  settings: Round['settings'],
+  invalid: string | undefined,
+  startText: (target: string) => string,
+  now: number,
+  rng: () => number,
+): Outcome {
   const state = panelState(game.round ?? null);
-  if (!availableControls(state, 'Deathmatch', { arenaPending: false, returnedRotationFired: false })['Start Round']) {
+  if (!availableControls(state, mode, { arenaPending: false, returnedRotationFired: false })['Start Round']) {
     return { refusal: `A Round is already running (${state}). Start is refused until its result is confirmed.` };
   }
   if (game.roster.length < 2) return { refusal: `Start needs at least two players on the Roster; it has ${game.roster.length}.` };
-  if (!Number.isInteger(timeLimitMinutes) || timeLimitMinutes <= 0) {
-    return { refusal: 'The time limit must be a whole number of minutes above zero.' };
-  }
+  if (invalid) return { refusal: invalid };
 
   const roundId = new Date(now).toISOString();
   const player = new Map(game.roster.map((p) => [p.id, p]));
@@ -96,25 +113,23 @@ export function startDeathmatch(game: Game, { timeLimitMinutes }: { timeLimitMin
   const messages: Outbound[] = [];
   for (const { hitmanId, targetId } of newAssignments([], ring, 0)) {
     participants[targetId].recentHitmen = updateRecentHitmen([], hitmanId, 0, 0);
-    const text = roundStartDeathmatch(timeLimitMinutes, player.get(targetId)!.name);
-    messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text, targetRotation: 0 });
+    messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: startText(player.get(targetId)!.name), targetRotation: 0 });
   }
 
   return {
     roundId,
     round: {
-      mode: 'Deathmatch',
-      settings: { timeLimitMinutes },
+      mode,
+      settings,
       state: 'In play',
       startedAt: now,
-      endsAt: deathmatchEndsAt(now, timeLimitMinutes),
       anchorAt: now,
       anchorRotation: 0,
       currentRotation: 0,
       ring,
     },
     participants,
-    config: { currentRoundId: roundId, lastSettings: { Deathmatch: { timeLimitMinutes } } },
+    config: { currentRoundId: roundId, lastSettings: { [mode]: settings } },
     messages,
   };
 }

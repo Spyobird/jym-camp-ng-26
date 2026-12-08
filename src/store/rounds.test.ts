@@ -10,6 +10,7 @@ import { enterDeath } from '../engine/hqEntry.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { removePlayer } from '../engine/roster.ts';
 import { revive } from '../engine/corrections.ts';
+import { startBattleRoyale } from '../engine/battleRoyale.ts';
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Start at once start exactly one Round; the second is refused with the current state', async () => {
@@ -159,4 +160,26 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Revive on the 
   expect(Object.values(game.deaths!)).toHaveLength(0);
   expect(game.participants[hitman].kills).toBe(0);
   expect(game.participants[dead]).toMatchObject({ state: 'waiting', returnedAt: null });
+});
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Deathmatch Round confirmed, then a Battle Royale Round started: the Roster carries over and every Kill count starts at zero', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  const rounds = roundStore(db, () => {});
+  const first = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
+  if ('refusal' in first) throw new Error(first.refusal);
+  await db.doc(`rounds/${first.roundId}/participants/1`).update({ kills: 3 });
+  await rounds.runCommand((game) => enterWrapUp(game, 'end Round now', Date.now()));
+  await rounds.runCommand(confirmResult);
+
+  await new Promise((resolve) => setTimeout(resolve, 5)); // a distinct Round id (the Start time)
+  const settings = { zones: [{ name: 'Field', closesOnRotation: 3 }, { name: 'Hall', closesOnRotation: 5 }], arenaTriggerCount: 2, arenaName: 'Court' };
+  const second = await rounds.runCommand((game) => startBattleRoyale(game, settings, Date.now(), Math.random));
+  if ('refusal' in second) throw new Error(second.refusal);
+  const game = await rounds.current();
+  expect(game.round).toMatchObject({ mode: 'Battle Royale', state: 'In play', settings });
+  expect(Object.keys(game.participants).sort()).toEqual(['1', '2', '3']);
+  expect(Object.values(game.participants).map((p) => [p.state, p.kills])).toEqual([['alive', 0], ['alive', 0], ['alive', 0]]);
+  expect(game.config?.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 45 }, 'Battle Royale': settings });
 });

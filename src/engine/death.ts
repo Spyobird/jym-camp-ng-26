@@ -32,13 +32,7 @@ export function recordDeath(
 
   const round = game.round!;
   const roundId = game.config!.currentRoundId!;
-  const rotation = round.currentRotation;
   const participants: Record<string, Partial<Participant>> = { [playerId]: { state: 'dead' } };
-  const chat = (id: string) => game.roster.find((p) => p.id === id);
-  const to = (id: string, text: string, targetRotation?: number): Outbound[] => {
-    const player = chat(id);
-    return player ? [{ playerId: id, roundId, chatId: player.chatId, text, ...(targetRotation === undefined ? {} : { targetRotation }) }] : [];
-  };
 
   let kills: number | undefined;
   if (pullerId) {
@@ -46,25 +40,40 @@ export function recordDeath(
     if (game.participants[pullerId]) participants[pullerId] = { kills }; // a puller Not in this Round does not become a participant
   }
 
-  const { ring, hitmanId, inheritedTargetId } = removeFromRing(round.ring, playerId);
-  const messages = to(playerId, death(round.mode));
-  if (hitmanId && inheritedTargetId) {
-    const recentHitmen = updateRecentHitmen(game.participants[inheritedTargetId]?.recentHitmen ?? [], hitmanId, rotation, rotation);
-    participants[inheritedTargetId] = { ...participants[inheritedTargetId], recentHitmen };
-    const scannerInherits = source === 'scan' && hitmanId === pullerId;
-    if (round.state === 'In play' && !scannerInherits) {
-      messages.push(...to(hitmanId, inheritedTarget(chat(inheritedTargetId)?.name ?? ''), rotation));
-    }
-  }
+  const { ring, messages: inherited, ...repair } = repairRing(game, playerId, participants, source === 'scan' ? pullerId : null);
+  const player = game.roster.find((p) => p.id === playerId);
+  const messages: Outbound[] = player ? [{ playerId, roundId, chatId: player.chatId, text: death(round.mode) }] : [];
 
   return {
     roundId,
     round: { ring },
     participants,
-    deaths: { [`${playerId}-${at}`]: { playerId, pullerId, source, recordedAt: at, rotation } },
-    messages,
+    deaths: { [`${playerId}-${at}`]: { playerId, pullerId, source, recordedAt: at, rotation: round.currentRotation } },
+    messages: [...messages, ...inherited],
     kills,
-    hitmanId,
-    inheritedTargetId,
+    ...repair,
   };
+}
+
+// The ring repair at a death or a Remove: the player's Hitman inherits their Target, writing into participants. In play the
+// Hitman is told (unless toldElsewhere: a scanner gets it in their Kill message) and owed it until delivered: their
+// targetSentRotation already holds this Rotation, so it drops below it for resendTargets.
+export function repairRing(game: Game, playerId: string, participants: Record<string, Partial<Participant>>, toldElsewhere: string | null = null) {
+  const round = game.round!;
+  const rotation = round.currentRotation;
+  const { ring, hitmanId, inheritedTargetId } = removeFromRing(round.ring, playerId);
+  const messages: Outbound[] = [];
+  if (hitmanId && inheritedTargetId) {
+    const recentHitmen = updateRecentHitmen(game.participants[inheritedTargetId]?.recentHitmen ?? [], hitmanId, rotation, rotation);
+    participants[inheritedTargetId] = { ...participants[inheritedTargetId], recentHitmen };
+    const hitman = game.roster.find((p) => p.id === hitmanId);
+    if (round.state === 'In play') {
+      participants[hitmanId] = { ...participants[hitmanId], targetSentRotation: rotation - 1 };
+      const target = game.roster.find((p) => p.id === inheritedTargetId)?.name ?? '';
+      if (hitman && hitmanId !== toldElsewhere) {
+        messages.push({ playerId: hitmanId, roundId: game.config!.currentRoundId!, chatId: hitman.chatId, text: inheritedTarget(target), targetRotation: rotation });
+      }
+    }
+  }
+  return { ring, hitmanId, inheritedTargetId, messages };
 }

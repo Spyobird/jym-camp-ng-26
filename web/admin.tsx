@@ -11,11 +11,13 @@ type DeathRow = { playerId: string; name: string; puller: string | null; source:
 // The Round bar's Round, absent when there is no Round. Times are epoch milliseconds; nextRotationAt is null when the clock is stopped.
 type Round = { mode: string; state: string; currentRotation: number; nextRotationAt: number | null; endsAt: number; pausedAt: number | null };
 type ResultLine = { playerId: string; name: string; kills: number; position: number };
+type Zone = { name: string; closesOnRotation: number };
+type StartBody = { mode: string; timeLimitMinutes?: number; zones?: Zone[]; arenaTriggerCount?: number; arenaName?: string };
 type PanelData = State & {
   round?: Round;
   controls: string[];
-  lastSettings: { Deathmatch?: { timeLimitMinutes: number } };
-  lastResult?: ResultLine[];
+  lastSettings: { Deathmatch?: { timeLimitMinutes: number }; 'Battle Royale'?: { zones: Zone[]; arenaTriggerCount: number; arenaName: string } };
+  lastResult?: ResultLine[] | { winner: string | null }; // Battle Royale: the winner's name, null for no winner
 };
 
 const POLL_MS = 3000;
@@ -87,17 +89,17 @@ function Admin() {
           <ConfirmControl label="End Round now" question="End the Round now? Play stops and the Round goes to Wrap-up." path="end-round-now" refresh={refresh} />
         )}
         {state?.controls.includes('Confirm result') && (
-          <ConfirmControl label="Confirm result" question="Confirm the result? The ranking is fixed, announced and locked." path="confirm-result" refresh={refresh} />
+          <ConfirmControl label="Confirm result" question="Confirm the result? It is fixed, announced and locked." path="confirm-result" refresh={refresh} />
         )}
       </section>
       <section className="area hq-desk">
         <h2>HQ desk</h2>
-        {state && <HqDesk roster={state.roster} deaths={state.deaths} controls={state.controls} refresh={refresh} />}
+        {state && <HqDesk roster={state.roster} deaths={state.deaths} controls={state.controls} mode={state.round?.mode} refresh={refresh} />}
       </section>
       {state?.controls.includes('Start Round') && (
         <section className="area">
           <h2>Round setup</h2>
-          <RoundSetup rosterCount={state.roster.length} lastTimeLimit={state.lastSettings.Deathmatch?.timeLimitMinutes} refresh={refresh} />
+          <RoundSetup rosterCount={state.roster.length} last={state.lastSettings} refresh={refresh} />
         </section>
       )}
       <section className="area">
@@ -119,7 +121,7 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit'
 const how = (d: DeathRow) =>
   `${d.source === 'scan' ? `scanned by ${d.puller}` : d.source === 'HQ' ? `entered at HQ, ${d.puller ? `pulled by ${d.puller}` : 'no Kill'}` : 'arena death'}, ${hhmm(d.recordedAt)}`;
 
-function HqDesk({ roster, deaths, controls, refresh }: State & { controls: string[]; refresh: () => void }) {
+function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls: string[]; mode?: string; refresh: () => void }) {
   const [search, setSearch] = useState('');
   const [renaming, setRenaming] = useState<string>();
   const [entering, setEntering] = useState<string>(); // the player whose death is being entered
@@ -210,7 +212,7 @@ function HqDesk({ roster, deaths, controls, refresh }: State & { controls: strin
                       )}
                     </td>
                     <td>
-                      {p.state}
+                      {p.state === 'dead' && mode === 'Battle Royale' ? 'NPC' : p.state}
                       {p.returned && ' (Returned)'}
                       {death && `: ${how(death)}`}
                     </td>
@@ -317,7 +319,7 @@ function WhoPulled({
 }) {
   const [pick, setPick] = useState<string | null>(); // undefined until the GM picks; null is "no Kill"
   const [search, setSearch] = useState('');
-  const others = search ? roster.filter((p) => p.name.toLowerCase().includes(search.toLowerCase())) : [];
+  const others = search ? roster.filter((p) => p.id !== player.id && p.name.toLowerCase().includes(search.toLowerCase())) : [];
   const option = (value: string | null, label: string, key: string) => (
     <label key={key}>
       <input type="radio" name="puller" checked={pick === value} onChange={() => setPick(value)} /> {label}
@@ -378,16 +380,20 @@ function RoundBar({ round }: { round?: Round }) {
   );
 }
 
-// Battle Royale is hidden until its own ticket. The confirm step shows the mode and the Roster count.
-function RoundSetup({ rosterCount, lastTimeLimit, refresh }: { rosterCount: number; lastTimeLimit?: number; refresh: () => void }) {
-  const [confirming, setConfirming] = useState<number>(); // the time limit awaiting the confirm tap
+// The setup form for either mode, prefilled from the last Round of that mode. The confirm step shows the mode and the Roster count.
+function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last: PanelData['lastSettings']; refresh: () => void }) {
+  const [mode, setMode] = useState('Deathmatch');
+  const [zones, setZones] = useState<Zone[]>(last['Battle Royale']?.zones ?? [{ name: '', closesOnRotation: 1 }]);
+  const [confirming, setConfirming] = useState<StartBody>(); // the settings awaiting the confirm tap
   const [notice, setNotice] = useState('');
+  const setZone = (i: number, zone: Partial<Zone>) => setZones(zones.map((z, j) => (j === i ? { ...z, ...zone } : z)));
+  const br = mode === 'Battle Royale';
 
   async function start() {
     const res = await fetch('/api/admin/start-round', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ timeLimitMinutes: confirming }),
+      body: JSON.stringify(confirming),
     }).catch(() => undefined);
     setConfirming(undefined);
     refresh();
@@ -400,25 +406,63 @@ function RoundSetup({ rosterCount, lastTimeLimit, refresh }: { rosterCount: numb
       onSubmit={(e) => {
         e.preventDefault();
         setNotice('');
-        setConfirming(Number(new FormData(e.currentTarget).get('timeLimit')));
+        const form = new FormData(e.currentTarget);
+        setConfirming(
+          br
+            ? { mode, zones, arenaTriggerCount: Number(form.get('arenaTriggerCount')), arenaName: String(form.get('arenaName')) }
+            : { mode, timeLimitMinutes: Number(form.get('timeLimit')) },
+        );
       }}
     >
       <label>
         Mode
-        <select name="mode">
+        <select name="mode" value={mode} onChange={(e) => setMode(e.target.value)}>
           <option>Deathmatch</option>
+          <option>Battle Royale</option>
         </select>
       </label>
-      <label>
-        Time limit (minutes)
-        <input name="timeLimit" type="number" min={1} step={1} defaultValue={lastTimeLimit} required />
-      </label>
+      {br ? (
+        <>
+          <fieldset>
+            <legend>Zones, in closing order</legend>
+            {zones.map((z, i) => (
+              <div key={i} className="zone">
+                <input aria-label={`Zone ${i + 1} name`} placeholder="Zone name" value={z.name} onChange={(e) => setZone(i, { name: e.target.value })} required />
+                <label>
+                  closes on Rotation
+                  <input type="number" min={1} step={1} value={z.closesOnRotation} onChange={(e) => setZone(i, { closesOnRotation: Number(e.target.value) })} required />
+                </label>
+                <button type="button" onClick={() => setZones(zones.filter((_, j) => j !== i))}>
+                  Remove Zone
+                </button>
+              </div>
+            ))}
+            <button type="button" onClick={() => setZones([...zones, { name: '', closesOnRotation: zones.at(-1)?.closesOnRotation ?? 1 }])}>
+              Add Zone
+            </button>
+          </fieldset>
+          <label>
+            Living count that triggers the Final arena
+            <input name="arenaTriggerCount" type="number" min={2} step={1} defaultValue={last['Battle Royale']?.arenaTriggerCount} required />
+          </label>
+          <label>
+            Final arena name
+            <input name="arenaName" defaultValue={last['Battle Royale']?.arenaName} required />
+          </label>
+        </>
+      ) : (
+        <label>
+          Time limit (minutes)
+          <input name="timeLimit" type="number" min={1} step={1} defaultValue={last.Deathmatch?.timeLimitMinutes} required />
+        </label>
+      )}
       {confirming === undefined ? (
         <button>Start Round</button>
       ) : (
         <div className="confirm">
           <p>
-            Start a Deathmatch Round of {confirming} minutes with {rosterCount} {rosterCount === 1 ? 'player' : 'players'} on the Roster?
+            Start a {confirming.mode} Round{confirming.timeLimitMinutes === undefined ? '' : ` of ${confirming.timeLimitMinutes} minutes`} with {rosterCount}{' '}
+            {rosterCount === 1 ? 'player' : 'players'} on the Roster?
           </p>
           <button type="button" onClick={start}>
             Confirm Start
@@ -467,7 +511,8 @@ function ConfirmControl({ label, question, path, refresh }: { label: string; que
   );
 }
 
-function LastResult({ result }: { result: ResultLine[] }) {
+function LastResult({ result }: { result: NonNullable<PanelData['lastResult']> }) {
+  if (!Array.isArray(result)) return <p>{result.winner === null ? 'Called early, no winner.' : `Last one standing: ${result.winner}`}</p>;
   if (!result.length) return <p className="empty">Nobody played.</p>;
   return (
     <table className="roster">

@@ -1,6 +1,7 @@
 import { killAtHq } from '../bot/messages.ts';
 import { availableControls } from './controls.ts';
 import { recordDeath } from './death.ts';
+import { stopAtLastAlive } from './living.ts';
 import { panelState } from './phase.ts';
 import type { Death, Game, Outcome } from './round.ts';
 
@@ -25,6 +26,7 @@ export function enterDeath(
   // Default, not in the spec (Open questions, engine 9): a waiting player who is not Returned is refused like Returned.
   if (player?.state === 'waiting') return { refusal: player.returnedAt ? 'Returned and waiting at HQ: not in the ring yet.' : 'Waiting, not in the ring yet.' };
   if (player?.state !== 'dead' && !round.ring.includes(playerId)) return { refusal: 'Not in this Round.' };
+  if (pullerId === playerId) return { refusal: 'A player cannot pull their own sash.' };
   if (pullerId !== null && !game.roster.some((p) => p.id === pullerId) && !recentHitmenOf(game, playerId).some((e) => e.hitmanId === pullerId)) {
     return { refusal: 'That puller is not on the Roster.' };
   }
@@ -36,5 +38,5 @@ export function enterDeath(
   const dead = game.roster.find((p) => p.id === playerId)?.name ?? game.names?.[playerId] ?? '';
   const kill = puller && kills ? [{ playerId: puller.id, roundId: outcome.roundId, chatId: puller.chatId, text: killAtHq(dead, kills) }] : [];
   // Default, not in the spec (Open questions, bot 12): a puller who is also the current Hitman reads the Kill before the Inherited Target.
-  return { ...outcome, messages: [...messages.filter((m) => m.playerId === playerId), ...kill, ...messages.filter((m) => m.playerId !== playerId)] };
+  return stopAtLastAlive(game, { ...outcome, messages: [...messages.filter((m) => m.playerId === playerId), ...kill, ...messages.filter((m) => m.playerId !== playerId)] });
 }

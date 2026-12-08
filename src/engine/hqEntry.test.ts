@@ -82,3 +82,7 @@ it('a puller Not in this Round is counted from the death records, without becomi
 it('refuses a puller who is neither on the Roster nor a recent Hitman', () => {
   expect(enterDeath(game(), { playerId: '2', pullerId: 'nobody', at: AT })).toEqual({ refusal: 'That puller is not on the Roster.' });
 });
+
+it('refuses the dead player as their own puller', () => {
+  expect(enterDeath(game(), { playerId: '2', pullerId: '2', at: AT })).toEqual({ refusal: 'A player cannot pull their own sash.' });
+});

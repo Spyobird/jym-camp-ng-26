@@ -13,7 +13,8 @@ import { boardView } from '../engine/board.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { enterDeath, recentHitmenOf } from '../engine/hqEntry.ts';
-import { changePuller, markReturned, revive, undoReturned } from '../engine/corrections.ts';
+import { changePuller, markReturned, undoReturned } from '../engine/corrections.ts';
+import { reviveAndReopen, startBattleRoyale } from '../engine/battleRoyale.ts';
 import type { Death } from '../engine/round.ts';
 import { pause, resume } from '../engine/pause.ts';
 import { removePlayer } from '../engine/roster.ts';
@@ -104,13 +105,19 @@ export function createApp({
       },
       controls: Object.keys(availableControls(state, live?.mode ?? 'Deathmatch', { arenaPending: false, returnedRotationFired: false })),
       lastSettings: config?.lastSettings ?? {},
-      lastResult: round?.state === 'Ended' ? round.result : undefined, // until the next Start
+      // until the next Start: the Deathmatch ranking, or the Battle Royale winner's name (null: no winner)
+      lastResult: round?.state !== 'Ended' || !round.result ? undefined : Array.isArray(round.result) ? round.result : { winner: round.result.winnerId && (names[round.result.winnerId] ?? '') },
     });
   });
 
   app.post('/api/admin/start-round', async (c) => {
-    const { timeLimitMinutes } = await c.req.json().catch(() => ({}));
-    const outcome = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes }, Date.now(), Math.random));
+    // Deathmatch { timeLimitMinutes }, or { mode: 'Battle Royale', zones, arenaTriggerCount, arenaName }.
+    const { mode, timeLimitMinutes, zones, arenaTriggerCount, arenaName } = await c.req.json().catch(() => ({}));
+    const outcome = await rounds.runCommand((game) =>
+      mode === 'Battle Royale'
+        ? startBattleRoyale(game, { zones, arenaTriggerCount, arenaName }, Date.now(), Math.random)
+        : startDeathmatch(game, { timeLimitMinutes }, Date.now(), Math.random),
+    );
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 
@@ -155,7 +162,7 @@ export function createApp({
 
   // Revive, Returned and Undo Returned on a player; a stale press is refused with the player's current state.
   app.post('/api/admin/players/:id/revive', async (c) => {
-    const outcome = await rounds.runCommand((game) => revive(game, c.req.param('id')));
+    const outcome = await rounds.runCommand((game) => reviveAndReopen(game, c.req.param('id'), Date.now(), Math.random));
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 

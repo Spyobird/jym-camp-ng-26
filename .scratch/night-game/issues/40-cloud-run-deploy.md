@@ -64,8 +64,8 @@ In [spec.md](../spec.md):
 
 Automated:
 
-- [ ] Test: a webhook call without the right secret header is rejected and no handler runs; with it, the update is handled.
-- [ ] Test: the transport setting picks webhook or polling; webhook mode registers the webhook at startup with the configured URL and secret.
+- [x] Test: a webhook call without the right secret header is rejected and no handler runs; with it, the update is handled.
+- [x] Test: the transport setting picks webhook or polling; webhook mode registers the webhook at startup with the configured URL and secret.
 - [ ] The container builds locally and serves `/admin`, `/board` and the health route.
 
 On the deployed service ([test-checklist.md](../test-checklist.md) section 5). Lines 63, 66 and 68 need only this ticket; lines 64, 65 and 67 need Rounds and the send queue, so run them once [Rotation driver](24-rotation-driver.md) (64), [Target re-send after a restart or failed send](39-target-resend-after-restart.md) (65) and [Set up and start a Deathmatch Round](23-start-deathmatch-round.md) (67) are done:
@@ -83,3 +83,70 @@ On the deployed service ([test-checklist.md](../test-checklist.md) section 5). L
 - **Admin 19, configuration names and Secret Manager** (build to the proposal): Cloud Run environment variables backed by Secret Manager; a git-ignored `.env` on localhost; keep `BOT_TOKEN`.
 - **Admin 20, free tier** (build, and check the figures as part of this ticket): see item 7.
 - **Bot 20, rate limits**: the burst script measures them; record the result on this ticket.
+
+## Comments
+
+Code half built (not deployed). `startTransport(bot, app, env)` in `src/bot/transport.ts`, called from `src/main.ts` before `serve`: `TRANSPORT=polling` (default) runs `bot.start()` as before; `TRANSPORT=webhook` mounts `POST /telegram` with grammY's `webhookCallback(bot, 'hono', { secretToken })` (wrong or missing `X-Telegram-Bot-Api-Secret-Token`: 401, no handler runs) and calls `setWebhook(PUBLIC_BASE_URL + '/telegram', { secret_token })`. Pending updates are kept (Telegram re-delivers after an outage). Without `PUBLIC_BASE_URL` the service still boots and logs "webhook not registered", so the first deploy can come up and give its URL. New settings `WEBHOOK_SECRET`, `PUBLIC_BASE_URL` in `.env.example`. `Dockerfile` (node:24-slim, `npm ci` + `npm run build` in a build stage; runtime has prod deps, `src/` and `dist/web/`, runs `node src/main.ts`, listens on Cloud Run's `PORT`); `.dockerignore` keeps `.env` out of the image. Burst script `scripts/burst.ts` (item 6) uses the real send queue; written and type-checked, never run. Tests: `src/bot/transport.test.ts`.
+
+Item 4 (cookie on HTTPS): `secure` is set when `X-Forwarded-Proto` is `https`, which Cloud Run's front end sends. Read only, not checked on a real URL (line 68).
+
+**Still for the user** (no cloud or Telegram call was made): the "For the human only" steps 1-7 via the runbook below; item 7 free-tier figures (not looked up); running the burst script (line 67); all "On the deployed service" lines.
+
+### Runbook (run in order, from the repo root)
+
+Placeholders: `PROJECT_ID`, service `night-game`, region `us-west1`.
+
+```sh
+# 1. Once per machine: log in and set defaults
+gcloud auth login
+gcloud config set project PROJECT_ID
+gcloud config set run/region us-west1
+
+# 2. APIs (billing must be linked to the project first)
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
+  secretmanager.googleapis.com firestore.googleapis.com
+
+# 3. Firestore (default) database, Native mode, us-west1. The region cannot be changed later: check it.
+gcloud firestore databases create --location=us-west1 --type=firestore-native
+
+# 4. The three secrets. read -s keeps values out of shell history; paste, then Enter.
+read -rs V && printf '%s' "$V" | gcloud secrets create bot-token --data-file=- ; unset V
+read -rs V && printf '%s' "$V" | gcloud secrets create admin-passcode --data-file=- ; unset V
+openssl rand -hex 32 | tr -d '\n' | gcloud secrets create webhook-secret --data-file=-
+
+# 5. Let the Cloud Run runtime account (Compute default) read the secrets and use Firestore
+SA="$(gcloud projects describe PROJECT_ID --format='value(projectNumber)')-compute@developer.gserviceaccount.com"
+for s in bot-token admin-passcode webhook-secret; do
+  gcloud secrets add-iam-policy-binding "$s" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
+done
+gcloud projects add-iam-policy-binding PROJECT_ID --member="serviceAccount:$SA" --role=roles/datastore.user
+
+# 6. First deploy: builds the Dockerfile with Cloud Build (accept the prompt to create the Artifact Registry repo).
+#    One instance, always on, CPU always allocated (the Rotation clock runs with no request in flight).
+gcloud run deploy night-game --source . --region us-west1 --allow-unauthenticated \
+  --min-instances 1 --max-instances 1 --no-cpu-throttling \
+  --set-env-vars TRANSPORT=webhook,FIRESTORE_PROJECT_ID=PROJECT_ID \
+  --set-secrets BOT_TOKEN=bot-token:latest,ADMIN_PASSCODE=admin-passcode:latest,WEBHOOK_SECRET=webhook-secret:latest
+
+# 7. Set the public base URL (only known after the first deploy); this rolls a new revision that registers the webhook
+URL="$(gcloud run services describe night-game --region us-west1 --format='value(status.url)')"
+gcloud run services update night-game --region us-west1 --update-env-vars PUBLIC_BASE_URL="$URL"
+gcloud run services logs read night-game --region us-west1 --limit 30   # expect "Bot webhook registered at .../telegram"
+
+# Later code changes: same command, keeps env, secrets and scaling
+gcloud run deploy night-game --source . --region us-west1
+
+# Scale to zero outside the night and test runs. NEVER during a Round: the clock only runs while the instance is up.
+gcloud run services update night-game --region us-west1 --min-instances 0
+# Back to one always-on instance before a test run or the night
+gcloud run services update night-game --region us-west1 --min-instances 1
+
+# Burst test (line 67): from a laptop, test accounts' chat IDs; only sends, so it does not steal the webhook
+BURST_CHAT_IDS=111111,222222 node --env-file=.env scripts/burst.ts
+```
+
+### Operator notes
+
+- Do not run a localhost copy against the real bot token on the night or during a deployed test: polling takes the bot away from the deployed service until the next deploy or restart re-registers the webhook. After any local run with the real token, restart or redeploy the Cloud Run service (`gcloud run services update night-game --region us-west1 --update-env-vars RESTART=$(date +%s)` rolls a new revision).
+- Check the instance count is one before and during a Round (console: Cloud Run, night-game, Metrics, Instance count).
+- The public base URL is only known after the first deploy: deploy once, set the URL (step 7), which deploys again.

@@ -167,3 +167,28 @@ it('other failures get 3 retries with backoff without holding the queue, then wa
   await vi.advanceTimersByTimeAsync(100);
   expect(sent).toHaveLength(6);
 });
+
+it('a 4xx other than 429 (chat not found) is not retried, not even by a re-send', async () => {
+  vi.useFakeTimers();
+  const notFound = { ok: false, error_code: 400, description: 'Bad Request: chat not found' };
+  const { api, sent } = stubApi((chatId) => (chatId === 101 ? notFound : undefined));
+  const queue = createSendQueue(api, async () => {}, async () => false, async () => twoPlayers(1, { '2': 1 }));
+  queue.send([targetFor1(1)]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  void queue.resend();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sent).toHaveLength(1);
+});
+
+it('drops a delayed retry of a Target once a newer Target for that player was delivered', async () => {
+  vi.useFakeTimers();
+  const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
+  let calls = 0;
+  const { api, sent } = stubApi(() => (calls++ === 0 ? serverError : undefined));
+  const queue = createSendQueue(api, async () => {});
+  queue.send([{ ...targetFor1(1), text: newTarget('Old T') }]); // fails; its retry waits 1 s
+  await vi.advanceTimersByTimeAsync(100);
+  queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]); // an Inherited Target, same Rotation
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(sent.map((s) => s.text)).toEqual([newTarget('Old T'), newTarget('Cal M')]);
+});

@@ -60,6 +60,7 @@ it('Change puller is refused on an arena death, a stale repeat, and after Confir
   const arena = game({ deaths: { a: death(null, 3, 'arena') } });
   expect(changePuller(arena, { deathId: 'a', pullerId: '1' })).toEqual({ refusal: 'An arena death carries no Kill.' });
   expect(changePuller(game(), { deathId: 'past', pullerId: '1' })).toEqual({ refusal: 'Already credited to Ana L.' });
+  expect(changePuller(game(), { deathId: 'past', pullerId: '2' })).toEqual({ refusal: 'A player cannot pull their own sash.' });
   expect(changePuller(game({ round: round({ state: 'Ended' }) }), { deathId: 'past', pullerId: '4' })).toEqual({ refusal: 'Not offered: the Round is No Round.' });
 });
 
@@ -97,7 +98,7 @@ it('Returned makes a dead player Waiting with a message; Undo puts them back dea
 });
 
 it('Returned is refused in Battle Royale and in Wrap-up', () => {
-  expect(markReturned(game({ round: round({ mode: 'Battle Royale' }) }), '2', AT)).toEqual({ refusal: 'Not offered: the Round is In play.' });
+  expect(markReturned(game({ round: round({ mode: 'Battle Royale' }) }), '2', AT)).toEqual({ refusal: 'Battle Royale has no Returned: an NPC stays dead unless revived.' });
   expect(markReturned(game({ round: round({ state: 'Wrap-up', wrapUpReason: 'time limit' }) }), '2', AT)).toEqual({ refusal: 'Not offered: the Round is Wrap-up.' });
   expect(markReturned(game(), '1', AT)).toEqual({ refusal: 'Not dead: Ana L is alive.' });
 });

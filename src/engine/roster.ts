@@ -1,6 +1,7 @@
 import type { Outbound } from '../bot/sendQueue.ts';
-import { inheritedTarget, joined, lateJoinerClosed, lateJoinerDeathmatch, removedFromRoster } from '../bot/messages.ts';
-import { removeFromRing, updateRecentHitmen } from './ring.ts';
+import { joined, lateJoinerClosed, lateJoinerDeathmatch, removedFromRoster } from '../bot/messages.ts';
+import { repairRing } from './death.ts';
+import { stopAtLastAlive } from './living.ts';
 import type { Game, Outcome, Participant, Round } from './round.ts';
 
 // A name accepted on a first join (or a comeback after Remove): the Round state at that moment decides the reply and
@@ -10,7 +11,7 @@ import type { Game, Outcome, Participant, Round } from './round.ts';
 export function joinRound(round: Round | undefined, participant: Participant | undefined, name: string): { reply: string; participant?: Participant } {
   if (!round || round.state === 'Ended') return { reply: joined(name) };
   if (round.mode === 'Battle Royale' || round.state === 'Wrap-up') return { reply: lateJoinerClosed(name) };
-  return { reply: lateJoinerDeathmatch(name), participant: { kills: 0, recentHitmen: [], ...participant, state: 'waiting' } };
+  return { reply: lateJoinerDeathmatch(name), participant: { kills: 0, recentHitmen: [], ...participant, state: 'waiting', returnedAt: null } };
 }
 
 // Remove, any time and in any player state: off the Roster with any name wait cleared, the participant (if any) removed,
@@ -23,17 +24,9 @@ export function removePlayer(game: Game, playerId: string): Outcome {
   const participants: Record<string, Partial<Participant>> = game.participants[playerId] ? { [playerId]: { state: 'removed' } } : {};
   const messages: Outbound[] = [{ playerId, roundId, chatId: player.chatId, text: removedFromRoster() }];
   const outcome = { roundId, players: { [playerId]: { onRoster: false, joinState: 'removed' as const } }, participants, messages };
-  if (!round?.ring.includes(playerId)) return outcome;
+  if (!round?.ring.includes(playerId)) return stopAtLastAlive(game, outcome); // a Waiting player was living too
 
-  const { ring, hitmanId, inheritedTargetId } = removeFromRing(round.ring, playerId);
-  if (hitmanId && inheritedTargetId) {
-    const rotation = round.currentRotation;
-    participants[inheritedTargetId] = { recentHitmen: updateRecentHitmen(game.participants[inheritedTargetId]?.recentHitmen ?? [], hitmanId, rotation, rotation) };
-    const hitman = game.roster.find((p) => p.id === hitmanId);
-    const target = game.roster.find((p) => p.id === inheritedTargetId);
-    if (round.state === 'In play' && hitman) {
-      messages.push({ playerId: hitmanId, roundId, chatId: hitman.chatId, text: inheritedTarget(target?.name ?? ''), targetRotation: rotation });
-    }
-  }
-  return { ...outcome, round: { ring } };
+  const { ring, messages: inherited } = repairRing(game, playerId, participants);
+  messages.push(...inherited);
+  return stopAtLastAlive(game, { ...outcome, round: { ring } });
 }

@@ -30,8 +30,9 @@ export function deathmatchEndsAt(startedAt: number, timeLimitMinutes: number) {
   return startedAt + timeLimitMinutes * 60 * 1000;
 }
 
-export function isDeathmatchOver(endsAt: number, now: number) {
-  return now >= endsAt;
+// A Round with no endsAt (Battle Royale) is never over by time.
+export function isDeathmatchOver(endsAt: number | undefined, now: number) {
+  return endsAt !== undefined && now >= endsAt;
 }
 
 // No tick fires at or after a Deathmatch endsAt; Battle Royale has none.

@@ -54,7 +54,7 @@ it('accepts the mint-time Hitman: Kill with count and inherited Target, death me
   expect(tap(game())).toEqual({
     roundId: 'r1',
     round: { ring: ['1', '3', '4'] },
-    participants: { '2': { state: 'dead' }, '1': { kills: 3 }, '3': { recentHitmen: [{ hitmanId: '1', rotation: 4 }] } },
+    participants: { '2': { state: 'dead' }, '1': { kills: 3, targetSentRotation: 3 }, '3': { recentHitmen: [{ hitmanId: '1', rotation: 4 }] } },
     deaths: { [`2-${TAP}`]: { playerId: '2', pullerId: '1', source: 'scan', recordedAt: TAP, rotation: 4 } },
     code: code({ state: 'used' }),
     messages: [

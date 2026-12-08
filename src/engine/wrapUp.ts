@@ -1,6 +1,7 @@
-import { resultDeathmatch, wrapUp } from '../bot/messages.ts';
+import { resultBattleRoyale, resultCalledEarly, resultDeathmatch, wrapUp } from '../bot/messages.ts';
 import { isDeathmatchOver } from './clock.ts';
 import { killsOf } from './death.ts';
+import { isLiving, livingCount } from './living.ts';
 import { nextPhase, panelState } from './phase.ts';
 import type { Game, Outcome, ResultLine } from './round.ts';
 
@@ -32,18 +33,29 @@ export function rankDeathmatch(game: Game): ResultLine[] {
   return lines;
 }
 
-// Confirm result in a Deathmatch Wrap-up: fixes the ranking, ends and locks the Round, announces it to everyone.
-// The message lists the top 3 positions, leaving out players with no Kill (default, not in the spec).
+// Confirm result in a Wrap-up: fixes the result, ends and locks the Round, announces it to everyone.
+// Deathmatch: the ranking; the message lists the top 3 positions, leaving out players with no Kill (default, not in the spec).
+// Battle Royale: the one living player after last alive, no winner after End Round now.
 export function confirmResult(game: Game): Outcome {
   const round = game.round;
   if (round?.state !== 'Wrap-up') return { refusal: `Not offered: the Round is ${panelState(round ?? null)}.` };
   const roundId = game.config!.currentRoundId!;
+  const config = { currentRoundId: null, lastRoundId: roundId };
+  const everyone = (text: string) => game.roster.map((p) => ({ playerId: p.id, roundId, chatId: p.chatId, text }));
+  if (round.mode === 'Battle Royale') {
+    const lastAlive = round.wrapUpReason === 'last alive';
+    // Default, not in the spec (ticket 35 Open questions): with nobody living, the GM revives the winner first.
+    if (lastAlive && livingCount(game.participants) !== 1) return { refusal: 'Nobody is living: Revive the last one standing before you confirm.' };
+    const winnerId = lastAlive ? Object.keys(game.participants).find((id) => isLiving(game.participants[id]))! : null;
+    const winner = winnerId ? resultBattleRoyale(game.roster.find((p) => p.id === winnerId)?.name ?? '') : resultCalledEarly();
+    return { roundId, round: { state: 'Ended', result: { winnerId } }, config, messages: everyone(winner) };
+  }
   const result = rankDeathmatch(game);
   const top = result.filter((l) => l.position <= 3 && l.kills > 0);
   return {
     roundId,
     round: { state: 'Ended', result },
-    config: { currentRoundId: null, lastRoundId: roundId },
+    config,
     messages: game.roster.map((p) => ({
       playerId: p.id,
       roundId,

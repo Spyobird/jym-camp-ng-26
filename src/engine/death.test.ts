@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest';
+import { newTarget } from '../bot/messages.ts';
 import { recordDeath } from './death.ts';
+import type { DeathRecorded } from './death.ts';
+import { resendTargets } from './resend.ts';
 import type { Game, Participant, Round } from './round.ts';
 
 const AT = Date.UTC(2026, 11, 8, 19, 10);
@@ -27,7 +30,7 @@ it('credits the puller with the new count, records the death and repairs a ring 
   expect(outcome).toEqual({
     roundId: 'r1',
     round: { ring: ['1', '3', '4'] },
-    participants: { '2': { state: 'dead' }, '1': { kills: 3 }, '3': { recentHitmen: [{ hitmanId: '1', rotation: 4 }] } },
+    participants: { '2': { state: 'dead' }, '1': { kills: 3, targetSentRotation: 3 }, '3': { recentHitmen: [{ hitmanId: '1', rotation: 4 }] } },
     deaths: { [`2-${AT}`]: { playerId: '2', pullerId: '1', source: 'HQ', recordedAt: AT, rotation: 4 } },
     messages: [
       { playerId: '2', roundId: 'r1', chatId: 102, text: DM_DEATH },
@@ -39,10 +42,18 @@ it('credits the puller with the new count, records the death and repairs a ring 
   });
 });
 
+it('an inherited Target In play is owed to its Hitman until delivered: resendTargets picks them', () => {
+  // Ana (1) already got Rotation 4's Target; Ben (2) dies, Ana inherits Cal (3), and that message is lost.
+  const g = game({ participants: { ...game().participants, '1': { ...alive(2), targetSentRotation: 4 } } });
+  const outcome = recordDeath(g, { playerId: '2', pullerId: null, source: 'HQ', at: AT }) as DeathRecorded;
+  const after: Game = { ...g, round: { ...g.round!, ...outcome.round } as Round, participants: { ...g.participants, '1': { ...g.participants['1'], ...outcome.participants!['1'] } } };
+  expect(resendTargets(after, () => false).map((m) => [m.playerId, m.text])).toContainEqual(['1', newTarget('Cal M')]);
+});
+
 it('a no-Kill death credits nobody', () => {
   const outcome = recordDeath(game(), { playerId: '2', pullerId: null, source: 'HQ', at: AT });
   expect(outcome).toMatchObject({ participants: { '2': { state: 'dead' }, '3': {} }, deaths: { [`2-${AT}`]: { pullerId: null } }, kills: undefined });
-  expect(Object.keys((outcome as { participants: object }).participants)).toEqual(['2', '3']);
+  expect((outcome as { participants: object }).participants).toEqual({ '1': { targetSentRotation: 3 }, '2': { state: 'dead' }, '3': expect.anything() });
 });
 
 it('refuses an already dead player and returns their current death record', () => {

@@ -34,6 +34,7 @@ export function changePuller(game: Game, { deathId, pullerId }: { deathId: strin
   if (!death) return { refusal: 'That death is no longer on the record.' };
   if (death.source === 'arena') return { refusal: 'An arena death carries no Kill.' };
   if (pullerId === death.pullerId) return { refusal: `Already ${pullerId ? `credited to ${nameOf(game, pullerId)}` : 'no Kill'}.` };
+  if (pullerId === death.playerId) return { refusal: 'A player cannot pull their own sash.' };
   if (pullerId !== null && !game.roster.some((p) => p.id === pullerId) && !recentHitmenOf(game, death.playerId).some((e) => e.hitmanId === pullerId)) {
     return { refusal: 'That puller is not on the Roster.' };
   }
@@ -70,6 +71,7 @@ export function revive(game: Game, playerId: string): Outcome {
 
 // Returned (Deathmatch, In play or Paused): a dead player waits at HQ and joins the ring at the next Rotation.
 export function markReturned(game: Game, playerId: string, now: number): Outcome {
+  if (game.round?.mode === 'Battle Royale') return { refusal: 'Battle Royale has no Returned: an NPC stays dead unless revived.' };
   const refused = notOffered(game, 'Returned');
   if (refused) return refused;
   if (game.participants[playerId]?.state !== 'dead') return { refusal: `Not dead: ${stateOf(game, playerId)}.` };

@@ -452,6 +452,20 @@ body.tv {
   margin-left: 0.4rem;
 }
 
+.setup fieldset {
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.setup .zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
 .setup [role='alert'] {
   margin: 0;
   color: var(--accent);
