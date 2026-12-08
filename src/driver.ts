@@ -18,7 +18,8 @@ export async function driverPass(currentRound: () => Promise<Round | undefined>,
 }
 
 // Runs a pass once at boot and every second after; a pass still running (slow Firestore) makes the next one skip.
-export function startDriver(currentRound: () => Promise<Round | undefined>, rounds: Rounds) {
+// afterBoot runs once the boot pass is done (the Target re-send, ticket 39).
+export function startDriver(currentRound: () => Promise<Round | undefined>, rounds: Rounds, afterBoot = () => {}) {
   let running = false;
   const pass = async () => {
     if (running) return;
@@ -26,6 +27,6 @@ export function startDriver(currentRound: () => Promise<Round | undefined>, roun
     await driverPass(currentRound, rounds, Date.now(), Math.random).catch((err) => console.error('Rotation driver pass failed:', err));
     running = false;
   };
-  void pass();
+  void pass().then(afterBoot);
   return setInterval(pass, 1000);
 }

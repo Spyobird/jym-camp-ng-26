@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { createBot } from './bot.ts';
 import { decideName } from '../store/players.ts';
+import { joinRound } from '../engine/roster.ts';
 import type { Player, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Game, Outcome } from '../engine/round.ts';
@@ -21,6 +22,7 @@ function memoryPlayers() {
       const decision = decideName(userId, typed, docs.get(userId), [...docs].map(([id, p]) => ({ id, ...p })));
       if (decision.result === 'accepted') {
         docs.set(userId, { ...docs.get(userId)!, name: decision.name, nameKey: decision.nameKey, onRoster: true, joinState: 'joined' });
+        if (!decision.askedAgain) return { ...decision, reply: joinRound(undefined, undefined, decision.name).reply }; // no Round
       }
       return decision;
     },

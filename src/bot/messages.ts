@@ -15,6 +15,14 @@ export const joined = (name: string) =>
   `🕶 You're on the books, ${name}.\n` +
   'Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.';
 
+export const lateJoinerDeathmatch = (name: string) =>
+  `🕶 You're on the books, ${name}. A Round is already running. Your first Target arrives at the next Rotation.`;
+
+export const lateJoinerClosed = (name: string) =>
+  `🕶 You're on the books, ${name}, but this Round is closed to new arrivals. You're in from the next one.`;
+
+export const removedFromRoster = () => "🕶 HQ has pulled your file. If that's a mistake, send /start and give me your name again.";
+
 export const showMyCodeCaption = (name: string) => `💀 ${name}\nHold this up for your Hitman's camera. It burns in 2 minutes.`;
 
 export const codeRefusedNoRound = (name: string) => `🕶 No Round is running. You're on the books as ${name}.`;
@@ -38,6 +46,8 @@ export const inheritedTarget = (target: string) => `🎯 Your last Target is alr
 export const killByScan = (dead: string, kills: number, target?: string) =>
   `✅ ${dead} is down. That's ${kills}.` + (target ? `\n${newTarget(target)}` : '');
 
+export const killAtHq = (dead: string, kills: number) => `✅ HQ confirms it: ${dead} is down. That's ${kills}.`;
+
 export const death = (mode: 'Deathmatch' | 'Battle Royale') =>
   mode === 'Deathmatch'
     ? "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."
@@ -60,6 +70,11 @@ export const scanRefused = {
     "❌ That scan didn't count. If your sash was pulled, report to HQ.",
   ],
 } satisfies Record<string, (owner: string) => [string, string]>;
+
+export const paused = () => '⏸ PAUSED. Hold where you are. Nobody is fair game. If your sash was pulled before now, report to HQ.';
+
+// Resume: this line above the new Target for players in the ring; alone for everyone else (Open questions, bot 14).
+export const backOn = () => '▶️ Back on.';
 
 export const wrapUp = () => '⏹ Time. Stand down. If your sash was pulled and never scanned, report to HQ now. Results soon.';
 

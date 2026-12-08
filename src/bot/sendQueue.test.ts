@@ -3,6 +3,8 @@ import { Api, InputFile } from 'grammy';
 import { createSendQueue } from './sendQueue.ts';
 import type { Outbound } from './sendQueue.ts';
 import { qrPng } from './qr.ts';
+import { newTarget } from './messages.ts';
+import type { Game, Round } from '../engine/round.ts';
 
 afterEach(() => vi.useRealTimers());
 
@@ -61,4 +63,96 @@ it('adds the [Show my code] button to a message that asks for it', async () => {
   createSendQueue(api, async () => {}).send([{ playerId: '2', roundId: 'r1', chatId: 102, text, showMyCode: true }]);
   await vi.waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toEqual({ chat_id: 102, text, reply_markup: { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] } });
+});
+
+it('does not send a queued Target message once its Round is held (a Pause committed); other messages still go', async () => {
+  const api = new Api('123:test');
+  const sent: unknown[] = [];
+  api.config.use(async (_prev, _method, payload) => {
+    sent.push((payload as { text: string }).text);
+    return { ok: true, result: {} } as never;
+  });
+  const recorded: Outbound[] = [];
+  createSendQueue(api, async (m) => recorded.push(m), async () => true).send([
+    { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 New Target\nBen K', targetRotation: 2 },
+    { playerId: '1', roundId: 'r1', chatId: 101, text: '⏸ PAUSED.' },
+  ]);
+  await vi.waitFor(() => expect(sent).toEqual(['⏸ PAUSED.']));
+  expect(recorded).toEqual([]);
+});
+
+// A stub Telegram that records each send; fail(chatId) gives an error reply for it, or nothing to accept it.
+function stubApi(fail: (chatId: number) => object | undefined = () => undefined) {
+  const api = new Api('123:test');
+  const sent: { at: number; chatId: number; text: string }[] = [];
+  api.config.use(async (_prev, _method, payload) => {
+    const { chat_id, text } = payload as { chat_id: number; text: string };
+    sent.push({ at: Date.now(), chatId: chat_id, text });
+    return (fail(chat_id) ?? { ok: true, result: {} }) as never;
+  });
+  return { api, sent };
+}
+
+// Ann A (1) and Ben K (2) hunt each other; targetSentRotation per player.
+const twoPlayers = (currentRotation: number, targetSent: Record<string, number>): Game => ({
+  config: { currentRoundId: 'r1' },
+  round: { state: 'In play', currentRotation, ring: ['1', '2'] } as Round,
+  participants: Object.fromEntries(['1', '2'].map((id) => [id, { state: 'alive', kills: 0, recentHitmen: [], targetSentRotation: targetSent[id] }])),
+  roster: [
+    { id: '1', name: 'Ann A', chatId: 101 },
+    { id: '2', name: 'Ben K', chatId: 102 },
+  ],
+});
+const targetFor1 = (rotation: number): Outbound => ({ playerId: '1', roundId: 'r1', chatId: 101, text: newTarget('Ben K'), targetRotation: rotation });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+it('drops a queued Target message for an older Rotation and sends the player the current one', async () => {
+  const { api, sent } = stubApi();
+  const game = twoPlayers(2, { '2': 2 }); // Ann A last got Rotation 1's Target
+  const recorded: Outbound[] = [];
+  const queue = createSendQueue(api, async (m) => recorded.push(m), async (m) => m.targetRotation! < game.round!.currentRotation, async () => game);
+  queue.send([{ ...targetFor1(1), text: newTarget('Old T') }]);
+  await vi.waitFor(() => expect(sent.map((s) => [s.chatId, s.text])).toEqual([[101, newTarget('Ben K')]]));
+  await vi.waitFor(() => expect(recorded).toEqual([targetFor1(2)]));
+});
+
+it('a 403 is not retried, not even by a re-send, until the next Rotation', async () => {
+  const blocked = { ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' };
+  const { api, sent } = stubApi((chatId) => (chatId === 101 ? blocked : undefined));
+  const game = twoPlayers(1, { '2': 1 });
+  const queue = createSendQueue(api, async () => {}, async () => false, async () => game);
+  queue.send([targetFor1(1)]);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  await queue.resend();
+  await settle();
+  expect(sent).toHaveLength(1);
+
+  game.round!.currentRotation = 2;
+  game.participants['2'].targetSentRotation = 2;
+  queue.send([targetFor1(2)]);
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  await settle();
+  expect(sent.map((s) => s.chatId)).toEqual([101, 101]);
+});
+
+it('other failures get 3 retries with backoff without holding the queue, then wait for the next re-send trigger', async () => {
+  vi.useFakeTimers();
+  const serverError = { ok: false, error_code: 500, description: 'Internal Server Error' };
+  const { api, sent } = stubApi((chatId) => (chatId === 101 ? serverError : undefined));
+  const game = twoPlayers(1, { '2': 1 });
+  const queue = createSendQueue(api, async () => {}, async () => false, async () => game);
+  const t0 = Date.now();
+  queue.send([targetFor1(1), { playerId: '2', roundId: 'r1', chatId: 102, text: '🕶 A notice' }]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sent.map((s) => [s.chatId, s.at - t0])).toEqual([
+    [101, 0],
+    [102, 40],
+    [101, 1000],
+    [101, 3000],
+    [101, 7000],
+  ]);
+
+  void queue.resend(); // the next trigger tries again
+  await vi.advanceTimersByTimeAsync(100);
+  expect(sent).toHaveLength(6);
 });

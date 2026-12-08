@@ -5,7 +5,7 @@ import { showMyCode } from '../engine/code.ts';
 import { scan } from '../engine/scan.ts';
 import type { Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
-import { askAgain, joined, joinPrompt, nameAcceptedAfterAskAgain, nameTaken } from './messages.ts';
+import { askAgain, joinPrompt, nameAcceptedAfterAskAgain, nameTaken } from './messages.ts';
 import { showMyCodeButton } from './sendQueue.ts';
 
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
@@ -46,8 +46,8 @@ export function createBot(token: string, players: Players, rounds: Rounds) {
     if (decision.result === 'empty') await ctx.reply(decision.askedAgain ? askAgain() : joinPrompt());
     if (decision.result === 'taken') await ctx.reply(nameTaken(decision.holder));
     if (decision.result === 'accepted' && decision.askedAgain) await ctx.reply(nameAcceptedAfterAskAgain(decision.name));
-    // The one place the reply is chosen by Round state: no Round yet; late joiners come with ticket 32.
-    else if (decision.result === 'accepted') await ctx.reply(joined(decision.name), { reply_markup: showMyCodeButton });
+    // The reply was chosen by the Round state when the name was accepted (Joined, or a late joiner's).
+    else if (decision.result === 'accepted') await ctx.reply(decision.reply!, { reply_markup: showMyCodeButton });
   });
 
   bot.catch((err) => console.error('Bot handler failed:', err.error));

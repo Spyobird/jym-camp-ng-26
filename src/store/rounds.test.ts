@@ -6,7 +6,9 @@ import { startDeathmatch } from '../engine/round.ts';
 import { showMyCode } from '../engine/code.ts';
 import { recordDeath } from '../engine/death.ts';
 import { scan } from '../engine/scan.ts';
+import { enterDeath } from '../engine/hqEntry.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
+import { removePlayer } from '../engine/roster.ts';
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs pressing Start at once start exactly one Round; the second is refused with the current state', async () => {
@@ -95,4 +97,44 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a scan and an HQ-style recordDe
   expect(Object.values(game.deaths!)).toHaveLength(1);
   expect(game.participants[hitman].kills).toBe(1);
   expect(game.participants[owner].state).toBe('dead');
+});
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two GMs entering the same death at once record one death and one Kill; the second is shown the first record', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  for (const id of ['1', '2', '3']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  const rounds = roundStore(db, () => {});
+  const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
+  if ('refusal' in start) throw new Error(start.refusal);
+  const [hitman, dead] = start.round!.ring!;
+  const enter = (at: number) => rounds.runCommand((game) => enterDeath(game, { playerId: dead, pullerId: hitman, at }));
+
+  const outcomes = await Promise.all([enter(1000), enter(2000)]);
+  expect(outcomes.filter((o) => 'refusal' in o)).toEqual([{ refusal: 'Already dead', existing: expect.objectContaining({ playerId: dead, pullerId: hitman, source: 'HQ' }) }]);
+  const game = await rounds.current();
+  expect(Object.values(game.deaths!)).toHaveLength(1);
+  expect(game.participants[hitman].kills).toBe(1);
+});
+
+// Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Remove and a scan of the same player at once repair the ring once', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  for (const id of ['1', '2', '3', '4']) await db.doc(`players/${id}`).set({ chatId: Number(id), name: `P${id}`, onRoster: true, joinState: 'joined' });
+  const rounds = roundStore(db, () => {});
+  const start = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes: 45 }, Date.now(), Math.random));
+  if ('refusal' in start) throw new Error(start.refusal);
+  const [hitman, owner, next, last] = start.round!.ring!;
+  const token = 'A'.repeat(22);
+  await rounds.runCommand((game) => showMyCode(game, owner, token, Date.now(), 'night_game_bot'));
+
+  const now = Date.now();
+  await Promise.all([
+    rounds.runCommand((game) => removePlayer(game, owner)),
+    rounds.runCommand((game) => scan(game, { scannerId: hitman, scannerChatId: Number(hitman), tapAt: now, now }), token),
+  ]);
+
+  const game = await rounds.current();
+  expect(game.round!.ring).toEqual([hitman, next, last]);
+  expect(game.participants[owner].state).toBe('removed');
+  expect((await db.doc(`players/${owner}`).get()).data()).toMatchObject({ onRoster: false, joinState: 'removed' });
 });

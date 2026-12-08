@@ -19,7 +19,8 @@ export function scan(
 
   const owner = game.roster.find((p) => p.id === code.owner);
   const refuse = (refusal: keyof typeof scanRefused): Outcome => {
-    // shortcut: an owner off the Roster (removed) is named "That player" and not told; ticket 32 may cancel their codes.
+    // shortcut: an owner off the Roster (removed) is named "That player" and not told, use game.names if GMs want the name.
+    // Remove cancels no code: a removed owner's live code is refused as Not your Target by the alive check below.
     const [toScanner, toOwner] = scanRefused[refusal](owner?.name ?? 'That player');
     const messages = [scanner(toScanner)];
     if (owner) messages.push({ playerId: owner.id, roundId, chatId: owner.chatId, text: toOwner, ...(refusal === 'Code expired or used' ? { showMyCode: true } : {}) });

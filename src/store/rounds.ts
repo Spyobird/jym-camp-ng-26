@@ -37,7 +37,7 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
       const outcome = await db.runTransaction(async (t) => {
         const outcome = command(await read(t, codeToken));
         if ('refusal' in outcome) return outcome;
-        const { roundId, round, participants = {}, deaths = {}, config, code } = outcome;
+        const { roundId, round, participants = {}, deaths = {}, config, code, players = {} } = outcome;
         // One live code per owner: a new live code cancels the owner's earlier live ones. Read before any write.
         const codes = db.collection('codes');
         const live = code?.state === 'live' ? (await t.get(codes.where('owner', '==', code.owner).where('state', '==', 'live'))).docs : [];
@@ -47,6 +47,7 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
         for (const [id, p] of Object.entries(participants)) t.set(db.doc(`rounds/${roundId}/participants/${id}`), p, { merge: true });
         for (const [id, d] of Object.entries(deaths)) t.set(db.doc(`rounds/${roundId}/deaths/${id}`), d);
         if (config) t.set(db.doc('config/current'), config, { merge: true });
+        for (const [id, p] of Object.entries(players)) t.set(db.doc(`players/${id}`), p, { merge: true });
         return outcome;
       });
       if (outcome.messages) send(outcome.messages);
@@ -59,6 +60,13 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
 // The send queue's callback once a Target-carrying message is delivered.
 export const recordTargetSent = (db: Firestore, m: Outbound) =>
   db.doc(`rounds/${m.roundId}/participants/${m.playerId}`).update({ targetSentRotation: m.targetRotation });
+
+// A Target message is held back when its Round is no longer In play (Paused, Wrap-up, Ended), or has applied a later
+// Rotation (an older unsent Target is dropped, ticket 39). One document read.
+export const targetsHeld = async (db: Firestore, m: Outbound) => {
+  const round = (await db.doc(`rounds/${m.roundId}`).get()).data() as Round | undefined;
+  return round?.state !== 'In play' || round.currentRotation > m.targetRotation!;
+};
 
 // Just the current Round, in two document reads: what the Rotation driver polls every second.
 export async function currentRound(db: Firestore) {

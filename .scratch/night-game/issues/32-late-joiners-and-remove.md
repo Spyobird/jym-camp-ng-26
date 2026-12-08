@@ -1,7 +1,7 @@
 # Late joiners and Remove during a Round
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 24, 27
 
 ## Goal
@@ -66,11 +66,11 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: name accepted in each Round state (No Round, Deathmatch In play, Deathmatch Paused, Deathmatch Wrap-up, Battle Royale Playing, Battle Royale Wrap-up) gives the right participant state and message.
-- [ ] Unit test: a Deathmatch late joiner is in the ring after the next tick and gets a Target in that Rotation's message.
-- [ ] Unit test: Remove of an In-ring player in a ring of 4 (Hitman inherits, Inherited Target sent), of 2 (no Target for the remaining player), and while Paused (ring repaired, nothing sent).
-- [ ] Unit test: Remove of a Waiting, a Dead and a Not in this Round player changes no ring and sends only the Removed message; no death record and no Kill in any case; the removed player's Kills stay counted.
-- [ ] Unit test: a removed player rejoining mid-Deathmatch is Waiting with their earlier Kills.
+- [x] Unit test: name accepted in each Round state (No Round, Deathmatch In play, Deathmatch Paused, Deathmatch Wrap-up, Battle Royale Playing, Battle Royale Wrap-up) gives the right participant state and message.
+- [x] Unit test: a Deathmatch late joiner is in the ring after the next tick and gets a Target in that Rotation's message.
+- [x] Unit test: Remove of an In-ring player in a ring of 4 (Hitman inherits, Inherited Target sent), of 2 (no Target for the remaining player), and while Paused (ring repaired, nothing sent).
+- [x] Unit test: Remove of a Waiting, a Dead and a Not in this Round player changes no ring and sends only the Removed message; no death record and no Kill in any case; the removed player's Kills stay counted.
+- [x] Unit test: a removed player rejoining mid-Deathmatch is Waiting with their earlier Kills.
 - [ ] Integration test (emulator): Remove and a scan of the same player at once leave a consistent ring (one repair, not two).
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 42: a new account joins mid-Deathmatch → gets the late joiner message, then a Target at the next Rotation.
 - [ ] Manual, line 43: GM removes an In-ring player → their Hitman gets a new Target at once, nobody gets a Kill, the death list is unchanged, the removed player gets the Removed message.
@@ -80,3 +80,12 @@ In [spec.md](../spec.md):
 
 - **Remove and inherited Target wording** (spec Open questions, bot 11): build to the spec's reading: the Inherited Target message lists a Remove as a trigger, so reuse it as written. A default the user may overturn.
 - **A removed player rejoining mid-Round** (admin 16): build to this default: the same Telegram account keeps the same participant doc, so Kills they made earlier in the Round count again. A default the user may overturn.
+
+## Comments
+
+- **Late join, same transaction, outside `runCommand`.** `players.submitName` now also reads `config/current`, the Round and the player's participant doc, calls the pure `joinRound(round, participant, name)` (`src/engine/roster.ts`) and writes the participant in the same transaction; the decision carries `reply` (the confirmation text) and the bot sends it with the Show my code button. This deviates from the "name acceptance through `runCommand`" convention: moving the whole join into `runCommand` would mean raw player docs in `Game` and a rewrite of the bot's join flow. Firestore's transaction conflicts still serialise it against Start, the Rotation step and Remove.
+- **Remove** is `removePlayer(game, playerId)` through `runCommand`, route `POST /api/admin/players/:id/remove` (409 with the refusal, e.g. "Not on the Roster." on a second press). `Outcome` gained `players?: Record<string, Partial<Player>>`, merged into `players/{id}` by `runCommand`. Remove writes `{ onRoster: false, joinState: 'removed' }` (new `joinState` value: clears any name wait; `/start` sets `awaitingName` again).
+- A removed player's live code is not cancelled; scan's alive check refuses it as Not your Target (spec). The scan.ts shortcut comment is updated.
+- HQ desk (`/api/admin/state`): during a Round, a Roster player with no participant or a `removed` one shows as `waiting for the next Round`. Remove is a `ConfirmControl` on each Roster row.
+- Battle Royale: `joinRound` gives the closed message in any BR phase; Remove does not touch the living count (ticket 35).
+- Unverified: the emulator test (`src/store/rounds.test.ts`, Remove and scan at once) is written but not run; the Firestore reads/writes in `submitName` and the `players` write in `runCommand` are untested here. Manual checklist lines 42, 43 and 54 not run.

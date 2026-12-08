@@ -1,7 +1,7 @@
 # HQ entry, death list and first write wins
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 24, 27
 
 ## Goal
@@ -74,10 +74,10 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: the puller choices list the dead player's Hitmen for the current Rotation and the two before, with Rotation labels, including one who inherited mid-Rotation; older entries are not listed.
-- [ ] Unit test: each refusal (already dead with the record shown, Returned and waiting, waiting not Returned, Not in this Round, no Round).
-- [ ] Unit test: Inherited Target is sent In play and not in Paused, Safe period or Wrap-up; the ring is repaired in all four.
-- [ ] Unit test: puller who is also the current Hitman gets two messages; "no Kill" sends no Kill message and credits nobody.
+- [x] Unit test: the puller choices list the dead player's Hitmen for the current Rotation and the two before, with Rotation labels, including one who inherited mid-Rotation; older entries are not listed.
+- [x] Unit test: each refusal (already dead with the record shown, Returned and waiting, waiting not Returned, Not in this Round, no Round).
+- [x] Unit test: Inherited Target is sent In play and not in Paused, Safe period or Wrap-up; the ring is repaired in all four.
+- [x] Unit test: puller who is also the current Hitman gets two messages; "no Kill" sends no Kill message and credits nobody.
 - [ ] Integration test (emulator): two GMs enter the same death at once → one death, one Kill; the second gets the refusal showing the first record.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 36: HQ entry with a recent Hitman as puller → Kill credited, puller gets "HQ confirms it", dead player gets the death message.
 - [ ] Manual, line 37: HQ entry with "no Kill" → death recorded, nobody credited.
@@ -89,3 +89,18 @@ In [spec.md](../spec.md):
 - **HQ entry on a waiting player who is not Returned** (spec Open questions, engine 9 and admin 17): build to this default: refused like Returned ("waiting, not in the ring yet"), since they are nobody's Target. A default the user may overturn.
 - **Puller is also the current Hitman** (bot 12): build to this default: two messages (Kill recorded at HQ, then Inherited Target). A default the user may overturn.
 - **HQ entry in the Final arena** (admin 10): build to the availability table: not offered.
+
+## Comments
+
+Built without the Firestore emulator (Java here is 1.8) and without Telegram. Pure command `enterDeath(game, { playerId, pullerId, at })` and `recentHitmenOf(game, playerId)` in `src/engine/hqEntry.ts`; message `killAtHq(dead, kills)` in `src/bot/messages.ts`; route `POST /api/admin/players/:id/death` with body `{ pullerId: string | null }` (400 for a missing pick; 409 `{ error, death? }` on refusal, `death` being the existing record when already dead). `/api/admin/state` now carries `deaths` (newest first, `{ playerId, name, puller: name | null, source, recordedAt }`, empty with no live Round) and, on alive rows, `hitmen: { id, name, rotation }[]`. Panel: Enter death on alive rows while HQ entry is offered, an inline "Who pulled them?" (recent Hitmen with Rotation, No Kill, someone-else search, nothing preselected), a dead row shows how and when ("scanned by Ana L, 21:42"), and a death list under the Roster.
+
+Not verified:
+- **Firestore code never run.** The emulator race test (two GMs enter the same death at once: one death, one Kill, the second refused with the first record) is in `src/store/rounds.test.ts` and skips without `FIRESTORE_EMULATOR_HOST`, so that box stays unticked. The same refusal path is covered against in-memory stand-ins (`hqEntry.test.ts`, `app.test.ts`).
+- Manual lines 36, 37, 40 and the scan-then-HQ check not run (need Telegram and Firestore). The panel builds; not looked at in a browser. Times on the panel are the laptop's local HH:MM.
+
+Decisions for later tickets:
+- Refusal texts (defaults, not in the spec): `Not offered: the Round is <panel state>.`, `Already dead` (the panel appends the record: "Already dead: scanned by Ana L, 21:42."), `Returned and waiting at HQ: not in the ring yet.`, `Waiting, not in the ring yet.` (the waiting-not-Returned default), `Not in this Round.` (no participant, removed, or otherwise not In ring), `That puller is not on the Roster.` (the pick must be a Roster player or one of the listed recent Hitmen).
+- Returned vs waiting is told apart by `participant.returnedAt` (added to `Participant` as `returnedAt?: number | null`); ticket 29 must set it on Returned and clear it (null) on undo.
+- Messages, in order: death message, `✅ HQ confirms it: …` to the credited puller (if on the Roster), then the Inherited Target (In play only). A puller who is also the current Hitman gets both, Kill first (default).
+- **Kill counts for a puller Not in this Round**: `killsOf(game, id)` in `src/engine/death.ts` is the participant's `kills`, or for a puller with no participant doc the count of death records crediting them. `recordDeath` no longer writes a participant doc for such a puller. `rankDeathmatch` now also ranks credited pullers with no participant doc, and Confirm's "Your count" uses `killsOf`. Change puller and Revive (29) must keep `participant.kills` in step as before; for a non-participant puller nothing needs adjusting, since their count is the death records. The TV board's Top Kills (`src/engine/board.ts`) still reads only participants, so such a puller is missing from the board (not changed here).
+

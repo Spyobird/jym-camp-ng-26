@@ -33,13 +33,14 @@ const rounds: Rounds = {
       config: { ...game.config, ...outcome.config },
       round: { ...game.round, ...outcome.round } as Round,
       participants: { ...game.participants, ...outcome.participants } as Game['participants'],
+      deaths: { ...game.deaths, ...outcome.deaths },
     };
     outbound.push(...outcome.messages);
     return outcome;
   },
 };
 // The listener cache stand-in serves the same Game.
-const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), deaths: {} }) };
+const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), deaths: game.deaths ?? {} }) };
 const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, players, send: async (...m) => sent.push(m), rounds, cache });
 
 const login = (passcode: unknown) =>
@@ -190,4 +191,36 @@ it('End Round now and Confirm result: one press each, a second press refused wit
   expect(after.round).toBeUndefined();
   expect(after.lastResult.map((l: { name: string; position: number }) => [l.position, l.name])).toEqual([[1, 'Sarah T'], [2, 'Ana L']]);
   expect(outbound).toHaveLength(4); // the Wrap-up message and the result, to each player once
+});
+
+it('Pause and Resume: one press each, a second press refused with the current state; the Round bar shows the stopped clock', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }] };
+  await post('/api/admin/start-round', { timeLimitMinutes: 45 });
+
+  expect(await post('/api/admin/pause')).toEqual({ status: 200, body: { ok: true } });
+  expect(await post('/api/admin/pause')).toEqual({ status: 409, body: { error: 'Not offered: the Round is Paused.' } });
+  expect(await state()).toMatchObject({ round: { state: 'Paused', nextRotationAt: null, pausedAt: expect.any(Number) }, controls: expect.arrayContaining(['Resume']) });
+
+  expect(await post('/api/admin/resume')).toEqual({ status: 200, body: { ok: true } });
+  expect(await post('/api/admin/resume')).toEqual({ status: 409, body: { error: 'Not offered: the Round is In play.' } });
+  expect(await state()).toMatchObject({ round: { state: 'In play', currentRotation: 1, pausedAt: null } });
+});
+
+it('Enter death records an HQ death with its puller and lists it; a second entry is refused showing the first record', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }, { id: '9', name: 'Ben K', chatId: 9 }] };
+  await post('/api/admin/start-round', { timeLimitMinutes: 45 });
+  const hitman = game.round!.ring.find((id) => targetOf(game.round!.ring, id) === '7')!;
+  expect((await state()).roster.find((p: { id: string }) => p.id === '7').hitmen).toEqual([{ id: hitman, name: game.roster.find((p) => p.id === hitman)!.name, rotation: 0 }]);
+  outbound.length = 0;
+
+  expect(await post('/api/admin/players/7/death', { pullerId: '42' })).toEqual({ status: 200, body: { ok: true } });
+  expect(outbound.map((m) => m.playerId)).toEqual(['7', '42', hitman]);
+  const first = { playerId: '7', name: 'Sarah T', puller: 'Ana L', source: 'HQ', recordedAt: expect.any(Number) };
+  expect((await state()).deaths).toEqual([first]);
+  expect(await post('/api/admin/players/7/death', { pullerId: null })).toEqual({ status: 409, body: { error: 'Already dead', death: first } });
+  expect(await post('/api/admin/players/9/death', {})).toEqual({ status: 400, body: { error: 'Pick who pulled them.' } });
 });

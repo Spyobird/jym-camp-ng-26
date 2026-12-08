@@ -1,5 +1,6 @@
 import { resultDeathmatch, wrapUp } from '../bot/messages.ts';
 import { isDeathmatchOver } from './clock.ts';
+import { killsOf } from './death.ts';
 import { nextPhase, panelState } from './phase.ts';
 import type { Game, Outcome, ResultLine } from './round.ts';
 
@@ -19,11 +20,13 @@ export function enterWrapUp(game: Game, reason: 'time limit' | 'end Round now', 
   };
 }
 
-// Every participant, removed ones included, by recorded Kills; equal Kills are listed by name.
+// Every participant, removed ones included, and every credited puller Not in this Round, by recorded Kills;
+// equal Kills are listed by name.
 export function rankDeathmatch(game: Game): ResultLine[] {
   const name = (id: string) => game.roster.find((p) => p.id === id)?.name ?? game.names?.[id] ?? '';
-  const lines = Object.entries(game.participants)
-    .map(([playerId, p]) => ({ playerId, name: name(playerId), kills: p.kills, position: 0 }))
+  const pullers = Object.values(game.deaths ?? {}).flatMap((d) => (d.pullerId ? [d.pullerId] : []));
+  const lines = [...new Set([...Object.keys(game.participants), ...pullers])]
+    .map((playerId) => ({ playerId, name: name(playerId), kills: killsOf(game, playerId), position: 0 }))
     .sort((a, b) => b.kills - a.kills || a.name.localeCompare(b.name));
   lines.forEach((l, i) => (l.position = i > 0 && l.kills === lines[i - 1].kills ? lines[i - 1].position : i + 1));
   return lines;
@@ -45,7 +48,7 @@ export function confirmResult(game: Game): Outcome {
       playerId: p.id,
       roundId,
       chatId: p.chatId,
-      text: resultDeathmatch(top, game.participants[p.id]?.kills ?? 0),
+      text: resultDeathmatch(top, killsOf(game, p.id)),
     })),
   };
 }

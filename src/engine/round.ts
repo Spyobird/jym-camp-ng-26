@@ -1,4 +1,5 @@
 import type { Outbound } from '../bot/sendQueue.ts';
+import type { Player } from '../store/players.ts';
 import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
 import { deathmatchEndsAt } from './clock.ts';
 import { availableControls } from './controls.ts';
@@ -29,6 +30,7 @@ export type Participant = {
   state: 'alive' | 'dead' | 'waiting' | 'removed';
   kills: number;
   recentHitmen: RecentHitman[];
+  returnedAt?: number | null; // Deathmatch: set by Returned, cleared by its undo (ticket 29)
   targetSentRotation?: number; // written by the send queue on delivery
 };
 
@@ -69,6 +71,7 @@ export type Outcome =
       deaths?: Record<string, Death>;
       config?: Config;
       code?: Code;
+      players?: Record<string, Partial<Player>>; // merged into players/{id} (Remove)
       messages: Outbound[];
     };
 

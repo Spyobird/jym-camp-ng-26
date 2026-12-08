@@ -1,5 +1,7 @@
 import { Timestamp } from '@google-cloud/firestore';
 import type { Firestore } from '@google-cloud/firestore';
+import { joinRound } from '../engine/roster.ts';
+import type { Config, Participant, Round } from '../engine/round.ts';
 
 // players/{telegramUserId} (spec, Proposed data model). name, nameKey and joinedAt are set once a name is accepted.
 export type Player = {
@@ -7,16 +9,17 @@ export type Player = {
   name?: string;
   nameKey?: string;
   onRoster: boolean;
-  joinState: 'awaitingName' | 'joined';
+  joinState: 'awaitingName' | 'joined' | 'removed'; // removed: a GM's Remove cleared any name wait
   joinedAt?: Timestamp;
 };
 
 export type NameCheck = { result: 'empty' } | { result: 'taken'; holder: string } | { result: 'accepted'; name: string; nameKey: string };
 
 // askedAgain: the player is on the Roster already and is retyping after Ask again.
+// reply: on an accepted first join, the confirmation chosen by the Round state (joinRound).
 export type NameDecision =
   | { result: 'ignored' } // not awaiting a name, e.g. a re-delivered old update
-  | (NameCheck & { askedAgain: boolean });
+  | (NameCheck & { askedAgain: boolean; reply?: string });
 
 export type Players = {
   // Sets the account to awaiting a name; false (and no write) when it is already on the Roster.
@@ -63,13 +66,23 @@ export function playerStore(db: Firestore): Players {
         const ref = players.doc(userId);
         const player = (await t.get(ref)).data() as Player | undefined;
         const sameKey = await t.get(players.where('nameKey', '==', nameKey(typed)));
+        // The Round as it stands at acceptance decides the reply and any participant, in this same transaction.
+        const roundId = ((await t.get(db.doc('config/current'))).data() as Config | undefined)?.currentRoundId;
+        const round = roundId ? ((await t.get(db.doc(`rounds/${roundId}`))).data() as Round | undefined) : undefined;
+        const participantRef = roundId ? db.doc(`rounds/${roundId}/participants/${userId}`) : undefined;
+        const participant = participantRef ? ((await t.get(participantRef)).data() as Participant | undefined) : undefined;
         const decision = decideName(userId, typed, player, sameKey.docs.map((d) => ({ id: d.id, ...(d.data() as Player) })));
-        if (decision.result === 'accepted') {
-          const named = { name: decision.name, nameKey: decision.nameKey, joinState: 'joined' };
-          // A retype after Ask again keeps the original joinedAt.
-          t.update(ref, decision.askedAgain ? named : { ...named, onRoster: true, joinedAt: Timestamp.now() });
+        if (decision.result !== 'accepted') return decision;
+        const named = { name: decision.name, nameKey: decision.nameKey, joinState: 'joined' };
+        // A retype after Ask again keeps the original joinedAt and the player's place in the Round.
+        if (decision.askedAgain) {
+          t.update(ref, named);
+          return decision;
         }
-        return decision;
+        t.update(ref, { ...named, onRoster: true, joinedAt: Timestamp.now() });
+        const join = joinRound(round, participant, decision.name);
+        if (join.participant) t.set(participantRef!, join.participant);
+        return { ...decision, reply: join.reply };
       }),
 
     roster: async () =>

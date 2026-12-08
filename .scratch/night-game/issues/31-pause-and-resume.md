@@ -1,7 +1,7 @@
 # Pause and Resume
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 24
 
 ## Goal
@@ -60,11 +60,11 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: Pause stores `pausedAt` and the interrupted phase and sends the Pause message to every Roster player, dead ones included.
-- [ ] Unit test: Resume numbering and anchors: paused during Rotation `n`, Resume gives `anchorAt = R`, `anchorRotation = n + 1`, `currentRotation = n + 1`, and the next tick at `R + 5 min`.
-- [ ] Unit test: Deathmatch `endsAt` moves later by exactly `R - S`.
-- [ ] Unit test: on Resume a Waiting player joins the ring and gets `▶️ Back on.` with a Target; a dead player gets `▶️ Back on.` only.
-- [ ] Unit test: the driver fires no tick while Paused, even across several Rotation boundaries.
+- [x] Unit test: Pause stores `pausedAt` and the interrupted phase and sends the Pause message to every Roster player, dead ones included.
+- [x] Unit test: Resume numbering and anchors: paused during Rotation `n`, Resume gives `anchorAt = R`, `anchorRotation = n + 1`, `currentRotation = n + 1`, and the next tick at `R + 5 min`.
+- [x] Unit test: Deathmatch `endsAt` moves later by exactly `R - S`.
+- [x] Unit test: on Resume a Waiting player joins the ring and gets `▶️ Back on.` with a Target; a dead player gets `▶️ Back on.` only.
+- [x] Unit test: the driver fires no tick while Paused, even across several Rotation boundaries.
 - [ ] Integration test (emulator): a second Pause press is refused as stale with the current state; likewise a second Resume.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 41: GM presses Pause → Pause message, no Targets, clock stopped on the Round bar; Resume → play continues with a fresh Target. The "scans refused" part of the line passes once the scan ticket is built.
 
@@ -73,3 +73,17 @@ In [spec.md](../spec.md):
 - **Resume numbering** (spec Open questions, engine 1): build to the spec's reading: Resume fires `n + 1` at once. A default the user may overturn.
 - **Resume variants** (bot 14): build to the proposal: players not in the ring get the first line only. A default the user may overturn.
 - **Pause during a service outage** (admin 14): build to the spec's reading: only the recorded Pause shifts the time limit. A default the user may overturn.
+
+## Comments
+
+Built without the Firestore emulator and without Telegram. Pure commands in `src/engine/pause.ts`: `pause(game, now)` and `resume(game, now, rng)`; messages `paused()` and `backOn()` in `src/bot/messages.ts`. Routes `POST /api/admin/pause` and `POST /api/admin/resume` (409 `{ error }` on refusal, text `Not offered: the Round is <panel state>.`). `/api/admin/state` `round` now carries `pausedAt` (number or null); the Round bar's Time left shows `endsAt - pausedAt` while Paused. Panel: Pause and Resume buttons with no confirm tap (`ConfirmControl` without a `question` presses at once), and the line "Enter the paper log at HQ before you resume." above Resume.
+
+Not verified:
+- **Firestore code never run**: the Pause/Resume transactions through the real `runCommand`, and `targetsHeld(db, m)` in `src/store/rounds.ts`. The integration box (second Pause/Resume refused as stale) is left unticked; the same races pass against in-memory stand-ins (`src/engine/pause.test.ts`, `src/web/app.test.ts`).
+- Manual line 41 not run (needs Telegram). The panel builds; not looked at in a browser.
+
+Decisions for later tickets:
+- Resume calls `rotationStep` with the Round as it will be after Resume (state In play, re-anchored, `endsAt` shifted) and `due = n + 1`; the guard holds because the stored `currentRotation` is still `n`. Each Target message from the step gets `▶️ Back on.` prepended; every other Roster player gets `▶️ Back on.` alone. Round writes: `state`, `anchorAt`, `anchorRotation`, `pausedAt: null`, `endsAt`, plus the step's `currentRotation` and `ring`. `pausedFrom` is left stored (harmless, as in Wrap-up from Paused).
+- `resume` refuses a Pause from a Safe period (`pausedFrom !== 'In play'`): ticket 37 adds that branch (`resumeAnchors` already gives `anchorRotation = n`, which `rotationStep`'s guard would refuse, so 37 must replay it without the step or relax the guard).
+- `endsAt` is shifted in either mode (`shortcut:` comment in `resume`): the Battle Royale ticket must skip it if its Round has no `endsAt`.
+- **Targets held in the queue**: `createSendQueue(api, recordTargetSent, targetsHeld)` reads `targetsHeld(m)` just before sending any message with `targetRotation`; true drops it. `main.ts` passes `targetsHeld(db, m)` = the Round `m.roundId` is not In play (one document read per Target message). So Target messages queued before a Pause (or a Wrap-up) are not sent. A failed read sends the message anyway. Ticket 39 can extend this check with its `currentRotation > k` rule. A Kill-by-scan message carrying an inherited Target is dropped whole if a Pause lands while it waits (the "✅ ... is down" line goes with it).

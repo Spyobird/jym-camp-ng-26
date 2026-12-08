@@ -1,7 +1,7 @@
 # Target re-send after a restart or failed send
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 24
 
 ## Goal
@@ -66,15 +66,46 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test: re-send selection picks exactly the ring players with a Target, `targetSentRotation < currentRotation`, and nothing queued; nobody in a phase without Targets.
-- [ ] Unit test: a queued Target message for an older Rotation is dropped, and the player is sent the current one.
-- [ ] Unit test: a 429 waits `retry_after`; a 403 is not retried until the next Rotation; other failures stop after the retry limit.
+- [x] Unit test: re-send selection picks exactly the ring players with a Target, `targetSentRotation < currentRotation`, and nothing queued; nobody in a phase without Targets.
+- [x] Unit test: a queued Target message for an older Rotation is dropped, and the player is sent the current one.
+- [x] Unit test: a 429 waits `retry_after`; a 403 is not retried until the next Rotation; other failures stop after the retry limit.
 - [ ] Integration test (Firestore emulator, Telegram stubbed): fire a Rotation, kill the process after some sends, restart; each living player has exactly one Target message for that Rotation, carrying their current Target.
 - [ ] Integration test: restart after a missed Rotation; the collapsed step's Targets and the re-send together give each living player exactly one message.
-- [ ] Written note on this ticket covering each handler's behaviour on an old update.
+- [x] Written note on this ticket covering each handler's behaviour on an old update.
 - [ ] [test-checklist.md](../test-checklist.md) line 65 (with [Deploy to Cloud Run](40-cloud-run-deploy.md)): redeploy mid-Round; the next Rotation fires at its original time and no Target message is missed or doubled.
 
 ## Open questions
 
 - **Bot 20, failed sends and blocked users** (default to build; the user may overturn it): 429 waits `retry_after`; other failures get bounded retries; a 403 player is not retried until the next Rotation.
 - **Re-sent message wording** (default, not in the spec): the re-send uses the Target on a Rotation message (`🎯 New Target` / name) even when the lost message was a Round start or Resume message; Zone lines are not repeated.
+
+## Comments
+
+Built: pure selection `resendTargets(game, waiting)` in `src/engine/resend.ts`; the queue (`src/bot/sendQueue.ts`) gains retries, the drop of older Target messages and `resend()`; `targetsHeld` in `src/store/rounds.ts` (ticket 31's hook, read before each Target send) now also holds a message once the Round's `currentRotation` is above its Rotation; `startDriver(currentRound, rounds, afterBoot)` runs `queue.resend()` after the boot pass (`src/main.ts`). Tests: `src/engine/resend.test.ts`, `src/bot/sendQueue.test.ts`, `src/restart.test.ts`.
+
+Every Target-carrying message sets `targetRotation`, so the queue records `targetSentRotation` for it: Round start (0), Rotation message (`due`), Kill by scan with inherited Target and Inherited Target (`currentRotation`), and Resume with a Target (ticket 31's `resume` reuses `rotationStep`'s messages).
+
+How it works:
+- `createSendQueue(api, recordTargetSent, targetsHeld, readGame)` returns `{ send, resend }`. `resend()` reads the Game and queues `resendTargets` for every ring player with a Target, `targetSentRotation < currentRotation`, and no Target for this Rotation queued, in flight or waiting to retry in this process. Re-sends run one at a time, so two never pick the same player.
+- Triggers: after the driver's boot pass; after a Target message is held back by `targetsHeld` (an older one dropped: the current one goes instead, if the player still has none); after a Target send is given up.
+- Failures (default, bot 20): a 429 waits `retry_after` and holds the queue, not counted as a retry. A 403 is not retried, and the player is left out of re-sends until the next Rotation. Other failures get 3 retries, 1, 2 and 4 s later, scheduled off the queue so the rest keeps going. After the last one, a re-send runs that leaves that player out; the next trigger includes them again. In an outage that fails every send, players who gave up keep being retried by each other's give-ups, a few seconds apart. Non-Target messages get the same retries, but no re-send.
+- The process also remembers which Rotation's Target it delivered to each player, so a re-send whose Game read raced a delivery's `targetSentRotation` write does not send it twice.
+
+Old updates (Telegram re-delivers up to 24 hours of them, in no documented order):
+- `/start` with a payload: a scan; the 30-second rule (ticket 27) refuses an old one.
+- `/start` with no payload: from a Roster player, nothing is written or sent. From someone not on the Roster, it sets them to awaiting a name and sends the Join prompt, the same as a /start now; for a player removed since, that is the way back anyway. Harmless.
+- Typed names: idempotent (ticket 21).
+- The Show my code button: `answerCallbackQuery` runs first; for a query older than Telegram's answer window it likely fails ("query is too old"), the handler stops and the error is logged, so nothing is minted (not verified against Telegram). If it is answered, it behaves as `/code` below.
+- `/code`: an old copy mints a fresh code now, for the present Hitman, burning in 2 minutes, cancels any live code the player holds, and sends the QR; a player now dead, waiting or with no Round gets the refusal line. Mostly harmless (an unasked-for QR, or a refusal). **Raised with the user, not fixed:** a player whose sash was pulled during the outage and who sent `/code` then gets a fresh, scannable code after boot; a scan of it is a fresh scan, so it records a Kill for the present Hitman, while the spec says outage pulls go through HQ's paper log. Also, if an old `/code` is handled after a new tap, the code on screen is cancelled and a newer QR arrives.
+- Any other callback: only `code` has a handler; others are ignored.
+
+Not verified:
+- **Firestore code never run** (no emulator): `targetsHeld` with the `currentRotation` check, `recordTargetSent`, `rounds.current()` as the re-send's read. The two integration tests are in `src/restart.test.ts` against an in-memory stand-in for the Round store with Telegram stubbed (two processes, one killed after two sends with the third in flight); they pass, but the emulator version is not written, so those two boxes stay unticked.
+- Manual line 65 (redeploy) not run.
+- Timing defaults (3 retries, 1/2/4 s) are guesses; bot 20 is still open.
+
+Known limits:
+- Accepted but not recorded: if the process dies after Telegram accepted a Target message but before `targetSentRotation` was written, that player gets it twice after the restart. The in-memory test could hit this window (make `recordTargetSent` hang); it is not tested, as it is a limit, not a rule. The same happens if the `targetSentRotation` write fails and a later process re-sends.
+- Redeploy overlap: if the new revision boots while the old one is mid-burst, the new one's boot re-send sees players the old one has queued but not yet sent, and sends them too. The window is the burst (about 2 s for 50) landing on the redeploy.
+- The re-send text is computed when it is queued, not at the moment it goes out; a Target change in between (a Kill) sends its own inherited-Target message after it, so the last message is current.
+- If the boot pass fails (Firestore down at boot), the boot re-send most likely fails too and is logged; the next trigger is the next failed send.

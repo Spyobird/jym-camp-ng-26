@@ -427,6 +427,11 @@ body.tv {
   margin-top: 0.75rem;
 }
 
+.advice {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+}
+
 .control [role='alert'] {
   margin: 0.5rem 0 0;
   color: var(--accent);
@@ -450,4 +455,13 @@ body.tv {
 .setup [role='alert'] {
   margin: 0;
   color: var(--accent);
+}
+
+.who-pulled label {
+  display: block;
+  margin: 0.25rem 0;
+}
+
+.who-pulled input[type='search'] {
+  margin: 0.5rem 0 0.25rem;
 }

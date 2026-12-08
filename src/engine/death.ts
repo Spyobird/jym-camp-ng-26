@@ -9,6 +9,11 @@ export type DeathRecorded = Exclude<Outcome, { refusal: string }> & {
   inheritedTargetId?: string;
 };
 
+// A player's Kills this Round: their participant's count, or for a puller Not in this Round (no participant doc,
+// credited by HQ entry) the death records crediting them.
+export const killsOf = (game: Game, id: string) =>
+  game.participants[id]?.kills ?? Object.values(game.deaths ?? {}).filter((d) => d.pullerId === id).length;
+
 // The shared death-recording core (scan, HQ entry, arena). First write wins: an already dead player
 // is refused with their current death. The ring is repaired as it stands now, whoever pulled and however long ago.
 // The caller adds its own Kill message for the puller; a scanner who inherits gets it in that message instead.
@@ -36,8 +41,8 @@ export function recordDeath(
 
   let kills: number | undefined;
   if (pullerId) {
-    kills = (game.participants[pullerId]?.kills ?? 0) + 1;
-    participants[pullerId] = { kills };
+    kills = killsOf(game, pullerId) + 1;
+    if (game.participants[pullerId]) participants[pullerId] = { kills }; // a puller Not in this Round does not become a participant
   }
 
   const { ring, hitmanId, inheritedTargetId } = removeFromRing(round.ring, playerId);
