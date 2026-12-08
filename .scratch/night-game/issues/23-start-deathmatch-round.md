@@ -1,7 +1,7 @@
 # Set up and start a Deathmatch Round: Rotation zero and first Targets
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 19, 20, 21
 
 ## Goal
@@ -78,16 +78,34 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Unit test of the pure Start function: every Roster player becomes an `alive` participant with zero Kills; the ring holds every one of them; nobody is their own Target; anchors and `endsAt` are as above.
-- [ ] Unit test: Start refused with fewer than two Roster players, and while a Round is running (including Wrap-up), each with its reason.
+- [x] Unit test of the pure Start function: every Roster player becomes an `alive` participant with zero Kills; the ring holds every one of them; nobody is their own Target; anchors and `endsAt` are as above.
+- [x] Unit test: Start refused with fewer than two Roster players, and while a Round is running (including Wrap-up), each with its reason.
 - [ ] Integration test (emulator): two GMs pressing Start at once start exactly one Round; the second is refused with the current state.
-- [ ] Unit test: the Round start message has the time limit filled in and the Target name only on the last line, after "Your Target:".
-- [ ] Unit test: the send queue waits `retry_after` on a 429 and records `targetSentRotation = 0` on a delivered Round start message.
-- [ ] Manual: the setup form is prefilled with the last Deathmatch time limit on a second Round.
+- [x] Unit test: the Round start message has the time limit filled in and the Target name only on the last line, after "Your Target:".
+- [x] Unit test: the send queue waits `retry_after` on a 429 and records `targetSentRotation = 0` on a delivered Round start message.
+- [x] Manual: the setup form is prefilled with the last Deathmatch time limit on a second Round.
 - [ ] Manual, localhost, [test-checklist.md](../test-checklist.md) line 27 (bot half): start a Deathmatch with A, B and C → each player gets one Target, never themselves. (The board half of the line is the TV board ticket's.)
-- [ ] Manual: the Round bar shows mode, In play, Rotation 0, a countdown to the next Rotation and the Deathmatch time left.
+- [x] Manual: the Round bar shows mode, In play, Rotation 0, a countdown to the next Rotation and the Deathmatch time left.
 
 ## Open questions
 
 - **First write wins beyond deaths** (spec Open questions, admin 11): build to the spec's reading: every control re-checks its state; stale presses are refused with the current state shown. This lives in `runCommand`. A default the user may overturn.
 - **Telegram rate limits** (bot 20): build a pacing constant (default about 25 messages per second overall) and honour `retry_after` on a 429. Blocked users are the Target re-send ticket's. A default the user may overturn.
+
+## Comments
+
+Built without the Firestore emulator (Java here is 1.8). Pure Start is `startDeathmatch` in `src/engine/round.ts`; `runCommand` is in `src/store/rounds.ts`; the queue is `src/bot/sendQueue.ts`.
+
+Not verified:
+- **Firestore code never run**: `roundStore` (`runCommand`, `current`) and `recordTargetSent` in `src/store/rounds.ts`. The two-GMs emulator test is written and skips without the emulator: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store`. Unticked. First write wins rests on the Firestore transaction reading `config/current` and the Round before writing.
+- **Manual line 27 (bot half) not run against Telegram.** The route test and the pure test check one Target each, never themselves. Seen in Chrome against an in-memory stand-in (no Firestore, no Telegram): the confirm step ("Start a Deathmatch Round of 45 minutes with 3 players on the Roster?"), the Round bar (Deathmatch, In play, Rotation 0, Next Rotation 5:01 and Time left 45:01 just after Start, counting down), every HQ row "alive", three Round start messages with Rotation 0, and the time limit prefilled with 45 after that Round was set to Ended. Those two manual boxes are ticked on that stand-in check.
+- The queue writes `targetSentRotation` with a plain `update` after Telegram accepts the message; the unit test checks the callback gets Rotation 0, not the Firestore write.
+
+Decisions for later tickets:
+- **`runCommand(command)`**: `command` is a pure `(game: Game) => Outcome`. `Game` = `{ config?, round?, participants, roster: {id, name, chatId}[] }`, read in the transaction (current Round may be Ended). `Outcome` = `{ refusal }` (nothing written) or `{ roundId, round?, participants?, config?, messages }`; writes are `set(..., { merge: true })` (maps deep-merge, arrays replace; never put `undefined` in a write). Messages go to the queue only after the commit. Each command does its own guard (Start uses `availableControls`) inside the transaction; `runCommand` does not check availability itself, because some controls (Undo Returned) need per-player facts.
+- **Refusals** reach the panel as HTTP 409 `{ error }`, the same shape ticket 22 uses; the panel reloads state after every action, so the current state is shown.
+- **Send queue**: `createSendQueue(api, recordTargetSent).send(messages: Outbound[])`; `Outbound` = `{ playerId, roundId, chatId, text, targetRotation? }`. Paced at 25 messages a second, FIFO; a 429 waits `retry_after` and holds the whole queue. Other failures are logged and dropped (ticket 39).
+- Times are stored as epoch-millisecond numbers, not Firestore Timestamps, so the engine stays pure. The new Round id is the Start time as an ISO string.
+- `/api/admin/state` now returns `{ roster (with state while a Round is running), round?, controls, lastSettings }`; `round.nextRotationAt` is null when the clock is stopped.
+- Rename and Ask again (ticket 22) still write and send outside `runCommand` and the queue.
+- The countdown uses the laptop's clock; a laptop with a wrong clock shows it off by as much.

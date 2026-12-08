@@ -14,3 +14,7 @@ export const nameAcceptedAfterAskAgain = (name: string) => `🕶 Got it. You're 
 export const joined = (name: string) =>
   `🕶 You're on the books, ${name}.\n` +
   'Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.';
+
+export const roundStartDeathmatch = (timeLimitMinutes: number, target: string) =>
+  `🎯 Deathmatch is live. ${timeLimitMinutes} minutes, most Kills wins. Expect a new Target every 5 minutes.\n` +
+  `Your Target: ${target}`;

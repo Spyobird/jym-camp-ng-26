@@ -1,14 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 
-type State = { roster: { id: string; name: string }[] };
+type State = { roster: { id: string; name: string; state?: string }[] };
+
+// The Round bar's Round, absent when there is no Round. Times are epoch milliseconds; nextRotationAt is null when the clock is stopped.
+type Round = { mode: string; state: string; currentRotation: number; nextRotationAt: number | null; endsAt: number };
+type PanelData = State & { round?: Round; controls: string[]; lastSettings: { Deathmatch?: { timeLimitMinutes: number } } };
 
 const POLL_MS = 3000;
 
 function Admin() {
   const [signedIn, setSignedIn] = useState<boolean>();
   const [error, setError] = useState('');
-  const [state, setState] = useState<State>();
+  const [state, setState] = useState<PanelData>();
 
   // Polls while signed in, and right after a GM action; a lapsed session drops back to the passcode form.
   async function load() {
@@ -55,14 +59,18 @@ function Admin() {
     <div className="panel">
       <section className="area round-bar">
         <h2>Round bar</h2>
+        {state && <RoundBar round={state.round} />}
       </section>
       <section className="area hq-desk">
         <h2>HQ desk</h2>
         {state && <HqDesk roster={state.roster} refresh={load} />}
       </section>
-      <section className="area">
-        <h2>Round setup</h2>
-      </section>
+      {state?.controls.includes('Start Round') && (
+        <section className="area">
+          <h2>Round setup</h2>
+          <RoundSetup rosterCount={state.roster.length} lastTimeLimit={state.lastSettings.Deathmatch?.timeLimitMinutes} refresh={load} />
+        </section>
+      )}
       <section className="area">
         <h2>Zones</h2>
       </section>
@@ -146,7 +154,7 @@ function HqDesk({ roster, refresh }: State & { refresh: () => void }) {
                     p.name
                   )}
                 </td>
-                <td />
+                <td>{p.state}</td>
                 <td className="actions">
                   <button type="button" onClick={() => setRenaming(p.id)}>
                     Rename
@@ -163,6 +171,103 @@ function HqDesk({ roster, refresh }: State & { refresh: () => void }) {
         <p className="empty">{roster.length ? 'No name matches.' : 'Nobody has joined yet.'}</p>
       )}
     </>
+  );
+}
+
+const mmss = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// shortcut: counts down on this laptop's clock; a laptop clock that is off shows the countdown off by as much.
+function RoundBar({ round }: { round?: Round }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!round) return <p className="bar-empty">No Round</p>;
+  return (
+    <dl className="bar">
+      <div>
+        <dt>Mode</dt>
+        <dd>{round.mode}</dd>
+      </div>
+      <div>
+        <dt>State</dt>
+        <dd>{round.state}</dd>
+      </div>
+      <div>
+        <dt>Rotation</dt>
+        <dd>{round.currentRotation}</dd>
+      </div>
+      <div>
+        <dt>Next Rotation</dt>
+        <dd>{round.nextRotationAt === null ? 'clock stopped' : mmss(round.nextRotationAt - now)}</dd>
+      </div>
+      {round.mode === 'Deathmatch' && (
+        <div>
+          <dt>Time left</dt>
+          <dd>{mmss(round.endsAt - now)}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+// Battle Royale is hidden until its own ticket. The confirm step shows the mode and the Roster count.
+function RoundSetup({ rosterCount, lastTimeLimit, refresh }: { rosterCount: number; lastTimeLimit?: number; refresh: () => void }) {
+  const [confirming, setConfirming] = useState<number>(); // the time limit awaiting the confirm tap
+  const [notice, setNotice] = useState('');
+
+  async function start() {
+    const res = await fetch('/api/admin/start-round', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ timeLimitMinutes: confirming }),
+    }).catch(() => undefined);
+    setConfirming(undefined);
+    refresh();
+    if (!res?.ok) setNotice(res ? ((await res.json().catch(() => ({}))).error ?? 'Something went wrong.') : 'No connection. Try again.');
+  }
+
+  return (
+    <form
+      className="setup"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setNotice('');
+        setConfirming(Number(new FormData(e.currentTarget).get('timeLimit')));
+      }}
+    >
+      <label>
+        Mode
+        <select name="mode">
+          <option>Deathmatch</option>
+        </select>
+      </label>
+      <label>
+        Time limit (minutes)
+        <input name="timeLimit" type="number" min={1} step={1} defaultValue={lastTimeLimit} required />
+      </label>
+      {confirming === undefined ? (
+        <button>Start Round</button>
+      ) : (
+        <div className="confirm">
+          <p>
+            Start a Deathmatch Round of {confirming} minutes with {rosterCount} {rosterCount === 1 ? 'player' : 'players'} on the Roster?
+          </p>
+          <button type="button" onClick={start}>
+            Confirm Start
+          </button>
+          <button type="button" onClick={() => setConfirming(undefined)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {notice && <p role="alert">{notice}</p>}
+    </form>
   );
 }
 

@@ -249,3 +249,75 @@ body.tv {
 .actions button {
   cursor: pointer;
 }
+
+/* Round bar and Round setup */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin: 0.75rem 0 0;
+}
+
+.bar dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.bar dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-empty {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+}
+
+.setup {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.setup label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.setup select,
+.setup input,
+.setup button {
+  font: inherit;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.setup button {
+  cursor: pointer;
+}
+
+.setup > button,
+.confirm button:first-of-type {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.confirm p {
+  margin: 0 0 0.5rem;
+}
+
+.confirm button + button {
+  margin-left: 0.4rem;
+}
+
+.setup [role='alert'] {
+  margin: 0;
+  color: var(--accent);
+}

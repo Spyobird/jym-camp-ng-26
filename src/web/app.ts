@@ -6,13 +6,30 @@ import type { Firestore } from '@google-cloud/firestore';
 import { readConfigCurrent } from '../store/config.ts';
 import type { Players } from '../store/players.ts';
 import { askAgain } from '../bot/messages.ts';
+import type { Rounds } from '../store/rounds.ts';
+import { startDeathmatch } from '../engine/round.ts';
+import { countdownEnd } from '../engine/clock.ts';
+import { availableControls } from '../engine/controls.ts';
+import { panelState } from '../engine/phase.ts';
 
 const SESSION_SECONDS = 24 * 60 * 60;
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
 type Send = (chatId: number, text: string) => Promise<unknown>;
 
-export function createApp({ adminPasscode, db, players, send }: { adminPasscode: string; db: Firestore; players: Players; send: Send }) {
+export function createApp({
+  adminPasscode,
+  db,
+  players,
+  send,
+  rounds,
+}: {
+  adminPasscode: string;
+  db: Firestore;
+  players: Players;
+  send: Send;
+  rounds: Rounds;
+}) {
   const app = new Hono();
 
   app.post('/api/login', async (c) => {
@@ -37,7 +54,30 @@ export function createApp({ adminPasscode, db, players, send }: { adminPasscode:
     await next();
   });
   // What the admin panel shows. shortcut: reads Firestore on every poll; ticket 25's listener cache replaces it.
-  app.get('/api/admin/state', async (c) => c.json({ roster: await players.roster() }));
+  app.get('/api/admin/state', async (c) => {
+    const [roster, { round, participants, config }] = await Promise.all([players.roster(), rounds.current()]);
+    const live = round?.state === 'Ended' ? undefined : round;
+    const state = panelState(live ?? null);
+    const clockRuns = live?.state === 'In play' || live?.state === 'Safe period';
+    return c.json({
+      roster: roster.map((p) => ({ ...p, state: live && participants[p.id]?.state })),
+      round: live && {
+        mode: live.mode,
+        state,
+        currentRotation: live.currentRotation,
+        nextRotationAt: clockRuns ? countdownEnd(live) : null,
+        endsAt: live.endsAt,
+      },
+      controls: Object.keys(availableControls(state, live?.mode ?? 'Deathmatch', { arenaPending: false, returnedRotationFired: false })),
+      lastSettings: config?.lastSettings ?? {},
+    });
+  });
+
+  app.post('/api/admin/start-round', async (c) => {
+    const { timeLimitMinutes } = await c.req.json().catch(() => ({}));
+    const outcome = await rounds.runCommand((game) => startDeathmatch(game, { timeLimitMinutes }, Date.now(), Math.random));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
 
   // Rename: refused for an empty name or another Roster player's name; messages nobody.
   app.post('/api/admin/players/:id/rename', async (c) => {

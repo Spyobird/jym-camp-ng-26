@@ -1,0 +1,95 @@
+import type { Outbound } from '../bot/sendQueue.ts';
+import { roundStartDeathmatch } from '../bot/messages.ts';
+import { deathmatchEndsAt } from './clock.ts';
+import { availableControls } from './controls.ts';
+import { panelState } from './phase.ts';
+import type { Mode, Phase } from './phase.ts';
+import { newAssignments, reshuffle, updateRecentHitmen } from './ring.ts';
+import type { RecentHitman } from './ring.ts';
+
+// rounds/{roundId} (spec, Proposed data model). Times are epoch milliseconds.
+export type Round = Phase & {
+  mode: Mode;
+  settings: { timeLimitMinutes: number };
+  startedAt: number;
+  endsAt: number;
+  anchorAt: number;
+  anchorRotation: number;
+  currentRotation: number;
+  ring: string[];
+};
+
+// rounds/{roundId}/participants/{telegramUserId}. In ring exactly when the id is in round.ring.
+export type Participant = {
+  state: 'alive' | 'dead' | 'waiting' | 'removed';
+  kills: number;
+  recentHitmen: RecentHitman[];
+  targetSentRotation?: number; // written by the send queue on delivery
+};
+
+// config/current
+export type Config = { currentRoundId?: string; lastSettings?: { Deathmatch?: { timeLimitMinutes: number } } };
+
+// What every command is given, read in its transaction: the current Round (possibly Ended), its participants, the Roster.
+export type Game = {
+  config?: Config;
+  round?: Round;
+  participants: Record<string, Participant>;
+  roster: { id: string; name: string; chatId: number }[];
+};
+
+// A refusal writes nothing. Otherwise the writes are merged into rounds/{roundId}, its participants and config/current,
+// and the messages go to the send queue after the commit.
+export type Outcome =
+  | { refusal: string }
+  | {
+      roundId: string;
+      round?: Partial<Round>;
+      participants?: Record<string, Partial<Participant>>;
+      config?: Config;
+      messages: Outbound[];
+    };
+
+export type Command = (game: Game) => Outcome;
+
+// Start Round in Deathmatch: Rotation zero fires at once.
+export function startDeathmatch(game: Game, { timeLimitMinutes }: { timeLimitMinutes: number }, now: number, rng: () => number): Outcome {
+  const state = panelState(game.round ?? null);
+  if (!availableControls(state, 'Deathmatch', { arenaPending: false, returnedRotationFired: false })['Start Round']) {
+    return { refusal: `A Round is already running (${state}). Start is refused until its result is confirmed.` };
+  }
+  if (game.roster.length < 2) return { refusal: `Start needs at least two players on the Roster; it has ${game.roster.length}.` };
+  if (!Number.isInteger(timeLimitMinutes) || timeLimitMinutes <= 0) {
+    return { refusal: 'The time limit must be a whole number of minutes above zero.' };
+  }
+
+  const roundId = new Date(now).toISOString();
+  const player = new Map(game.roster.map((p) => [p.id, p]));
+  const ring = reshuffle([...player.keys()], {}, rng);
+  const participants: Record<string, Participant> = {};
+  for (const id of ring) participants[id] = { state: 'alive', kills: 0, recentHitmen: [] };
+  const messages: Outbound[] = [];
+  for (const { hitmanId, targetId } of newAssignments([], ring, 0)) {
+    participants[targetId].recentHitmen = updateRecentHitmen([], hitmanId, 0, 0);
+    const text = roundStartDeathmatch(timeLimitMinutes, player.get(targetId)!.name);
+    messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text, targetRotation: 0 });
+  }
+
+  return {
+    roundId,
+    round: {
+      mode: 'Deathmatch',
+      settings: { timeLimitMinutes },
+      state: 'In play',
+      startedAt: now,
+      endsAt: deathmatchEndsAt(now, timeLimitMinutes),
+      anchorAt: now,
+      anchorRotation: 0,
+      currentRotation: 0,
+      ring,
+    },
+    participants,
+    config: { currentRoundId: roundId, lastSettings: { Deathmatch: { timeLimitMinutes } } },
+    messages,
+  };
+}
