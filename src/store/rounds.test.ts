@@ -181,5 +181,5 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Deathmatch Round confirmed, t
   expect(game.round).toMatchObject({ mode: 'Battle Royale', state: 'In play', settings });
   expect(Object.keys(game.participants).sort()).toEqual(['1', '2', '3']);
   expect(Object.values(game.participants).map((p) => [p.state, p.kills])).toEqual([['alive', 0], ['alive', 0], ['alive', 0]]);
-  expect(game.config?.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 45 }, 'Battle Royale': settings });
+  expect(game.config?.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 45, rotationMinutes: 5 }, 'Battle Royale': { ...settings, rotationMinutes: 5 } });
 });

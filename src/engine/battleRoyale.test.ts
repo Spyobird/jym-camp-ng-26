@@ -72,10 +72,10 @@ it('Start: every Roster player In ring, alive with zero Kills, Rotation zero, no
   expect(outcome.round).toMatchObject({ mode: 'Battle Royale', settings, state: 'In play', currentRotation: 0, anchorAt: NOW, anchorRotation: 0 });
   expect(outcome.round).not.toHaveProperty('endsAt');
   for (const id of ring) expect(outcome.participants![id]).toMatchObject({ state: 'alive', kills: 0 });
-  expect(outcome.config).toEqual({ currentRoundId: outcome.roundId, lastSettings: { 'Battle Royale': settings } });
+  expect(outcome.config).toEqual({ currentRoundId: outcome.roundId, lastSettings: { 'Battle Royale': { ...settings, rotationMinutes: 5 } } });
   const name = (id: string) => roster.find((r) => r.id === id)!.name;
-  expect(texts(outcome).sort()).toEqual(ring.map((id) => [id, roundStartBattleRoyale(name(targetOf(ring, id)!))]).sort());
-  expect(roundStartBattleRoyale('Ben K')).toBe(
+  expect(texts(outcome).sort()).toEqual(ring.map((id) => [id, roundStartBattleRoyale(name(targetOf(ring, id)!), 5)]).sort());
+  expect(roundStartBattleRoyale('Ben K', 5)).toBe(
     '🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.\nYour Target: Ben K',
   );
   // Refused while a Round is running, Wrap-up included, and with fewer than two on the Roster.
@@ -161,7 +161,7 @@ it('a Revive in a last-alive Wrap-up reopens play at Rotation n + 1 with the rev
   const frozen = game({ round: round({ state: 'Wrap-up', wrapUpReason: 'last alive', ring: ['2'], scoreboardFrozen: true } as Partial<Round>), participants, deaths });
   const reopened = reviveAndReopen(frozen, '3', R, Math.random);
   expect(apply(frozen, reopened).round).toMatchObject({ state: 'Safe period', arenaRequestedAt: null, currentRotation: 5 });
-  expect(texts(reopened).slice(1)).toEqual(everyone(`${backOn()}\n${safePeriod('Basketball Court')}`));
+  expect(texts(reopened).slice(1)).toEqual(everyone(`${backOn()}\n${safePeriod('Basketball Court', 5)}`));
 });
 
 it('an NPC is never put in the ring at a tick and never sent a Target, through Pause and Resume too', () => {

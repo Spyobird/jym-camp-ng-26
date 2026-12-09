@@ -47,25 +47,29 @@ export const codeRefusedNotInRound = () => "🕶 You're in from the next Round. 
 // Not in the spec (ticket 38, Open questions, bot 4): default Handler-voice line for the user to review.
 export const codeRefusedArena = () => '🕶 No codes in the arena. The GM there has the last word.';
 
-export const roundStartDeathmatch = (timeLimitMinutes: number, target: string) =>
-  `🎯 Deathmatch is live. ${timeLimitMinutes} minutes, most Kills wins. Expect a new Target every 5 minutes.\n` +
+// The Round's Rotation length, as the messages say it.
+const minutes = (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`;
+
+export const roundStartDeathmatch = (timeLimitMinutes: number, target: string, rotationMinutes: number) =>
+  `🎯 Deathmatch is live. ${timeLimitMinutes} minutes, most Kills wins. Expect a new Target every ${minutes(rotationMinutes)}.\n` +
   `Your Target: ${target}`;
 
-export const roundStartBattleRoyale = (target: string) =>
-  '🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.\n' +
+export const roundStartBattleRoyale = (target: string, rotationMinutes: number) =>
+  `🎯 Battle Royale is live. One life, last one standing wins. New Target every ${minutes(rotationMinutes)}. Zones will close, so watch for my warnings.\n` +
   `Your Target: ${target}`;
 
 // Zone broadcasts, one line each. Not in the spec (ticket 36 defaults, Handler voice, for the user to review): the wording
 // for two or more Zones at once, and a closure that leaves no Zone open.
 const listed = (names: string[]) => new Intl.ListFormat('en').format(names);
 
-export const zoneWarning = (zones: string[]) => `⚠️ ${listed(zones)} ${zones.length > 1 ? 'close' : 'closes'} in 5 minutes. Get out now.`;
+export const zoneWarning = (zones: string[], rotationMinutes: number) =>
+  `⚠️ ${listed(zones)} ${zones.length > 1 ? 'close' : 'closes'} in ${minutes(rotationMinutes)}. Get out now.`;
 
 export const zoneClosure = (zones: string[], stillOpen: string[]) =>
   `⛔ ${listed(zones)} ${zones.length > 1 ? 'are' : 'is'} closed. ${stillOpen.length ? `Still open: ${stillOpen.join(', ')}.` : 'No Zones left open.'}`;
 
-export const safePeriod = (arenaName: string) =>
-  `⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the ${arenaName}: the Final arena is next.`;
+export const safePeriod = (arenaName: string, rotationMinutes: number) =>
+  `⚠️ Ceasefire. No Kills for ${minutes(rotationMinutes)}. Every Zone is closed. Get to the ${arenaName}: the Final arena is next.`;
 
 export const finalArena = (arenaName: string) =>
   `⚠️ Final arena is live. No more Targets. Every survivor is fair game. The GM at the ${arenaName} has the last word.`;

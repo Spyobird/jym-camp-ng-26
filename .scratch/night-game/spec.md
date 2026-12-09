@@ -73,7 +73,7 @@ A **Round** is one whole game in one mode, with settings fixed at Start:
 | Deathmatch | Time limit. |
 | Battle Royale | Ordered Zone list, each Zone with the Rotation number it closes on; the living count that triggers the Final arena; the Final arena's name. No time limit. |
 
-The Rotation length is five minutes in both modes and is not a setting. The setup form is prefilled with the settings of the last Round of the same mode.
+The Rotation length is a setting in both modes: a whole number of minutes from 1 to 15, fixed for the Round once it starts. The setup form is prefilled with the settings of the last Round of the same mode, each mode remembering its own Rotation length; with no last Round of that mode the length is prefilled as 5. A Round stored with no Rotation length runs at five minutes.
 
 At most one Round exists that is not Ended. Round phases:
 
@@ -143,7 +143,7 @@ The engine keeps an **assignment history**: every Hitman-to-Target assignment wi
 
 ### Rotation
 
-A **Rotation** is the global five-minute tick. Rotations are numbered from zero; Rotation zero is the first assignment, at Start. At each tick the whole ring is reshuffled. The clock never shifts because of Kills. How tick times are computed is in Round lifecycle.
+A **Rotation** is the global tick, at the length set for the Round (five minutes unless the GM changes it). Rotations are numbered from zero; Rotation zero is the first assignment, at Start. At each tick the whole ring is reshuffled. The clock never shifts because of Kills. How tick times are computed is in Round lifecycle.
 
 ### Death and Kill
 
@@ -203,8 +203,8 @@ The clock is computed from stored values, never kept only in memory, so a restar
 - Deathmatch `endTime`: Start time plus the time limit, plus the length of every Pause.
 
 ```
-dueIndex(now)  = anchorIndex + floor((now - anchorTime) / 5 min)
-tickTime(k)    = anchorTime + (k - anchorIndex) * 5 min
+dueIndex(now)  = anchorIndex + floor((now - anchorTime) / rotationLength)
+tickTime(k)    = anchorTime + (k - anchorIndex) * rotationLength
 ```
 
 While the phase is Playing or Safe period, the service fires the tick for `dueIndex(now)` whenever it exceeds `lastFiredIndex`. The Rotation timer counts down to `tickTime(lastFiredIndex + 1)`. In Paused, Final arena, Wrap-up and Ended no tick fires.
@@ -347,7 +347,7 @@ No special rule. The ring may drop to two (the pair hunt each other), one (no Ta
 
 ## Deathmatch rules (provisional)
 
-- **Setup**: a time limit. Rotation length fixed at five minutes.
+- **Setup**: a time limit and the Rotation length. The time limit must be longer than the Rotation length; it need not be a multiple of it.
 - **Play**: the Rotation clock runs from Start; the ring is reshuffled every Rotation; Kills are recorded by scan or HQ entry.
 - **Death**: the dead player leaves the ring and is told to report to HQ. They go to Jail, which the system does not track.
 - **Respawn**: an HQ GM marks the player Returned; they wait at HQ with no Target and join the ring at the next Rotation.
@@ -450,7 +450,7 @@ The bot is how players join the Roster, receive their Targets and every timed me
 
 **Provisional.** Every game rule in this spec is provisional until the camp planning committee agrees. The deep-link mechanism, the device facts in "Known device facts and limits" and the Telegram facts in "Telegram platform constraints" are technical findings, not committee rules.
 
-**Wording.** Message text quoted in this spec is the settled draft and is to be carried as written. Names, counts, Zones, the arena and the time limit in quoted text are stand-ins to be filled from live data: `Ana L` is the recipient or code owner, `Ben K` the dead or scanned player, `Dee M` a Target, `Cal W` a winner, `Field`/`Hall`/`Courtyard` Zones, `Basketball Court` the Final arena, `45 minutes` the time limit.
+**Wording.** Message text quoted in this spec is the settled draft and is to be carried as written. Names, counts, Zones, the arena, the time limit and the Rotation length in quoted text are stand-ins to be filled from live data: `Ana L` is the recipient or code owner, `Ben K` the dead or scanned player, `Dee M` a Target, `Cal W` a winner, `Field`/`Hall`/`Courtyard` Zones, `Basketball Court` the Final arena, `45 minutes` the time limit, `5 minutes` the Rotation length (`1 minute` in the singular).
 
 ## Join flow (provisional)
 
@@ -649,8 +649,8 @@ Every message in this table that names a Target carries the Target's photo, when
 
 | Message | Trigger | Recipient | Must contain | Must never contain | Wording |
 | --- | --- | --- | --- | --- | --- |
-| Round start, Deathmatch | GM starts a Deathmatch Round (Rotation zero) | Everyone, each with their own first Target | Mode; time limit; most Kills wins; new Target every 5 minutes; the Target name last | Target name on line 1 | `🎯 Deathmatch is live. 45 minutes, most Kills wins. Expect a new Target every 5 minutes.`<br>`Your Target: Ben K` |
-| Round start, Battle Royale | GM starts a Battle Royale Round (Rotation zero) | Everyone, each with their own first Target | Mode; one life, last standing wins; new Target every 5 minutes; Zones will close; Target name last | Target name on line 1 | `🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.`<br>`Your Target: Ben K` |
+| Round start, Deathmatch | GM starts a Deathmatch Round (Rotation zero) | Everyone, each with their own first Target | Mode; time limit; most Kills wins; new Target every Rotation length; the Target name last | Target name on line 1 | `🎯 Deathmatch is live. 45 minutes, most Kills wins. Expect a new Target every 5 minutes.`<br>`Your Target: Ben K` |
+| Round start, Battle Royale | GM starts a Battle Royale Round (Rotation zero) | Everyone, each with their own first Target | Mode; one life, last standing wins; new Target every Rotation length; Zones will close; Target name last | Target name on line 1 | `🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.`<br>`Your Target: Ben K` |
 | Target on a Rotation | Every Rotation tick that assigns Targets, including the first Rotation after a late join, a Returned tap or a Revive | Every living player | Neutral first line; Target name last | Target name on line 1 | `🎯 New Target`<br>`Dee M` |
 | Kill by scan | Every accepted scan | The scanner | Dead player's name; running count | A Target; any photo | `✅ Ben K is down. That's 3.` |
 | New Target after a Kill by scan | Accepted scan where the scanner is the dead player's current Hitman, so inherits their Target. Sent right after Kill by scan, as its own message, and only in a phase where Targets are held | The scanner | Neutral first line; the inherited Target's name last; their photo, if any | The Target name on line 1 | Same as Target on a Rotation: `🎯 New Target`<br>`Dee M` |
@@ -697,9 +697,9 @@ Must never contain, for all refusals: the name of the owner's Hitman to the owne
 
 | Message | Trigger | Recipient | Must contain | Must never contain | Wording |
 | --- | --- | --- | --- | --- | --- |
-| Zone warning | The Rotation before a Zone's closure | Everyone. Living players get it in their Rotation message above the Target block; NPCs get the warning line only | Zone name; closes in 5 minutes; get out | Target name on line 1 | `⚠️ Field closes in 5 minutes. Get out now.`<br>`🎯 New Target`<br>`Dee M` |
+| Zone warning | The Rotation before a Zone's closure | Everyone. Living players get it in their Rotation message above the Target block; NPCs get the warning line only | Zone name; closes in one Rotation length; get out | Target name on line 1 | `⚠️ Field closes in 5 minutes. Get out now.`<br>`🎯 New Target`<br>`Dee M` |
 | Zone closure | The Rotation a Zone closes on | Everyone, as above | Zone name closed; the Zones still open | Target name on line 1 | `⛔ Field is closed. Still open: Hall, Courtyard.`<br>`🎯 New Target`<br>`Dee M` |
-| Safe period | The Rotation the Safe period starts (by schedule, count trigger or GM button) | Everyone, NPCs too | Ceasefire; no Kills for 5 minutes; every Zone is closed; the Final arena name; go there | A Target | `⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the Basketball Court: the Final arena is next.` |
+| Safe period | The Rotation the Safe period starts (by schedule, count trigger or GM button) | Everyone, NPCs too | Ceasefire; no Kills for one Rotation length; every Zone is closed; the Final arena name; go there | A Target | `⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the Basketball Court: the Final arena is next.` |
 | Final arena | The Rotation after the Safe period | Everyone, NPCs too | Arena live; no more Targets; every survivor fair game; the arena GM has the last word | A Target | `⚠️ Final arena is live. No more Targets. Every survivor is fair game. The GM at the Basketball Court has the last word.` |
 
 Zone closures happen only on a Rotation tick. A GM closing a Zone early or holding it changes which tick carries the warning and the closure (see Game engine rules); the bot only sends what each tick carries. When the Final arena comes early, the remaining closures are skipped and the Safe period message is the one announcement that all Zones are closed.
@@ -1008,9 +1008,12 @@ There is no step that forces a photo: a GM can show the join link for an entry w
 Shown when the state is No Round. The form is prefilled with the last Round's settings of the same mode.
 
 - **Mode**: Deathmatch or Battle Royale.
+- **Both modes**: the Rotation length in minutes, 1 to 15.
 - **Deathmatch fields**: time limit.
 - **Battle Royale fields**: an ordered list of Zones, each a typed name plus the Rotation number it closes on; the living count that triggers the Final arena; the Final arena's name (a typed place name). Battle Royale has no time limit.
-- The Rotation length is fixed at five minutes and is not a field.
+- Start checks the Rotation length first, in both modes, and refuses with "The Rotation length must be a whole number of minutes from 1 to 15." Deathmatch then checks the time limit, then refuses a time limit that is not longer than the Rotation length with "The time limit must be longer than the Rotation length."
+- The confirm step names the length: "Start a Deathmatch Round of 30 minutes, 3-minute Rotations, with 24 players on the Roster?"
+- The length cannot be changed once the Round has started; nothing else on the panel or the board shows it.
 
 ### Start Round
 
@@ -1176,7 +1179,7 @@ Technical choices, not game rules: not provisional.
 
 ### Rotation clock and timed work
 
-- The clock is computed from stored times, never kept only in memory, so a restarted instance resumes on the original five-minute grid.
+- The clock is computed from stored times, never kept only in memory, so a restarted instance resumes on the original Rotation grid.
 - A Rotation is due when the grid says so. A Resume re-anchors the grid at the Resume time.
 - Rotations missed while the service was down collapse into one reshuffle on boot.
 - Everything that happens on a Rotation (reshuffle, waiting players joining, Zone warnings and closures, Safe period and Final arena transitions) is done by one Rotation step (see Game engine rules). Deathmatch Wrap-up is due at the stored Round end time.
@@ -1366,7 +1369,7 @@ Secrets are not committed. Proposed: Cloud Run environment variables backed by S
 3. HQ writes each death on the paper log: dead player and puller (or "no Kill").
 4. Scans made during the outage are not trusted: when Telegram re-delivers them, the bot refuses any scan whose tap is more than 30 seconds old (see Scan refusals). The paper log is the only record for the outage.
 5. When the service is back (Cloud Run restart, or a redeploy):
-   - the Rotation clock resumes on its original five-minute grid; Rotations missed while down collapse into one reshuffle on boot;
+   - the Rotation clock resumes on its original grid; Rotations missed while down collapse into one reshuffle on boot;
    - the bot re-sends the current Target to every player not yet sent this Rotation's, and drops older unsent ones;
    - the TV board reconnects by itself.
 6. If GMs froze play, a GM presses Pause on the panel so players get the Pause message and the board shows "PAUSED".
@@ -1397,7 +1400,7 @@ There is no organised rehearsal with GMs or stand-in players. The developer runs
 
 1. **Android phone, first**: the camera scan of a code opens Telegram and records the Kill; a scan in the dark at a dimmed screen; whether a screenshot of the code is blocked; whether a Target's name or photo shows on the lock screen (also on an iPhone; Telegram spoiler formatting on the name, and `has_spoiler` on the photo, are the fallbacks). If the Android scan fails, the Mini App scanner has to be built.
 2. **Namelist and joining**: CSV import with a duplicate and an empty row skipped; on a phone, Take photo with the camera and from the library, and the saved photo upright and small; join link scanned and claimed with no typing; name search with one, several, too many and no matches; Is this you? with and without a photo, Yes and No; a second claim of a claimed entry refused and flagged, then dismissed; Ask again freeing the entry for its owner; Add entry; Edit name to a taken name refused.
-3. **Deathmatch Round**: Round start and the board, a Rotation after five minutes, Target messages with a photo and, for a player with none, by name only; a retake showing in the next Target message; a scan Kill sent as two messages (Kill, then the new Target with its photo) and its board update, every scan refusal, Returned, HQ entry with a puller and with "no Kill", Change puller, Revive, two GMs entering the same death at once, Pause and Resume, a late joiner, Remove, time limit into Wrap-up, Confirm result locking the Round.
+3. **Deathmatch Round**: Round start and the board, a Rotation after one Rotation length, Target messages with a photo and, for a player with none, by name only; a retake showing in the next Target message; a scan Kill sent as two messages (Kill, then the new Target with its photo) and its board update, every scan refusal, Returned, HQ entry with a puller and with "no Kill", Change puller, Revive, two GMs entering the same death at once, Pause and Resume, a late joiner, Remove, time limit into Wrap-up, Confirm result locking the Round.
 4. **Battle Royale Round**: Roster carries over and Kills do not, Zone warning and closure, a permanent death with no Returned button, a late joiner told to wait for the next Round, Safe period, Final arena with GM-recorded deaths, Confirm result naming the last player alive.
 5. **Cloud Run**, on the deployed service: reply after idle, three Rotations firing on time with nothing touched, a redeploy mid-Round (next Rotation on time, no missed or doubled Target messages, board reconnects, Kills kept), instance count exactly one, a 50-message burst of Target photos sent by `file_id` arriving within a few seconds, the passcode working on the real URL, the desk page taking and saving a photo on a phone over mobile data.
 
