@@ -1,5 +1,5 @@
 import { safePeriod } from '../bot/messages.ts';
-import { countdownEnd } from './clock.ts';
+import { countdownEnd, rotationMinutesOf } from './clock.ts';
 import { killsOf } from './death.ts';
 import { livingCount } from './living.ts';
 import type { Mode } from './phase.ts';
@@ -80,7 +80,7 @@ export function boardView(input: BoardInput, now: number): BoardView {
     : round?.state === 'Wrap-up' ? 'Round over, results soon'
     : round?.state === 'Ended' ? (dm ? deathmatchResult(kills) : battleRoyaleResult(input))
     : running ? zoneAnnouncement(round)
-    : safe ? safePeriod((round.settings as BattleRoyaleSettings).arenaName).replace(/^⚠️ /, '') // the bot's line without its emoji
+    : safe ? safePeriod((round.settings as BattleRoyaleSettings).arenaName, rotationMinutesOf(round)).replace(/^⚠️ /, '') // the bot's line without its emoji
     : round?.state === 'Final arena' ? `Final arena: ${(round.settings as BattleRoyaleSettings).arenaName}, no Targets`
     : null;
   return {

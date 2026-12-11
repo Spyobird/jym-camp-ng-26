@@ -2,7 +2,7 @@ import type { Outbound } from '../bot/sendQueue.ts';
 import type { Player } from '../store/players.ts';
 import type { Entry } from '../store/namelist.ts';
 import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
-import { deathmatchEndsAt } from './clock.ts';
+import { DEFAULT_ROTATION_MINUTES, deathmatchEndsAt, rotationMinutesOf, rotationRefusal } from './clock.ts';
 import { notOffered } from './controls.ts';
 import { panelState } from './phase.ts';
 import type { Mode, Phase } from './phase.ts';
@@ -13,7 +13,9 @@ import { safePeriodStarts, startSafePeriod } from './safePeriod.ts';
 import { withZoneLines, zoneStep } from './zones.ts';
 
 // Battle Royale settings: Zones in list order, the living count that triggers the Final arena, the arena's name.
-export type BattleRoyaleSettings = { zones: { name: string; closesOnRotation: number }[]; arenaTriggerCount: number; arenaName: string };
+// rotationMinutes: the Rotation length, in both modes' settings; absent only on a Round stored before it was a setting.
+export type BattleRoyaleSettings = { zones: { name: string; closesOnRotation: number }[]; arenaTriggerCount: number; arenaName: string; rotationMinutes?: number };
+export type DeathmatchSettings = { timeLimitMinutes: number; rotationMinutes?: number };
 
 // round.zones, in list order: the effective closing Rotation (moved by Close early and Hold), and the Rotation numbers the
 // Zone was warned and closed on (null: not yet). A Hold clears warned, so the Zone is warned again.
@@ -22,7 +24,7 @@ export type ZoneState = { name: string; closesOnRotation: number; warned: number
 // rounds/{roundId} (spec, Proposed data model). Times are epoch milliseconds.
 export type Round = Phase & {
   mode: Mode;
-  settings: { timeLimitMinutes: number } | BattleRoyaleSettings;
+  settings: DeathmatchSettings | BattleRoyaleSettings;
   startedAt: number;
   endsAt?: number; // Deathmatch only
   anchorAt: number;
@@ -52,7 +54,7 @@ export type Participant = {
 export type Config = {
   currentRoundId?: string | null;
   lastRoundId?: string;
-  lastSettings?: { Deathmatch?: { timeLimitMinutes: number }; 'Battle Royale'?: BattleRoyaleSettings };
+  lastSettings?: { Deathmatch?: DeathmatchSettings; 'Battle Royale'?: BattleRoyaleSettings };
 };
 
 // What every command is given, read in its transaction: the current Round (possibly Ended), its participants, the Roster.
@@ -98,9 +100,15 @@ export function toEach(players: Game['roster'], roundId: string, text: string): 
 }
 
 // Start Round in Deathmatch: Rotation zero fires at once.
-export function startDeathmatch(game: Game, { timeLimitMinutes }: { timeLimitMinutes: number }, now: number, rng: () => number): Outcome {
-  const invalid = Number.isInteger(timeLimitMinutes) && timeLimitMinutes > 0 ? undefined : 'The time limit must be a whole number of minutes above zero.';
-  const outcome = startRound(game, 'Deathmatch', { timeLimitMinutes }, invalid, (target) => roundStartDeathmatch(timeLimitMinutes, target), now, rng);
+export function startDeathmatch(game: Game, { timeLimitMinutes, rotationMinutes = DEFAULT_ROTATION_MINUTES }: DeathmatchSettings, now: number, rng: () => number): Outcome {
+  // A limit no longer than one Rotation would never deal a second Target; one that is not a multiple is allowed.
+  const invalid =
+    rotationRefusal(rotationMinutes) ??
+    (!Number.isInteger(timeLimitMinutes) || timeLimitMinutes <= 0 ? 'The time limit must be a whole number of minutes above zero.'
+    : timeLimitMinutes <= rotationMinutes ? 'The time limit must be longer than the Rotation length.'
+    : undefined);
+  const startText = (target: string) => roundStartDeathmatch(timeLimitMinutes, target, rotationMinutes);
+  const outcome = startRound(game, 'Deathmatch', { timeLimitMinutes, rotationMinutes }, invalid, startText, now, rng);
   return 'refusal' in outcome ? outcome : { ...outcome, round: { ...outcome.round, endsAt: deathmatchEndsAt(now, timeLimitMinutes) } };
 }
 
@@ -168,7 +176,7 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
   // 2. Battle Royale events due at this Rotation: the Final arena's start after the Safe period, the Safe period's start
   // (in place of the Zone events), or Zone closures and warnings.
   const phase = round.state === 'Safe period' ? startArena(game) : safePeriodStarts(round, due) ? startSafePeriod(game, due) : undefined;
-  const zones = phase ? undefined : round.zones && zoneStep(round.zones, due);
+  const zones = phase ? undefined : round.zones && zoneStep(round.zones, due, rotationMinutesOf(round));
 
   // 3. Only Playing holds Targets; in other phases the ring keeps its membership and nobody is sent a Target.
   const messages: Outbound[] = [];

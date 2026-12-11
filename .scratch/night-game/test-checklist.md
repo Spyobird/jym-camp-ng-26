@@ -33,7 +33,7 @@ If the scan fails here, the Mini App scanner has to be built.
 Start a Deathmatch with A, B and C.
 
 - [ ] Round starts → each player gets one Target, never themselves; the TV board shows the timer and count alive.
-- [ ] Wait 5 minutes → everyone gets a new Target, with the Target's photo; a player whose Target has no photo (C) gets the name only.
+- [ ] Wait one Rotation → everyone gets a new Target, with the Target's photo; a player whose Target has no photo (C) gets the name only.
 - [ ] GM retakes a player's photo mid-Round → nobody is messaged; their Hitman's next Target message shows the new photo.
 - [ ] A's Target shows their code, A scans it → A gets two messages, the Kill with the right count, then the new Target with its photo; the board's Kills go up; the board does not name the victim.
 - [ ] A scans the same code again → refused.
@@ -70,9 +70,10 @@ Start a Battle Royale with two Zones and one arena. The Roster should carry over
 On the deployed service, not localhost.
 
 - [ ] Send Start to the bot after it has sat idle → reply within a few seconds.
-- [ ] Start a Round and touch nothing for 15 minutes → all three Rotations fire on time.
+- [ ] Start a Round and touch nothing for three Rotations → all three fire on time.
 - [ ] Redeploy mid-Round → the next Rotation fires at the original time, no missed or doubled Target messages, the board reconnects by itself, all Kills still there.
 - [ ] Check the instance count during a Round → always exactly one.
 - [ ] Send 50 Target messages with photos in one burst (a test script is fine) → photos go by `file_id`; all arrive within a few seconds.
 - [ ] Open the admin panel on the HQ laptop → the passcode works on the real URL.
 - [ ] On a phone over mobile data, open the Registration desk page and Take photo → the photo is saved.
+- [ ] Start a Round at 5-minute Rotations and touch nothing for three Rotations → each fires on time.

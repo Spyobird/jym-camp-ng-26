@@ -1,5 +1,6 @@
 import { roundStartBattleRoyale } from '../bot/messages.ts';
 import type { Participant } from './round.ts';
+import { DEFAULT_ROTATION_MINUTES, rotationRefusal } from './clock.ts';
 import { revive } from './corrections.ts';
 import { afterWrites, livingCount } from './living.ts';
 import { freshRotation } from './pause.ts';
@@ -11,7 +12,9 @@ import { withZoneLines, zoneStep } from './zones.ts';
 // Why the setup fails, or undefined (spec Open questions, engine 4, default): Zone names non-empty; closing Rotations whole
 // numbers of at least 1, non-decreasing in list order (Zones may share one); trigger count at least 2; an arena name typed.
 // The settings come straight from the panel, so every field is checked for its type.
-export function battleRoyaleRefusal({ zones, arenaTriggerCount, arenaName }: BattleRoyaleSettings): string | undefined {
+export function battleRoyaleRefusal({ zones, arenaTriggerCount, arenaName, rotationMinutes = DEFAULT_ROTATION_MINUTES }: BattleRoyaleSettings): string | undefined {
+  const length = rotationRefusal(rotationMinutes);
+  if (length) return length;
   if (!Array.isArray(zones)) return 'List the Zones.';
   for (const [i, zone] of zones.entries()) {
     if (typeof zone?.name !== 'string' || !zone.name.trim()) return `Zone ${i + 1} needs a name.`;
@@ -25,17 +28,19 @@ export function battleRoyaleRefusal({ zones, arenaTriggerCount, arenaName }: Bat
 // Start Round in Battle Royale: no time limit; Rotation zero fires at once.
 export function startBattleRoyale(game: Game, settings: BattleRoyaleSettings, now: number, rng: () => number): Outcome {
   const invalid = battleRoyaleRefusal(settings);
+  const rotationMinutes = settings.rotationMinutes ?? DEFAULT_ROTATION_MINUTES;
   const stored: BattleRoyaleSettings = invalid
     ? settings
     : {
         zones: settings.zones.map(({ name, closesOnRotation }) => ({ name: name.trim(), closesOnRotation })),
         arenaTriggerCount: settings.arenaTriggerCount,
         arenaName: settings.arenaName.trim(),
+        rotationMinutes,
       };
-  const outcome = startRound(game, 'Battle Royale', stored, invalid, roundStartBattleRoyale, now, rng);
+  const outcome = startRound(game, 'Battle Royale', stored, invalid, (target) => roundStartBattleRoyale(target, rotationMinutes), now, rng);
   if ('refusal' in outcome) return outcome;
   // Rotation zero runs the Zone step too: a Zone closing on Rotation 1 is warned in the Round start message.
-  const zones = zoneStep(stored.zones.map((z) => ({ ...z, warned: null, closed: null })), 0);
+  const zones = zoneStep(stored.zones.map((z) => ({ ...z, warned: null, closed: null })), 0, rotationMinutes);
   return { ...outcome, round: { ...outcome.round, zones: zones.zones }, messages: withZoneLines(outcome.messages, zones.lines, game, outcome.roundId) };
 }
 

@@ -19,11 +19,14 @@ type Round = { mode: string; state: string; currentRotation: number; nextRotatio
 type ZoneRow = { name: string; closesOnRotation: number; warned: number | null; closed: number | null };
 type ResultLine = { playerId: string; name: string; kills: number; position: number };
 type Zone = { name: string; closesOnRotation: number };
-type StartBody = { mode: string; timeLimitMinutes?: number; zones?: Zone[]; arenaTriggerCount?: number; arenaName?: string };
+type StartBody = { mode: string; rotationMinutes: number; timeLimitMinutes?: number; zones?: Zone[]; arenaTriggerCount?: number; arenaName?: string };
 type PanelData = State & {
   round?: Round;
   controls: string[];
-  lastSettings: { Deathmatch?: { timeLimitMinutes: number }; 'Battle Royale'?: { zones: Zone[]; arenaTriggerCount: number; arenaName: string } };
+  lastSettings: {
+    Deathmatch?: { timeLimitMinutes: number; rotationMinutes?: number };
+    'Battle Royale'?: { zones: Zone[]; arenaTriggerCount: number; arenaName: string; rotationMinutes?: number };
+  };
   lastResult?: ResultLine[] | { winner: string | null }; // Battle Royale: the winner's name, null for no winner
   namelist: Entry[];
 };
@@ -706,10 +709,11 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
         e.preventDefault();
         setNotice('');
         const form = new FormData(e.currentTarget);
+        const rotationMinutes = Number(form.get('rotationMinutes'));
         setConfirming(
           br
-            ? { mode, zones, arenaTriggerCount: Number(form.get('arenaTriggerCount')), arenaName: String(form.get('arenaName')) }
-            : { mode, timeLimitMinutes: Number(form.get('timeLimit')) },
+            ? { mode, rotationMinutes, zones, arenaTriggerCount: Number(form.get('arenaTriggerCount')), arenaName: String(form.get('arenaName')) }
+            : { mode, rotationMinutes, timeLimitMinutes: Number(form.get('timeLimit')) },
         );
       }}
     >
@@ -719,6 +723,11 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
           <option>Deathmatch</option>
           <option>Battle Royale</option>
         </select>
+      </label>
+      <label>
+        Rotation length (minutes)
+        {/* key: each mode remembers its own length, so the prefill follows the mode. Five when that mode has none. */}
+        <input key={mode} name="rotationMinutes" type="number" min={1} max={15} step={1} defaultValue={last[br ? 'Battle Royale' : 'Deathmatch']?.rotationMinutes ?? 5} required />
       </label>
       {br ? (
         <>
@@ -760,7 +769,8 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
       ) : (
         <div className="confirm">
           <p>
-            Start a {confirming.mode} Round{confirming.timeLimitMinutes === undefined ? '' : ` of ${confirming.timeLimitMinutes} minutes`} with {rosterCount}{' '}
+            Start a {confirming.mode} Round{confirming.timeLimitMinutes === undefined ? '' : ` of ${confirming.timeLimitMinutes} minutes`}, {confirming.rotationMinutes}-minute Rotations, with{' '}
+            {rosterCount}{' '}
             {rosterCount === 1 ? 'player' : 'players'} on the Roster?
           </p>
           <button type="button" onClick={start}>

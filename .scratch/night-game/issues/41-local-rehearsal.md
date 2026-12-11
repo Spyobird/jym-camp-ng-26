@@ -29,7 +29,7 @@ The checklist is the script. This ticket says how to run it, what to record and 
 ### Running section 5 (deployed service)
 
 - Stop the localhost service first: one bot token has one receiver, and polling takes the bot away from Cloud Run. Restart or redeploy the Cloud Run service afterwards if localhost ran with the real token.
-- Line 64 needs 15 minutes untouched; note the start time and each Rotation's arrival time.
+- Line 64 needs three Rotations untouched; note the start time and each Rotation's arrival time.
 - Line 65: note the expected time of the next Rotation before redeploying; after it, check each account received exactly one Target message for that Rotation, check the board's "connection lost" mark appeared and cleared by itself, and compare Kill counts before and after.
 - Line 67 uses the burst script from [Deploy to Cloud Run](40-cloud-run-deploy.md).
 

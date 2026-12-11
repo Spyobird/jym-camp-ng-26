@@ -17,7 +17,7 @@ A sash pull on a Hitman's own Target that the system has recorded, by the Hitman
 _Avoid_: Tag, elimination
 
 **Rotation**:
-The global five-minute tick on which targets are reassigned.
+The global tick on which targets are reassigned, at a length set for each Round (five minutes unless the GM changes it).
 _Avoid_: Round (a Round is one whole game)
 
 **HQ**:
@@ -33,7 +33,7 @@ _Avoid_: Undo, respawn (a respawn follows a real death in Deathmatch)
 
 **Round**:
 One whole game, played in a single mode from start to finish.
-_Avoid_: Rotation (a Rotation is the five-minute tick inside a Round)
+_Avoid_: Rotation (a Rotation is the tick inside a Round)
 
 **Deathmatch**:
 The mode in which a dead player respawns after registering at HQ, the Round runs to a time limit, and the most Kills wins.

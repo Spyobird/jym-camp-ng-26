@@ -40,7 +40,7 @@ function apply(g: Game, o: Outcome): Game {
 }
 const texts = (o: Outcome) => ok(o).messages.map((m) => [m.playerId, m.text]);
 const everyone = (text: string, ids = ['1', '2', '3', '4', '5']) => ids.map((id) => [id, text]);
-const SAFE = safePeriod('Basketball Court');
+const SAFE = safePeriod('Basketball Court', 5);
 
 it('the Safe period message, verbatim', () => {
   expect(SAFE).toBe('⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the Basketball Court: the Final arena is next.');

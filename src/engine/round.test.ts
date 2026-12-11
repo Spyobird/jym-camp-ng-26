@@ -25,7 +25,7 @@ it('every Roster player becomes an alive participant with zero Kills in one ring
     anchorRotation: 0,
     currentRotation: 0,
   });
-  expect(outcome.config).toEqual({ currentRoundId: outcome.roundId, lastSettings: { Deathmatch: { timeLimitMinutes: 45 } } });
+  expect(outcome.config).toEqual({ currentRoundId: outcome.roundId, lastSettings: { Deathmatch: { timeLimitMinutes: 45, rotationMinutes: 5 } } });
 });
 
 it('sends every Roster player the Round start message with their own Target and its photo, recorded as Rotation 0', () => {
@@ -39,7 +39,7 @@ it('sends every Roster player the Round start message with their own Target and 
       playerId: m.playerId,
       roundId: outcome.roundId,
       chatId: roster.find((p) => p.id === m.playerId)!.chatId,
-      text: roundStartDeathmatch(45, name(targetOf(ring, m.playerId)!)),
+      text: roundStartDeathmatch(45, name(targetOf(ring, m.playerId)!), 5),
       targetRotation: 0,
       photoEntryId: `e${targetOf(ring, m.playerId)}`,
     });
@@ -47,7 +47,7 @@ it('sends every Roster player the Round start message with their own Target and 
 });
 
 it('the Round start message fills in the time limit and has the Target name only on the last line, after "Your Target:"', () => {
-  const text = roundStartDeathmatch(30, 'Ben K');
+  const text = roundStartDeathmatch(30, 'Ben K', 5);
   expect(text).toBe('🎯 Deathmatch is live. 30 minutes, most Kills wins. Expect a new Target every 5 minutes.\nYour Target: Ben K');
   const lines = text.split('\n');
   expect(lines[0]).not.toContain('Ben K');

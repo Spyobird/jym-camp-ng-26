@@ -52,13 +52,13 @@ it('a Zone closing on Rotation 1 is warned in the Round start message', () => {
   const o = ok(startBattleRoyale({ ...game(), round: undefined }, { ...settings, zones: [{ name: 'Field', closesOnRotation: 1 }, { name: 'Hall', closesOnRotation: 2 }] }, NOW, Math.random));
   expect(o.round!.zones).toEqual([zone('Field', 1, { warned: 0 }), zone('Hall', 2)]);
   const ring = o.round!.ring!;
-  for (const id of ring) expect(textOf(o, id)).toEqual([`⚠️ Field closes in 5 minutes. Get out now.\n${roundStartBattleRoyale(name(targetOf(ring, id)!))}`]);
+  for (const id of ring) expect(textOf(o, id)).toEqual([`⚠️ Field closes in 5 minutes. Get out now.\n${roundStartBattleRoyale(name(targetOf(ring, id)!), 5)}`]);
 });
 
 it('the multi-Zone and last-Zone lines (defaults)', () => {
-  const both = zoneStep([zone('Field', 2), zone('Hall', 2), zone('Courtyard', 3), zone('Gym', 3)], 2);
+  const both = zoneStep([zone('Field', 2), zone('Hall', 2), zone('Courtyard', 3), zone('Gym', 3)], 2, 5);
   expect(both.lines).toEqual(['⛔ Field and Hall are closed. Still open: Courtyard, Gym.', '⚠️ Courtyard and Gym close in 5 minutes. Get out now.']);
-  expect(zoneStep([zone('Field', 1, { closed: 1 }), zone('Courtyard', 4)], 4).lines).toEqual(['⛔ Courtyard is closed. No Zones left open.']);
+  expect(zoneStep([zone('Field', 1, { closed: 1 }), zone('Courtyard', 4)], 4, 5).lines).toEqual(['⛔ Courtyard is closed. No Zones left open.']);
 });
 
 it('a collapsed step after an outage closes every open Zone due by r in one line and warns those at r + 1', () => {
