@@ -1,0 +1,51 @@
+# Changelog
+
+Notable changes to the Night Game. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Terms are defined in [GLOSSARY.md](GLOSSARY.md). Newest first.
+
+## Unreleased
+
+### Added
+
+- Devcontainer with Node 24, the Firestore emulator, Docker and Claude Code.
+- Runbook for the registration-day deploy and for deleting photos after camp (ticket 48).
+- Target photos: a Hitman gets a photo with their Target (ticket 47).
+- Join link at the registration desk (ticket 46).
+- Join by claiming a Namelist entry (ticket 45).
+- Registration desk page and registration photos (ticket 44).
+- Namelist on the admin panel: CSV import, Add entry, Edit name (ticket 43).
+- Test checklist for the Namelist and photos (ticket 42).
+- Spec and ADRs 0003 and 0004: Roster from the Namelist with a registration photo; photos stored in Firestore.
+- Final arena (tickets 37, 38): triggers and the Safe period.
+- Webhook transport, Dockerfile and deploy runbook (ticket 40, local half).
+- Battle Royale Zones: warnings, closures, Close early, Hold (ticket 36).
+- Battle Royale Round (ticket 35).
+- Change puller, Revive, Returned (ticket 29).
+- HQ entry, Pause and Resume, late joiners and Remove, Target re-send (tickets 28, 31, 32, 39).
+- Death by scan, Wrap-up and Confirm result (tickets 27, 30).
+- Rotation driver, TV board and Show my code (tickets 24, 25, 26).
+- Deathmatch Round start: runCommand, send queue, Rotation zero Targets (ticket 23).
+- Rename and Ask again (ticket 22).
+- Join flow and Roster on the admin panel (ticket 21).
+- Rotation clock, phase transitions and control availability (ticket 20).
+- Ring engine: reshuffle, repair, assignment history (ticket 19).
+- Walking skeleton: Hono service, grammY bot, admin and board shells (ticket 18).
+- Night Game spec, implementation tickets, wayfinder map and test checklist.
+- Glossary and ring-repair ADRs 0001 and 0002.
+- Agent instructions and the local issue tracker doc.
+
+### Changed
+
+- A Kill by scan is sent as two messages (ticket 47).
+- Ask again becomes a Remove (ticket 45).
+- Name search needs 3 characters.
+- Send queue simplified.
+- Test checklist simplified into a run-through.
+
+### Fixed
+
+- Boot no longer waits on Telegram; photo reads time out; text fallbacks when a photo cannot be sent.
+- The bot waits for the cache at boot; bulk claim flags are capped.
+- CSV import review fixes.
+- Send queue re-arms the re-send after a failed Game read and ignores a stale read.
+- Webhook error handling.
+- Sign out only on a 401; private chats only; boot survives a `setMyCommands` failure.
