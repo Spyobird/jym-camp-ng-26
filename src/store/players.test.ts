@@ -5,7 +5,7 @@ import type { Player } from './players.ts';
 import { newEntry } from './namelist.ts';
 import type { Round } from '../engine/round.ts';
 
-const JOINED = "🕶 You're on the books, John Doe.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.";
+const JOINED = "🕶 Welcome to the ICA, John Doe.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Keep our honour sacred.";
 const john = newEntry('John Doe');
 const ana: Player = { chatId: 7, entryId: 'e2', name: 'Ana L', telegramName: 'Ana', username: null, onRoster: true, joinedAt: Timestamp.now() };
 

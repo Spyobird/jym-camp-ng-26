@@ -10,9 +10,9 @@ import type { Rounds } from '../store/rounds.ts';
 import type { Live, LiveState } from '../store/live.ts';
 import type { Game, Outcome } from '../engine/round.ts';
 
-const JOIN_PROMPT = "🕶 The agency has been expecting you.\nWhat's your name? Type it the way you signed up for camp.";
+const JOIN_PROMPT = '🕶 Good day, 47.\nTo get your initialisation out of the way, please provide your name, the way you signed up for camp.';
 const JOINED = (name: string) =>
-  `🕶 You're on the books, ${name}.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.`;
+  `🕶 Welcome to the ICA, ${name}.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Keep our honour sacred.`;
 
 // In-memory stand-ins for the Namelist, the player documents and the live cache, with the claim on the same pure rule (no Round).
 function memoryWorld(names: string[] = []) {
@@ -189,7 +189,7 @@ it('/start <token> is a scan from anyone: the code is looked up by the token, th
   expect(await send(42, `/start ${code.token}`, 0)).toEqual([]); // the update's date is 0: long before now
   expect(outcomes[0]).toMatchObject({ refusal: 'Scan arrived late', messages: [{ chatId: 42 }, { chatId: 2 }] });
   expect(await send(42, '/start garbage', 0)).toEqual([]);
-  expect(outcomes[1]).toEqual({ refusal: 'Code expired or used', messages: [{ playerId: '42', roundId: 'r1', chatId: 42, text: '❌ That code is dead. Have them show a fresh one.' }] });
+  expect(outcomes[1]).toEqual({ refusal: 'Code expired or used', messages: [{ playerId: '42', roundId: 'r1', chatId: 42, text: '❌ That code is dead. Have your target show a fresh one.' }] });
 });
 
 it('/start join_<id> claims at once with no Is this you?; a second account → Already claimed and a flag; on the Roster → Already on the Roster; a bad ID → Bad join link', async () => {

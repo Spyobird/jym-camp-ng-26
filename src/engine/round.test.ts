@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { rotationStep, startDeathmatch } from './round.ts';
 import type { Game, Round } from './round.ts';
 import { hitmanOf, targetOf } from './ring.ts';
-import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
+import { newTargetAlone, roundStartDeathmatch } from '../bot/messages.ts';
 
 const roster = ['Ana L', 'Ben K', 'Cy D', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 100 + i, entryId: `e${i + 1}` }));
 const game = (over: Partial<Game> = {}): Game => ({ participants: {}, roster, ...over });
@@ -48,7 +48,7 @@ it('sends every Roster player the Round start message with their own Target and 
 
 it('the Round start message fills in the time limit and has the Target name only on the last line, after "Your Target:"', () => {
   const text = roundStartDeathmatch(30, 'Ben K', 5);
-  expect(text).toBe('🎯 Deathmatch is live. 30 minutes, most Kills wins. Expect a new Target every 5 minutes.\nYour Target: Ben K');
+  expect(text).toBe('🎯 Deathmatch is live, 47. I repeat, we are live.\n30 minutes, most Kills wins. Expect a new Target every 5 minutes.\nYour Target: Ben K');
   const lines = text.split('\n');
   expect(lines[0]).not.toContain('Ben K');
   expect(lines.at(-1)).toBe('Your Target: Ben K');
@@ -95,10 +95,10 @@ describe('rotationStep', () => {
     const ring = outcome.round!.ring!;
     expect([...ring].sort()).toEqual(['1', '2', '3', '4', '5']);
     expect(outcome.participants!['5'].state).toBe('alive');
-    expect(outcome.messages.find((m) => m.playerId === '5')).toEqual({ playerId: '5', roundId: 'r', chatId: 104, text: newTarget(name(targetOf(ring, '5')!)), targetRotation: 1, photoEntryId: `e${targetOf(ring, '5')}` });
+    expect(outcome.messages.find((m) => m.playerId === '5')).toEqual({ playerId: '5', roundId: 'r', chatId: 104, text: newTargetAlone(name(targetOf(ring, '5')!)), targetRotation: 1, photoEntryId: `e${targetOf(ring, '5')}` });
   });
 
-  it('nobody keeps their previous Target in a ring of four or more; everyone gets one New Target message with the name last', () => {
+  it('nobody keeps their previous Target in a ring of four or more; everyone gets one Target message with the name last', () => {
     for (const ids of [['1', '2', '3', '4'], ['1', '2', '3', '4', '5']]) {
       for (let i = 0; i < 100; i++) {
         const old = [...ids].sort(() => Math.random() - 0.5);
@@ -106,14 +106,14 @@ describe('rotationStep', () => {
         const ring = outcome.round!.ring!;
         for (const id of ids) expect(targetOf(ring, id)).not.toBe(targetOf(old, id));
         expect(outcome.messages.map((m) => m.playerId).sort()).toEqual(ids);
-        for (const m of outcome.messages) expect(m.text).toBe(`🎯 New Target\n${name(targetOf(ring, m.playerId)!)}`);
+        for (const m of outcome.messages) expect(m.text).toBe(`🎯 47, here is your new target:\n${name(targetOf(ring, m.playerId)!)}`);
       }
     }
   });
 
   it('a ring of two: the pair each get the other as Target', () => {
     const outcome = step({ round: ringOf(['1', '2']), participants: alive(['1', '2']) });
-    expect(outcome.messages.map((m) => [m.playerId, m.text]).sort()).toEqual([['1', newTarget('Ben K')], ['2', newTarget('Ana L')]]);
+    expect(outcome.messages.map((m) => [m.playerId, m.text]).sort()).toEqual([['1', newTargetAlone('Ben K')], ['2', newTargetAlone('Ana L')]]);
   });
 
   it('a ring of one: no Target message is sent, the Rotation still advances', () => {
@@ -134,7 +134,7 @@ describe('rotationStep', () => {
   it("a renamed player's new name appears in the next Rotation message", () => {
     const renamed = roster.map((p) => (p.id === '2' ? { ...p, name: 'Benji K' } : p));
     const outcome = step({ roster: renamed, round: ringOf(['1', '2']), participants: alive(['1', '2']) });
-    expect(outcome.messages.find((m) => m.playerId === '1')!.text).toBe('🎯 New Target\nBenji K');
+    expect(outcome.messages.find((m) => m.playerId === '1')!.text).toBe('🎯 47, here is your new target:\nBenji K');
   });
 
   it('is refused, writing nothing, once currentRotation has reached due or the Round no longer ticks', () => {

@@ -1,7 +1,7 @@
 // The message catalogue (spec, Message catalogue): each function returns the exact text sent.
 
 // Joining by name search: lines marked "(draft)" in the spec (Open questions, Namelist and photos 8).
-export const joinPrompt = () => "🕶 The agency has been expecting you.\nWhat's your name? Type it the way you signed up for camp.";
+export const joinPrompt = () => '🕶 Good day, 47.\nTo get your initialisation out of the way, please provide your name, the way you signed up for camp.';
 
 export const isThisYou = (name: string) => `🕶 Is this you?\n${name}`;
 
@@ -19,25 +19,25 @@ export const badJoinLink = () => '🕶 That link is no good. Type your name inst
 
 export const alreadyOnRoster = (name: string) => `🕶 You're already on the books as ${name}. If that's wrong, see HQ.`;
 
-export const askAgain = () => "🕶 HQ can't match you to your file. Give me your name again, the way you signed up.";
+export const askAgain = () => "🕶 Apologies 47, the ICA can't match you to your file. Give me your name again, the way you signed up.";
 
 export const joined = (name: string) =>
-  `🕶 You're on the books, ${name}.\n` +
-  'Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.';
+  `🕶 Welcome to the ICA, ${name}.\n` +
+  'Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Keep our honour sacred.';
 
 export const lateJoinerDeathmatch = (name: string) =>
-  `🕶 You're on the books, ${name}. A Round is already running. Your first Target arrives at the next Rotation.`;
+  `🕶 You're on the books, ${name}. A Round is already running. Your first Target will be given at the next Rotation.`;
 
 export const lateJoinerClosed = (name: string) =>
-  `🕶 You're on the books, ${name}, but this Round is closed to new arrivals. You're in from the next one.`;
+  `🕶 You're on the books, ${name}, but this Round is closed to new agents. You'll begin in the next one.`;
 
-export const removedFromRoster = () => "🕶 HQ has pulled your file. If that's a mistake, send /start and give me your name again.";
+export const removedFromRoster = () => "🕶 47, the ICA has pulled your file. If that's a mistake, send /start and give me your name again.";
 
-export const showMyCodeCaption = (name: string) => `💀 ${name}\nHold this up for your Hitman's camera. It burns in 2 minutes.`;
+export const showMyCodeCaption = (name: string) => `💀 ${name}\nThat's it, 47. Hold this up for your Hitman's camera. It burns in 2 minutes.`;
 
 export const codeRefusedNoRound = (name: string) => `🕶 No Round is running. You're on the books as ${name}.`;
 
-export const codeRefusedDead = () => "💀 You're already down. Nothing to show.";
+export const codeRefusedDead = () => "💀 You're already down, 47. Nothing to show.";
 
 export const codeRefusedNoKillPhase = () => '🕶 Nobody is fair game right now. If your sash was pulled before the stop, report to HQ.';
 
@@ -51,11 +51,11 @@ export const codeRefusedArena = () => '🕶 No codes in the arena. The GM there 
 const minutes = (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`;
 
 export const roundStartDeathmatch = (timeLimitMinutes: number, target: string, rotationMinutes: number) =>
-  `🎯 Deathmatch is live. ${timeLimitMinutes} minutes, most Kills wins. Expect a new Target every ${minutes(rotationMinutes)}.\n` +
+  `🎯 Deathmatch is live, 47. I repeat, we are live.\n${timeLimitMinutes} minutes, most Kills wins. Expect a new Target every ${minutes(rotationMinutes)}.\n` +
   `Your Target: ${target}`;
 
 export const roundStartBattleRoyale = (target: string, rotationMinutes: number) =>
-  `🎯 Battle Royale is live. One life, last one standing wins. New Target every ${minutes(rotationMinutes)}. Zones will close, so watch for my warnings.\n` +
+  `🎯 Battle Royale is live, 47. One life, last one standing wins.\nNew Target every ${minutes(rotationMinutes)}. Zones will close, so pay attention to my warnings.\n` +
   `Your Target: ${target}`;
 
 // Zone broadcasts, one line each. Not in the spec (ticket 36 defaults, Handler voice, for the user to review): the wording
@@ -63,7 +63,7 @@ export const roundStartBattleRoyale = (target: string, rotationMinutes: number) 
 const listed = (names: string[]) => new Intl.ListFormat('en').format(names);
 
 export const zoneWarning = (zones: string[], rotationMinutes: number) =>
-  `⚠️ ${listed(zones)} ${zones.length > 1 ? 'close' : 'closes'} in ${minutes(rotationMinutes)}. Get out now.`;
+  `⚠️ ${listed(zones)} ${zones.length > 1 ? 'close' : 'closes'} in ${minutes(rotationMinutes)}. Begin your evac now, 47.`;
 
 export const zoneClosure = (zones: string[], stillOpen: string[]) =>
   `⛔ ${listed(zones)} ${zones.length > 1 ? 'are' : 'is'} closed. ${stillOpen.length ? `Still open: ${stillOpen.join(', ')}.` : 'No Zones left open.'}`;
@@ -74,17 +74,21 @@ export const safePeriod = (arenaName: string, rotationMinutes: number) =>
 export const finalArena = (arenaName: string) =>
   `⚠️ Final arena is live. No more Targets. Every survivor is fair game. The GM at the ${arenaName} has the last word.`;
 
+// Two Target blocks: newTarget under another line of the same message (a Zone line, Resume) and after a Kill by scan;
+// newTargetAlone when the block is the whole message (a Rotation with no Zone line, a re-sent Target).
 export const newTarget = (target: string) => `🎯 New Target\n${target}`;
+
+export const newTargetAlone = (target: string) => `🎯 47, here is your new target:\n${target}`;
 
 export const inheritedTarget = (target: string) => `🎯 New Target. Your last one is already down.\n${target}`;
 
-export const killByScan = (dead: string, kills: number) => `✅ ${dead} is down. That's ${kills}.`;
+export const killByScan = (dead: string, kills: number) => `✅ ${dead} is down. Well done, 47. That's ${kills}.`;
 
-export const killAtHq = (dead: string, kills: number) => `✅ HQ confirms it: ${dead} is down. That's ${kills}.`;
+export const killAtHq = (dead: string, kills: number) => `✅ The ICA has confirmed it: ${dead} is down. That's ${kills}. Keep going, 47.`;
 
-export const returnedFromJail = () => "🕶 You're back on the books. Stay at HQ. Your Target arrives at the next Rotation.";
+export const returnedFromJail = () => "🕶 Welcome back, 47. Stay at HQ. Your Target arrives at the next Rotation.";
 
-export const revived = () => "🕶 HQ has struck your death from the record. You're alive. Target arrives at the next Rotation.";
+export const revived = () => "🕶 HQ has struck your death from the record. You're alive, 47. Target arrives at the next Rotation.";
 
 export const killTakenAway = (dead: string, kills: number) => `✅ Correction from HQ: ${dead} was not your Kill. You're back to ${kills}.`;
 
@@ -92,15 +96,15 @@ export const killGiven = (dead: string, kills: number) => `✅ Correction from H
 
 export const death = (mode: 'Deathmatch' | 'Battle Royale') =>
   mode === 'Deathmatch'
-    ? "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."
-    : "💀 You're down.\nReport to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.";
+    ? "💀 You're down, 47.\nReport back to HQ now. Hands off every sash until you're back."
+    : "💀 You're down, 47.\nReport back to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.";
 
 // Scan refusals: [line to the scanner, line to the code's owner]. owner is the code owner's name.
 export const scanRefused = {
-  'Not your Target': (owner: string) => [`❌ No Kill. ${owner} is not your Target. Leave them be.`, "❌ That scan didn't count. You're still alive. Move."],
-  'Code expired or used': () => ['❌ That code is dead. Have them show a fresh one.', '❌ Your code burned out. Tap Show my code again.'],
+  'Not your Target': (owner: string) => [`❌ No Kill. ${owner} is a non-target. Leave them be.`, "❌ That scan didn't count. You're still alive, 47. Get back to business."],
+  'Code expired or used': () => ['❌ That code is dead. Have your target show a fresh one.', '❌ Your code burned out. Tap Show my code again.'],
   'Safe period, Pause or Wrap-up': () => [
-    '❌ No Kill. Nobody is fair game right now.',
+    '❌ CEASEFIRE. Stand down for the time being, 47.',
     "❌ That scan didn't count. If your sash was pulled before the stop, report to HQ.",
   ],
   // Not in the spec (ticket 38, Open questions, bot 4): default Handler-voice lines for the user to review.
@@ -115,15 +119,15 @@ export const scanRefused = {
   ],
 } satisfies Record<string, (owner: string) => [string, string]>;
 
-export const paused = () => '⏸ PAUSED. Hold where you are. Nobody is fair game. If your sash was pulled before now, report to HQ.';
+export const paused = () => '⏸ ROUND PAUSE. Hold where you are, 47. Nobody is fair game. If your sash was pulled before now, report to HQ.';
 
 // Resume: this line above the new Target for players in the ring; alone for everyone else (Open questions, bot 14).
-export const backOn = () => '▶️ Back on.';
+export const backOn = () => '▶️ We are live again, 47.';
 
-export const wrapUp = () => '⏹ Time. Stand down. If your sash was pulled and never scanned, report to HQ now. Results soon.';
+export const wrapUp = () => "⏹ Time's up, 47. Stand down. If your sash was pulled and never scanned, report to HQ now. Results soon.";
 
 export const resultDeathmatch = (lines: { position: number; name: string; kills: number }[], ownKills: number) =>
-  ['🏆 Round over.', ...lines.map((l) => `${l.position}. ${l.name}, ${l.kills}`), `Your count: ${ownKills}.`].join('\n');
+  ["🏆 Round over. Here's how you fare against the other agents:", ...lines.map((l) => `${l.position}. ${l.name}, ${l.kills}`), `Your count: ${ownKills}.`].join('\n');
 
 export const resultBattleRoyale = (winner: string) => `🏆 Round over. Last one standing: ${winner}.`;
 

@@ -265,7 +265,7 @@ it('Ask again is a Remove with the Ask again message: off the Roster, the entry 
   claimedSarah();
   outbound.length = 0;
   expect(await post('/api/admin/players/7/ask-again')).toEqual({ status: 200, body: { ok: true } });
-  expect(outbound).toEqual([{ playerId: '7', roundId: '', chatId: 7, text: "🕶 HQ can't match you to your file. Give me your name again, the way you signed up." }]);
+  expect(outbound).toEqual([{ playerId: '7', roundId: '', chatId: 7, text: "🕶 Apologies 47, the ICA can't match you to your file. Give me your name again, the way you signed up." }]);
   expect(entries.e7).toMatchObject({ claimedBy: null, claimFlags: [{ at: 1 }, { at: 2 }] });
   expect(game.roster.map((p) => p.id)).toEqual(['42']);
   expect(await post('/api/admin/players/7/ask-again')).toEqual({ status: 409, body: { error: 'Not on the Roster.' } });

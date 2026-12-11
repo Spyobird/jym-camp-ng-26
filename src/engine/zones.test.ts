@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { backOn, newTarget, roundStartBattleRoyale } from '../bot/messages.ts';
+import { backOn, roundStartBattleRoyale } from '../bot/messages.ts';
 import { startBattleRoyale } from './battleRoyale.ts';
 import { boardView } from './board.ts';
 import { ROTATION_MS, dueTick } from './clock.ts';
@@ -35,36 +35,37 @@ it('step r closes the Zone closing on r and warns the Zone closing on r + 1, clo
   const g = game({ currentRotation: 2, zones: [zone('Field', 3, { warned: 2 }), zone('Hall', 4), zone('Courtyard', 7)] });
   const o = step(g, 3);
   expect(o.round!.zones).toEqual([zone('Field', 3, { warned: 2, closed: 3 }), zone('Hall', 4, { warned: 3 }), zone('Courtyard', 7)]);
-  expect(textOf(o, '4')).toEqual(['⛔ Field is closed. Still open: Hall, Courtyard.\n⚠️ Hall closes in 5 minutes. Get out now.']);
+  expect(textOf(o, '4')).toEqual(['⛔ Field is closed. Still open: Hall, Courtyard.\n⚠️ Hall closes in 5 minutes. Begin your evac now, 47.']);
+  expect(textOf(o, '1')).toEqual([`⛔ Field is closed. Still open: Hall, Courtyard.\n⚠️ Hall closes in 5 minutes. Begin your evac now, 47.\n🎯 New Target\n${name(targetOf(o.round!.ring!, '1')!)}`]);
   // A step with no Zone event sends Targets only.
-  expect(textOf(step(game({ currentRotation: 3, zones: [zone('Courtyard', 7)] }), 4), '1')[0]).toMatch(/^🎯 New Target/);
+  expect(textOf(step(game({ currentRotation: 3, zones: [zone('Courtyard', 7)] }), 4), '1')[0]).toMatch(/^🎯 47, here is your new target:\n/);
 });
 
 it('players in the ring get the Zone lines then their Target in one message; the NPC and the Not in this Round player get the lines only', () => {
   const o = step(game({ currentRotation: 1 }), 2);
   const ring = o.round!.ring!;
-  for (const id of ['1', '2', '3']) expect(textOf(o, id)).toEqual([`⚠️ Field closes in 5 minutes. Get out now.\n${newTarget(name(targetOf(ring, id)!))}`]);
+  for (const id of ['1', '2', '3']) expect(textOf(o, id)).toEqual([`⚠️ Field closes in 5 minutes. Begin your evac now, 47.\n🎯 New Target\n${name(targetOf(ring, id)!)}`]);
   for (const id of ['1', '2', '3']) expect(ok(o).messages.find((m) => m.playerId === id)?.photoEntryId).toBe(`e${targetOf(ring, id)}`); // the Target's photo
-  for (const id of ['4', '5']) expect(ok(o).messages.filter((m) => m.playerId === id)).toEqual([{ playerId: id, roundId: 'r1', chatId: Number(id) + 100, text: '⚠️ Field closes in 5 minutes. Get out now.' }]);
+  for (const id of ['4', '5']) expect(ok(o).messages.filter((m) => m.playerId === id)).toEqual([{ playerId: id, roundId: 'r1', chatId: Number(id) + 100, text: '⚠️ Field closes in 5 minutes. Begin your evac now, 47.' }]);
 });
 
 it('a Zone closing on Rotation 1 is warned in the Round start message', () => {
   const o = ok(startBattleRoyale({ ...game(), round: undefined }, { ...settings, zones: [{ name: 'Field', closesOnRotation: 1 }, { name: 'Hall', closesOnRotation: 2 }] }, NOW, Math.random));
   expect(o.round!.zones).toEqual([zone('Field', 1, { warned: 0 }), zone('Hall', 2)]);
   const ring = o.round!.ring!;
-  for (const id of ring) expect(textOf(o, id)).toEqual([`⚠️ Field closes in 5 minutes. Get out now.\n${roundStartBattleRoyale(name(targetOf(ring, id)!), 5)}`]);
+  for (const id of ring) expect(textOf(o, id)).toEqual([`⚠️ Field closes in 5 minutes. Begin your evac now, 47.\n${roundStartBattleRoyale(name(targetOf(ring, id)!), 5)}`]);
 });
 
 it('the multi-Zone and last-Zone lines (defaults)', () => {
   const both = zoneStep([zone('Field', 2), zone('Hall', 2), zone('Courtyard', 3), zone('Gym', 3)], 2, 5);
-  expect(both.lines).toEqual(['⛔ Field and Hall are closed. Still open: Courtyard, Gym.', '⚠️ Courtyard and Gym close in 5 minutes. Get out now.']);
+  expect(both.lines).toEqual(['⛔ Field and Hall are closed. Still open: Courtyard, Gym.', '⚠️ Courtyard and Gym close in 5 minutes. Begin your evac now, 47.']);
   expect(zoneStep([zone('Field', 1, { closed: 1 }), zone('Courtyard', 4)], 4, 5).lines).toEqual(['⛔ Courtyard is closed. No Zones left open.']);
 });
 
 it('a collapsed step after an outage closes every open Zone due by r in one line and warns those at r + 1', () => {
   const o = step(game({ currentRotation: 2 }), 6);
   expect(o.round!.zones!.map((z) => [z.closed, z.warned])).toEqual([[6, null], [6, null], [null, 6]]);
-  expect(textOf(o, '4')).toEqual(['⛔ Field and Hall are closed. Still open: Courtyard.\n⚠️ Courtyard closes in 5 minutes. Get out now.']);
+  expect(textOf(o, '4')).toEqual(['⛔ Field and Hall are closed. Still open: Courtyard.\n⚠️ Courtyard closes in 5 minutes. Begin your evac now, 47.']);
 });
 
 it('Close Zone early: the next Zone closes at currentRotation + 2; later Zones unchanged; refused once its warning is out', () => {
@@ -98,7 +99,7 @@ it('after a Pause and Resume the next Zone closes on the same Rotation number, a
   const resumedAt = NOW + 26 * 60_000;
   const resumed = resume(g, resumedAt, Math.random);
   g = apply(g, resumed);
-  expect(textOf(resumed, '4')).toEqual([`${backOn()}\n⚠️ Field closes in 5 minutes. Get out now.`]);
+  expect(textOf(resumed, '4')).toEqual([`${backOn()}\n⚠️ Field closes in 5 minutes. Begin your evac now, 47.`]);
   expect(dueTick(g.round!, resumedAt + ROTATION_MS - 1)).toBeNull();
   expect(dueTick(g.round!, resumedAt + ROTATION_MS)).toBe(3);
   expect(step(g, 3).round!.zones![0].closed).toBe(3);

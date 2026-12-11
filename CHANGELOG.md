@@ -36,6 +36,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Changed
 
+- The bot's messages take the revised Handler voice, addressing each player as "47" and naming the agency the ICA (ticket 50).
 - Start refuses a Deathmatch time limit that is not longer than the Rotation length (ticket 49).
 - The Round start messages, the Zone warning and the ceasefire name the Round's Rotation length instead of "5 minutes" (ticket 49).
 - Test checklist lines on waiting for Rotations speak in Rotations, not minutes; one line added for a Round at 5-minute Rotations (ticket 49).

@@ -4,7 +4,7 @@ import { createSendQueue, photoSender } from './sendQueue.ts';
 import type { Outbound, PhotoPath } from './sendQueue.ts';
 import type { Entry } from '../store/namelist.ts';
 import { qrPng } from './qr.ts';
-import { newTarget } from './messages.ts';
+import { newTarget, newTargetAlone } from './messages.ts';
 import type { Game, Round } from '../engine/round.ts';
 
 afterEach(() => vi.useRealTimers());
@@ -46,7 +46,7 @@ it('sends a message with a qr as a protected PNG photo captioned with its text',
     sent.push({ method, payload: payload as Record<string, unknown> });
     return { ok: true, result: {} } as never;
   });
-  const caption = "💀 Ben K\nHold this up for your Hitman's camera. It burns in 2 minutes.";
+  const caption = "💀 Ben K\nThat's it, 47. Hold this up for your Hitman's camera. It burns in 2 minutes.";
   createSendQueue(api, async () => {}).send([{ playerId: '2', roundId: 'r1', chatId: 102, text: caption, qr: 'https://t.me/night_game_bot?start=abc' }]);
   await vi.waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ method: 'sendPhoto', payload: { chat_id: 102, caption, protect_content: true, photo: expect.any(InputFile) } });
@@ -76,16 +76,16 @@ it('does not send a queued Target message once its Round is held (a Pause commit
   const recorded: Outbound[] = [];
   createSendQueue(api, async (m) => recorded.push(m), async () => true).send([
     { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 New Target\nBen K', targetRotation: 2 },
-    { playerId: '1', roundId: 'r1', chatId: 101, text: '⏸ PAUSED.' },
+    { playerId: '1', roundId: 'r1', chatId: 101, text: '⏸ ROUND PAUSE.' },
   ]);
-  await vi.waitFor(() => expect(sent).toEqual(['⏸ PAUSED.']));
+  await vi.waitFor(() => expect(sent).toEqual(['⏸ ROUND PAUSE.']));
   expect(recorded).toEqual([]);
 });
 
 it('a held Rotation message with Zone lines still sends its Zone lines, as text: no Target, no photo', async () => {
   const { api, calls } = photoApi();
   const recorded: Outbound[] = [];
-  const zone = '⚠️ Field closes in 5 minutes. Get out now.';
+  const zone = '⚠️ Field closes in 5 minutes. Begin your evac now, 47.';
   const sendText = photoSender(memoryPhotos({ e2: { photoAt: 1, photoFileId: 'ben' } }).photos);
   createSendQueue(api, async (m) => recorded.push(m), async () => true, undefined, sendText).send([
     { playerId: '1', roundId: 'r1', chatId: 101, text: `${zone}\n${newTarget('Ben K')}`, targetRotation: 2, textIfHeld: zone, photoEntryId: 'e2' },
@@ -155,7 +155,7 @@ it('other failures of a message without a Target get 3 retries with backoff, wit
   const queue = createSendQueue(api, async () => {});
   const t0 = Date.now();
   queue.send([
-    { playerId: '1', roundId: 'r1', chatId: 101, text: '⏸ PAUSED.' },
+    { playerId: '1', roundId: 'r1', chatId: 101, text: '⏸ ROUND PAUSE.' },
     { playerId: '2', roundId: 'r1', chatId: 102, text: '🕶 A notice' },
   ]);
   await vi.advanceTimersByTimeAsync(60_000);
@@ -190,7 +190,7 @@ it('a failed Target message is not retried itself: one re-send 10 s later sends 
   await vi.advanceTimersByTimeAsync(60_000);
   expect(readGame).toHaveBeenCalledTimes(1);
   expect(sent[50].at - t0).toBe(10_000);
-  expect(sent.slice(50).map((s) => s.text).sort()).toEqual(ids.map((id) => newTarget(`P${(Number(id) % 50) + 1}`)).sort());
+  expect(sent.slice(50).map((s) => s.text).sort()).toEqual(ids.map((id) => newTargetAlone(`P${(Number(id) % 50) + 1}`)).sort());
 });
 
 it('a 4xx other than 429 (chat not found) is not retried, not even by a re-send', async () => {
@@ -224,7 +224,7 @@ it('a failed Rotation message with Zone lines retries its Zone lines alone, with
   let calls = 0;
   const { api, sent } = stubApi(() => (calls++ === 0 ? serverError : undefined));
   const queue = createSendQueue(api, async () => {});
-  const zone = '⚠️ Field closes in 5 minutes. Get out now.';
+  const zone = '⚠️ Field closes in 5 minutes. Begin your evac now, 47.';
   queue.send([{ ...targetFor1(1), text: `${zone}\n${newTarget('Old T')}`, textIfHeld: zone }]); // fails; the Zone lines alone are retried 1 s later
   await vi.advanceTimersByTimeAsync(100);
   queue.send([{ ...targetFor1(1), text: newTarget('Cal M') }]);
@@ -245,7 +245,7 @@ it('a failed inherited Target is re-sent 10 s later, though the Rotation Target 
   await vi.advanceTimersByTimeAsync(9_000);
   expect(sent).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(2_000);
-  expect(sent.map((s) => s.text).at(-1)).toBe(newTarget('Ben K')); // the current Target, read at re-send time
+  expect(sent.map((s) => s.text).at(-1)).toBe(newTargetAlone('Ben K')); // the current Target, read at re-send time
   await vi.advanceTimersByTimeAsync(60_000);
   expect(sent).toHaveLength(3); // once
 });

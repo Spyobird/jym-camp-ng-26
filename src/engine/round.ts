@@ -1,7 +1,7 @@
 import type { Outbound } from '../bot/sendQueue.ts';
 import type { Player } from '../store/players.ts';
 import type { Entry } from '../store/namelist.ts';
-import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
+import { newTarget, newTargetAlone, roundStartDeathmatch } from '../bot/messages.ts';
 import { DEFAULT_ROTATION_MINUTES, deathmatchEndsAt, rotationMinutesOf, rotationRefusal } from './clock.ts';
 import { notOffered } from './controls.ts';
 import { panelState } from './phase.ts';
@@ -160,7 +160,8 @@ export function startRound(
 
 // The Rotation step, numbered due (missed Rotations collapse into this one step). Guard, re-checked in the transaction:
 // the Round still ticks and its stored currentRotation is still below due, so overlapping drivers fire it once.
-export function rotationStep(game: Game, due: number, rng: () => number): Outcome {
+// underLine: the caller puts a line above each Target block (Resume), so the short block is used, as under a Zone line.
+export function rotationStep(game: Game, due: number, rng: () => number, underLine = false): Outcome {
   const round = game.round;
   if (!round || (round.state !== 'In play' && round.state !== 'Safe period') || round.currentRotation >= due) {
     return { refusal: `Rotation ${due} is not due.` };
@@ -180,6 +181,7 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
 
   // 3. Only Playing holds Targets; in other phases the ring keeps its membership and nobody is sent a Target.
   const messages: Outbound[] = [];
+  const targetBlock = underLine || zones?.lines.length ? newTarget : newTargetAlone;
   if (round.state === 'In play' && !phase) {
     const previousTargets: Record<string, string> = {};
     for (const id of round.ring) {
@@ -190,7 +192,7 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
     const player = new Map(game.roster.map((p) => [p.id, p]));
     for (const { hitmanId, targetId } of newAssignments([], ring, due)) {
       participants[targetId] = { ...participants[targetId], recentHitmen: updateRecentHitmen(game.participants[targetId].recentHitmen, hitmanId, due, due) };
-      messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: newTarget(player.get(targetId)!.name), targetRotation: due, photoEntryId: player.get(targetId)!.entryId });
+      messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: targetBlock(player.get(targetId)!.name), targetRotation: due, photoEntryId: player.get(targetId)!.entryId });
     }
   }
 

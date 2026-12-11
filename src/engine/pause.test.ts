@@ -5,7 +5,7 @@ import { targetOf } from './ring.ts';
 import type { Game, Outcome, Participant, Round } from './round.ts';
 import type { Rounds } from '../store/rounds.ts';
 import { driverPass } from '../driver.ts';
-import { backOn, newTarget, paused } from '../bot/messages.ts';
+import { backOn, paused } from '../bot/messages.ts';
 
 const NOW = Date.UTC(2026, 11, 8, 19, 0);
 const S = NOW + 12 * 60_000; // paused during Rotation 2
@@ -61,7 +61,7 @@ it('the driver fires no tick while Paused across several Rotation boundaries; Re
   expect(g.round!.currentRotation).toBe(4);
 });
 
-it('on Resume a Waiting player joins the ring and gets Back on with a Target; dead players get Back on only', () => {
+it('on Resume a Waiting player joins the ring and gets the Resume line with a Target; dead players get the Resume line only', () => {
   const g = game();
   Object.assign(g.round!, { state: 'Paused', pausedFrom: 'In play', pausedAt: S });
   const outcome = resume(g, R, Math.random);
@@ -71,7 +71,7 @@ it('on Resume a Waiting player joins the ring and gets Back on with a Target; de
   expect(outcome.participants!['5']).toMatchObject({ state: 'alive' });
   const name = (id: string) => roster.find((r) => r.id === id)!.name;
   const text = (id: string) => outcome.messages.filter((m) => m.playerId === id).map((m) => m.text);
-  for (const id of ring) expect(text(id)).toEqual([`${backOn()}\n${newTarget(name(targetOf(ring, id)!))}`]);
+  for (const id of ring) expect(text(id)).toEqual([`▶️ We are live again, 47.\n🎯 New Target\n${name(targetOf(ring, id)!)}`]);
   for (const id of ring) expect(outcome.messages.find((m) => m.playerId === id)?.photoEntryId).toBe(`e${targetOf(ring, id)}`);
   expect(outcome.messages.find((m) => m.playerId === '4')?.photoEntryId).toBeUndefined();
   expect(outcome.messages.filter((m) => m.playerId === '5')[0].targetRotation).toBe(3);
