@@ -1,0 +1,46 @@
+name: CI
+on:
+  push:
+    branches: [night-game-build]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a PR replaces its run; on night-game-build each commit is its own group, so every commit keeps its result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      # No Google metadata server here: without this the Firestore client waits on a lookup and the emulator tests time out.
+      METADATA_SERVER_DETECTION: none
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Same emulator image as the devcontainer. Without it the Firestore tests skip themselves and CI would pass on half the suite.
+      # FIRESTORE_EMULATOR_HOST is set for the whole job, so they never skip here: an emulator that is down fails this wait or the tests.
+      - name: Start the Firestore emulator
+        run: |
+          docker run -d -p 8080:8080 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+            gcloud emulators firestore start --host-port=0.0.0.0:8080
+          timeout 120 sh -c 'until curl -s 127.0.0.1:8080 >/dev/null; do sleep 1; done'
+      - run: npm test
+      # The image is what Cloud Run runs. Booted with webhook transport (as on Cloud Run) so it does not poll Telegram with the fake token.
+      - name: Build and boot the image
+        run: |
+          docker build -t night-game .
+          docker run -d --name app --network host -e FIRESTORE_EMULATOR_HOST -e METADATA_SERVER_DETECTION \
+            -e FIRESTORE_PROJECT_ID=ci -e BOT_TOKEN=0:ci -e ADMIN_PASSCODE=ci -e TRANSPORT=webhook -e WEBHOOK_SECRET=ci night-game
+          timeout 60 sh -c 'until curl -sf 127.0.0.1:3000/health; do sleep 1; done' && curl -sf 127.0.0.1:3000/admin -o /dev/null \
+            || { docker logs app; exit 1; }
