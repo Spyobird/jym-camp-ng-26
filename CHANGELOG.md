@@ -6,6 +6,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- Rotation length as a Round setting on the setup form, in both modes: 1 to 15 minutes, 5 by default, remembered per mode and fixed for the Round (ticket 49).
 - Devcontainer with Node 24, the Firestore emulator, Docker and Claude Code.
 - Runbook for the registration-day deploy and for deleting photos after camp (ticket 48).
 - Target photos: a Hitman gets a photo with their Target (ticket 47).
@@ -35,6 +36,9 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Changed
 
+- Start refuses a Deathmatch time limit that is not longer than the Rotation length (ticket 49).
+- The Round start messages, the Zone warning and the ceasefire name the Round's Rotation length instead of "5 minutes" (ticket 49).
+- Test checklist lines on waiting for Rotations speak in Rotations, not minutes; one line added for a Round at 5-minute Rotations (ticket 49).
 - A Kill by scan is sent as two messages (ticket 47).
 - Ask again becomes a Remove (ticket 45).
 - Name search needs 3 characters.
