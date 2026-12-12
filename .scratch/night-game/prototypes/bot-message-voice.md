@@ -2,13 +2,15 @@
 
 Draft from the [Bot message voice](../issues/16-bot-message-voice.md) prototype. Names, counts, Zones and the arena are stand-ins. Text in [brackets] is a button under the message.
 
+Revised by the user on 2026-12-11. Where it differs from the spec's Message catalogue, the spec wins; the differences are listed in [Revised Handler voice](../issues/50-revised-handler-voice.md).
+
 ## Joining
 
 **Join prompt** (to: player, after Start)
 
 ```
-🕶 The agency has been expecting you.
-What do they call you around camp? First name and surname initial, like "Sarah T".
+🕶 Good day, 47.
+To get your initialisation out of the way, please provide your first name and surname initial, like "Sarah T".
 ```
 
 **Name already taken** (to: player)
@@ -20,33 +22,33 @@ What do they call you around camp? First name and surname initial, like "Sarah T
 **Joined** (to: player)
 
 ```
-🕶 You're on the books, Ana L.
-Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.
+🕶 Welcome to the ICA, Ana L.
+Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Keep our honour sacred.
 [Show my code]
 ```
 
 **Ask again** (to: player, after a GM presses it)
 
 ```
-🕶 HQ can't read your file. Give me your name again: first name and surname initial.
+🕶 Apologies 47, the ICA can't read your file. Give me your name again: first name and surname initial.
 ```
 
 **Late joiner, Deathmatch** (to: player)
 
 ```
-🕶 You're on the books, Ana L. A Round is already running. Your first Target arrives at the next Rotation.
+🕶 You're on the books, Ana L. A Round is already running. Your first Target will be given at the next Rotation.
 ```
 
 **Late joiner, Battle Royale or Wrap-up** (to: player)
 
 ```
-🕶 You're on the books, Ana L, but this Round is closed to new arrivals. You're in from the next one.
+🕶 You're on the books, Ana L, but this Round is closed to new agents. You'll begin in the next one.
 ```
 
 **Removed from the Roster** (to: player)
 
 ```
-🕶 HQ has pulled your file. If that's a mistake, send /start and give me your name again.
+🕶 47, the ICA has pulled your file. If that's a mistake, send /start and give me your name again.
 ```
 
 ## Round start and Targets
@@ -54,28 +56,30 @@ Sit tight until the Round starts. If someone pulls your sash, tap Show my code a
 **Round start, Deathmatch** (to: everyone, with their first Target)
 
 ```
-🎯 Deathmatch is live. 45 minutes, most Kills wins. Expect a new Target every 5 minutes.
+🎯 Deathmatch is live, 47. I repeat, we are live. 
+45 minutes, most Kills wins. Expect a new Target every 5 minutes.
 Your Target: Ben K
 ```
 
 **Round start, Battle Royale** (to: everyone, with their first Target)
 
 ```
-🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.
+🎯 Battle Royale is live, 47. One life, last one standing wins. 
+New Target every 5 minutes. Zones will close, so pay attention to my warnings.
 Your Target: Ben K
 ```
 
 **Target on a Rotation** (to: every living player, every 5 minutes)
 
 ```
-🎯 New Target
+🎯 47, here is your new target:
 Dee M
 ```
 
 **Kill by scan, with inherited Target** (to: the Hitman who scanned)
 
 ```
-✅ Ben K is down. That's 3.
+✅ Ben K is down. Well done, 47. That's 3.
 🎯 New Target
 Dee M
 ```
@@ -83,14 +87,14 @@ Dee M
 **Inherited Target after an HQ entry** (to: the dead player's current Hitman, who may not be the puller)
 
 ```
-🎯 Your last Target is already down. New Target
+🎯 Your last Target is already down. New Target:
 Dee M
 ```
 
 **Kill recorded at HQ** (to: the puller a GM credited)
 
 ```
-✅ HQ confirms it: Ben K is down. That's 3.
+✅ The ICA has confirmed it: Ben K is down. That's 3. Keep going, 47.
 ```
 
 ## Dying and coming back
@@ -99,33 +103,33 @@ Dee M
 
 ```
 💀 Ana L
-Hold this up for your Hitman's camera. It burns in 2 minutes.
+That's it, 47. Hold this up for your Hitman's camera. It burns in 2 minutes.
 ```
 
 **Death, Deathmatch** (to: the dead player, scan or HQ entry)
 
 ```
-💀 You're down.
-Report to HQ now. Hands off every sash until you're back.
+💀 You're down, 47.
+Report back to HQ now. Hands off every sash until you're back.
 ```
 
 **Death, Battle Royale (NPC)** (to: the dead player, scan or HQ entry)
 
 ```
-💀 You're down.
-Report to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.
+💀 You're down, 47.
+Report back to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.
 ```
 
 **Returned from Jail** (to: Deathmatch player, after a GM taps Returned)
 
 ```
-🕶 You're back on the books. Stay at HQ. Your Target arrives at the next Rotation.
+🕶 Welcome back, 47. Stay at HQ. Your Target arrives at the next Rotation.
 ```
 
 **Revive** (to: player whose death was a mistake)
 
 ```
-🕶 HQ has struck your death from the record. You're alive. Target arrives at the next Rotation.
+🕶 HQ has struck your death from the record. You're alive, 47. Target arrives at the next Rotation.
 ```
 
 **Change puller, Kill taken away** (to: the old puller)
@@ -145,19 +149,19 @@ Report to HQ. You're an NPC for the rest of this Round: sash stays on, and you c
 **Not your Target** (to: Hitman; also an NPC, or your own code)
 
 ```
-❌ No Kill. Ben K is not your Target. Leave them be.
+❌ No Kill. Ben K is a non-target. Leave them be.
 ```
 
 **Not your Target** (to: code's owner)
 
 ```
-❌ That scan didn't count. You're still alive. Move.
+❌ That scan didn't count. You're still alive, 47. Get back to business.
 ```
 
 **Code expired or used** (to: Hitman)
 
 ```
-❌ That code is dead. Have them show a fresh one.
+❌ That code is dead. Have your target show a fresh one.
 ```
 
 **Code expired or used** (to: code's owner)
@@ -170,7 +174,7 @@ Report to HQ. You're an NPC for the rest of this Round: sash stays on, and you c
 **Safe period or Pause** (to: Hitman)
 
 ```
-❌ No Kill. Nobody is fair game right now.
+❌ CEASEFIRE. Stand down for the time being, 47.
 ```
 
 **Safe period or Pause** (to: code's owner)
@@ -206,7 +210,7 @@ Report to HQ. You're an NPC for the rest of this Round: sash stays on, and you c
 **Show my code refused: already dead** (to: dead player or NPC)
 
 ```
-💀 You're already down. Nothing to show.
+💀 You're already down, 47. Nothing to show.
 ```
 
 **Show my code refused: no Round** (to: player)
@@ -226,7 +230,7 @@ Report to HQ. You're an NPC for the rest of this Round: sash stays on, and you c
 **Zone warning** (to: everyone, in the Rotation message)
 
 ```
-⚠️ Field closes in 5 minutes. Get out now.
+⚠️ Field closes in 5 minutes. Begin your evac now, 47.
 🎯 New Target
 Dee M
 ```
@@ -256,13 +260,13 @@ Dee M
 **Pause** (to: everyone)
 
 ```
-⏸ PAUSED. Hold where you are. Nobody is fair game. If your sash was pulled before now, report to HQ.
+⏸ ROUND PAUSE. Hold where you are, 47. Nobody is fair game. If your sash was pulled before now, report to HQ.
 ```
 
 **Resume** (to: everyone, with a fresh Target)
 
 ```
-▶️ Back on.
+▶️ We are live again, 47.
 🎯 New Target
 Dee M
 ```
@@ -270,13 +274,13 @@ Dee M
 **Wrap-up** (to: everyone)
 
 ```
-⏹ Time. Stand down. If your sash was pulled and never scanned, report to HQ now. Results soon.
+⏹ Time's up, 47. Stand down. If your sash was pulled and never scanned, report to HQ now. Results soon.
 ```
 
 **Result, Deathmatch** (to: everyone)
 
 ```
-🏆 Round over.
+🏆 Round over. Here's how you fair against the other agents:
 1. Cal W, 7
 2. Ana L, 5
 3. Dee M, 4

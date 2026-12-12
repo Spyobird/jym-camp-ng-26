@@ -36,7 +36,7 @@ it('Deathmatch stores the length with the time limit, remembers it for the next 
   const o = ok(startDeathmatch(game(), { timeLimitMinutes: 30, rotationMinutes: 3 }, NOW, Math.random));
   expect(o.round!.settings).toEqual({ timeLimitMinutes: 30, rotationMinutes: 3 });
   expect(o.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 30, rotationMinutes: 3 } });
-  expect(o.messages[0].text).toMatch(/^🎯 Deathmatch is live\. 30 minutes, most Kills wins\. Expect a new Target every 3 minutes\.\n/);
+  expect(o.messages[0].text).toMatch(/^🎯 Deathmatch is live, 47\. I repeat, we are live\.\n30 minutes, most Kills wins\. Expect a new Target every 3 minutes\.\n/);
   expect(dueTick(o.round as Round, NOW + 3 * MIN)).toBe(1);
 });
 
@@ -67,7 +67,7 @@ it('Battle Royale names the length in the Round start message, the Zone warning,
   expect(started.round!.settings).toEqual(br({ rotationMinutes: 1 }));
   expect(started.config!.lastSettings).toEqual({ 'Battle Royale': br({ rotationMinutes: 1 }) });
   expect(started.messages[0].text).toMatch(
-    /^⚠️ Field closes in 1 minute\. Get out now\.\n🎯 Battle Royale is live\. One life, last one standing wins\. New Target every 1 minute\. Zones will close, so watch for my warnings\.\n/,
+    /^⚠️ Field closes in 1 minute\. Begin your evac now, 47\.\n🎯 Battle Royale is live, 47\. One life, last one standing wins\.\nNew Target every 1 minute\. Zones will close, so pay attention to my warnings\.\n/,
   );
 
   // Rotation 1 closes the only Zone, so the Safe period starts: one Rotation of ceasefire.

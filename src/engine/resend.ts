@@ -1,4 +1,4 @@
-import { newTarget } from '../bot/messages.ts';
+import { newTargetAlone } from '../bot/messages.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
 import { targetOf } from './ring.ts';
 import type { Game } from './round.ts';
@@ -16,6 +16,6 @@ export function resendTargets(game: Game, waiting: (playerId: string) => boolean
     const owed = (game.participants[id]?.targetSentRotation ?? -1) < round.currentRotation;
     if (!target || !owed || waiting(id) || !player.has(id)) return [];
     const t = player.get(target);
-    return [{ playerId: id, roundId, chatId: player.get(id)!.chatId, text: newTarget(t?.name ?? ''), targetRotation: round.currentRotation, photoEntryId: t?.entryId }];
+    return [{ playerId: id, roundId, chatId: player.get(id)!.chatId, text: newTargetAlone(t?.name ?? ''), targetRotation: round.currentRotation, photoEntryId: t?.entryId }];
   });
 }

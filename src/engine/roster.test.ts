@@ -18,11 +18,11 @@ const game = (over: Partial<Game> = {}): Game => ({
   ],
   ...over,
 });
-const JOINED = "🕶 You're on the books, Ana L.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Die with dignity.";
-const LATE_DM = "🕶 You're on the books, Ana L. A Round is already running. Your first Target arrives at the next Rotation.";
-const LATE_CLOSED = "🕶 You're on the books, Ana L, but this Round is closed to new arrivals. You're in from the next one.";
-const REMOVED = "🕶 HQ has pulled your file. If that's a mistake, send /start and give me your name again.";
-const ASK_AGAIN = "🕶 HQ can't match you to your file. Give me your name again, the way you signed up.";
+const JOINED = "🕶 Welcome to the ICA, Ana L.\nSit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Keep our honour sacred.";
+const LATE_DM = "🕶 You're on the books, Ana L. A Round is already running. Your first Target will be given at the next Rotation.";
+const LATE_CLOSED = "🕶 You're on the books, Ana L, but this Round is closed to new agents. You'll begin in the next one.";
+const REMOVED = "🕶 47, the ICA has pulled your file. If that's a mistake, send /start and give me your name again.";
+const ASK_AGAIN = "🕶 Apologies 47, the ICA can't match you to your file. Give me your name again, the way you signed up.";
 const removedMessage = (id: string, chatId: number) => ({ playerId: id, roundId: 'r1', chatId, text: REMOVED });
 const released = (id: string) => ({ players: { [id]: { onRoster: false, entryId: null } }, namelist: { [`e${id}`]: { claimedBy: null } } });
 
@@ -53,7 +53,7 @@ it('a Deathmatch late joiner is in the ring after the next tick and gets a Targe
   if ('refusal' in outcome) throw new Error(outcome.refusal);
   expect(outcome.round!.ring).toContain('5');
   expect(outcome.participants!['5']).toMatchObject({ state: 'alive' });
-  expect(outcome.messages.find((m) => m.playerId === '5')).toMatchObject({ chatId: 105, text: expect.stringMatching(/^🎯 New Target\n/), targetRotation: 5 });
+  expect(outcome.messages.find((m) => m.playerId === '5')).toMatchObject({ chatId: 105, text: expect.stringMatching(/^🎯 47, here is your new target:\n/), targetRotation: 5 });
 });
 
 it('Remove and Ask again of an In-ring player in a ring of 4 release the claim; the Hitman inherits at once; no death, no Kill', () => {

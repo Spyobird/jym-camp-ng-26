@@ -39,7 +39,7 @@ export function freshRotation(game: Game, writes: Partial<Round>, now: number, r
   const grid = resumeAnchors('In play', round.currentRotation, now);
   const all = { ...writes, state: 'In play' as const, ...grid };
   // rotationStep's guard holds: the stored currentRotation n is below the n + 1 it fires.
-  const step = rotationStep({ ...game, round: { ...round, ...all } }, grid.anchorRotation, rng);
+  const step = rotationStep({ ...game, round: { ...round, ...all } }, grid.anchorRotation, rng, true);
   if ('refusal' in step) return step;
 
   const targeted = new Set(step.messages.map((m) => m.playerId));

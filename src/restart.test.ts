@@ -3,7 +3,7 @@ import { Api } from 'grammy';
 import { driverPass } from './driver.ts';
 import { createSendQueue } from './bot/sendQueue.ts';
 import type { Outbound } from './bot/sendQueue.ts';
-import { newTarget } from './bot/messages.ts';
+import { newTargetAlone } from './bot/messages.ts';
 import { ROTATION_MS } from './engine/clock.ts';
 import { targetOf } from './engine/ring.ts';
 import type { Game, Round } from './engine/round.ts';
@@ -51,7 +51,7 @@ function world() {
 
   // Each living player has exactly one message from `from` on, carrying their current Target.
   async function expectOneCurrentTargetEach(from: number) {
-    const expected = game.round!.ring.map((id) => [Number(id), newTarget(`P${targetOf(game.round!.ring, id)}`)]).sort();
+    const expected = game.round!.ring.map((id) => [Number(id), newTargetAlone(`P${targetOf(game.round!.ring, id)}`)]).sort();
     await vi.waitFor(() => expect(telegram.slice(from).map((m) => [m.chat_id, m.text]).sort()).toEqual(expected));
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(telegram.slice(from)).toHaveLength(ids.length); // nobody twice

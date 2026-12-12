@@ -76,7 +76,7 @@ it('Start: every Roster player In ring, alive with zero Kills, Rotation zero, no
   const name = (id: string) => roster.find((r) => r.id === id)!.name;
   expect(texts(outcome).sort()).toEqual(ring.map((id) => [id, roundStartBattleRoyale(name(targetOf(ring, id)!), 5)]).sort());
   expect(roundStartBattleRoyale('Ben K', 5)).toBe(
-    '🎯 Battle Royale is live. One life, last one standing wins. New Target every 5 minutes. Zones will close, so watch for my warnings.\nYour Target: Ben K',
+    '🎯 Battle Royale is live, 47. One life, last one standing wins.\nNew Target every 5 minutes. Zones will close, so pay attention to my warnings.\nYour Target: Ben K',
   );
   // Refused while a Round is running, Wrap-up included, and with fewer than two on the Roster.
   expect(startBattleRoyale(game({ round: round({ state: 'Wrap-up', wrapUpReason: 'last alive' } as Partial<Round>) }), settings, NOW, Math.random)).toHaveProperty('refusal');
@@ -111,7 +111,7 @@ it('a death that leaves one living player in Playing, Paused or Safe period ente
   const g = game({ round: round({ ring: ['1', '2'] }), participants: two, code });
   const scanned = scan(g, { scannerId: '1', scannerChatId: 101, tapAt: NOW, now: NOW });
   expect(apply(g, scanned).round).toMatchObject({ state: 'Wrap-up', wrapUpReason: 'last alive' });
-  expect(texts(scanned)[0]).toEqual(['2', "💀 You're down.\nReport to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed."]);
+  expect(texts(scanned)[0]).toEqual(['2', "💀 You're down, 47.\nReport back to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed."]);
   // Two still living: play goes on.
   expect(hq(game(), '2').round!.state).toBe('In play');
 });
