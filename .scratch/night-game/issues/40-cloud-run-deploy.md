@@ -66,7 +66,7 @@ Automated:
 
 - [x] Test: a webhook call without the right secret header is rejected and no handler runs; with it, the update is handled.
 - [x] Test: the transport setting picks webhook or polling; webhook mode registers the webhook at startup with the configured URL and secret.
-- [ ] The container builds locally and serves `/admin`, `/board` and the health route.
+- [x] The container builds locally and serves `/admin`, `/board` and the health route.
 
 On the deployed service ([test-checklist.md](../test-checklist.md) section 5). Lines 63, 66 and 68 need only this ticket; lines 64, 65 and 67 need Rounds and the send queue, so run them once [Rotation driver](24-rotation-driver.md) (64), [Target re-send after a restart or failed send](39-target-resend-after-restart.md) (65) and [Set up and start a Deathmatch Round](23-start-deathmatch-round.md) (67) are done:
 
@@ -76,7 +76,7 @@ On the deployed service ([test-checklist.md](../test-checklist.md) section 5). L
 - [ ] Line 64: start a Round and touch nothing for 15 minutes; all three Rotations fire on time.
 - [ ] Line 65 (with [Target re-send](39-target-resend-after-restart.md)): redeploy mid-Round; the next Rotation fires at the original time, no Target message is missed or doubled, the board reconnects by itself, all Kills are still there.
 - [ ] Line 67: the burst script sends 50 messages and all arrive within a few seconds.
-- [ ] Free-tier finding and operator notes recorded on this ticket.
+- [x] Free-tier finding and operator notes recorded on this ticket.
 
 ## Open questions
 
@@ -220,3 +220,28 @@ Console fallback: Firestore, Databases, (default), Firestore Studio (or Data): o
 Optionally scale the service to zero (or delete it: Cloud Run, night-game, Delete) so nothing writes again.
 
 Last: in the Firestore console, check that `photos` is empty (or that the database is gone), and record the date on ticket 48.
+
+2026-12-08: container line ticked, in the devcontainer. `docker build -t night-game .` succeeded (431 MB). Run on the `night-game_default` network next to the emulator with `PORT=8080`, `TRANSPORT=webhook`, no `PUBLIC_BASE_URL` and a fake bot token: `/health` 200 `{"ok":true}`, `/admin` and `/board` 200 with their `/assets/*` files 200, process runs as `node`. Not shown by this run: the 401 on a wrong webhook secret (grammY calls `getMe` before the secret check, and the fake token fails it, so the route answered 200 without running a handler; the 401 is covered by `src/bot/transport.test.ts`).
+
+2026-12-08: free-tier finding (item 7). Looked up by a research subagent from Google's pricing pages, fetched 2026-12-08; usage figures are estimates, nothing was measured.
+
+| Item | Free tier (source) | Estimated usage | Fits |
+| --- | --- | --- | --- |
+| Cloud Run CPU, instance-based billing (`--no-cpu-throttling`) | 240,000 vCPU-s a month per billing account, about 66.7 instance-hours at 1 vCPU; us-west1 is Tier 1 ([run/pricing](https://cloud.google.com/run/pricing)) | about 26 h a month: night 6 h, three 2 h tests, registration day 4 h, wake-ups | yes |
+| Cloud Run memory | 450,000 GiB-s a month (same page) | about 46,800 GiB-s at 512 MiB | yes |
+| Cloud Run outbound data | 1 GiB a month free, North America only, then about $0.12/GiB (same page; [vpc/network-pricing](https://cloud.google.com/vpc/network-pricing)) | 1 to 4 GiB: the board and panel polls resend full JSON every 3 s | slightly over, under about $0.40 |
+| Firestore reads | 50,000 a day, then $0.03 per 100,000 in us-west1 ([firestore/pricing](https://cloud.google.com/firestore/pricing), [quotas](https://firebase.google.com/docs/firestore/quotas)) | 40k to 130k on the night: polls cost none (cache), but each command re-reads the whole Game in its transaction, 100 to 200 documents | may go over by about $0.03 |
+| Firestore writes | 20,000 a day | about 5,000 on the night | yes |
+| Firestore storage | 1 GiB; documents up to 1 MiB | about 5 MB of photos | yes |
+| Cloud Build | 2,500 build-minutes a month ([build/pricing](https://cloud.google.com/build/pricing)) | 30 to 120 minutes | yes |
+| Artifact Registry | 0.5 GiB-month, then about $0.10 per GiB-month ([artifact-registry/pricing](https://cloud.google.com/artifact-registry/pricing)) | 1 to 3 GiB once old images pile up | slightly over, under about $0.30 a month |
+| Secret Manager | 6 active versions, 10,000 accesses a month ([secret-manager/pricing](https://cloud.google.com/secret-manager/pricing)) | 3 versions, a few hundred accesses | yes |
+
+Conclusion: inside the free tier or about $0 to $1 in total, provided minimum instances go back to 0 after each use. The cost risk is an instance that never stops: about $1.64 a day once the free hours are used (about 2.8 days), about $45 for a whole month. Two causes: forgetting to set minimum instances back to 0, and a board or admin tab left open, whose 3-second polls keep the instance alive even at minimum 0 (with instance-based billing an instance is billed until 15 minutes after its last request, [billing settings](https://docs.cloud.google.com/run/docs/configuring/billing-settings)). Operator note to add to the above: close every board and admin tab after a test or the night. The free tier is shared across the billing account.
+
+Not confirmed: that the database created by the runbook is Standard edition (the pricing page covers only that); that `--source` builds run on the free-tier machine type; the outbound rate for us-west1 and for users outside North America.
+
+2026-12-08: runbook commands checked against `gcloud` 594.0.1 (the emulator container's copy), by `--help` only: nothing was run against a project and no login was made. Every command in the runbook, the registration-day addition and the after-camp addition exists, with every flag used: `run deploy` (`--source`, `--allow-unauthenticated`, `--min-instances`, `--max-instances`, `--no-cpu-throttling`, `--set-env-vars`, `--set-secrets`), `run services update` (`--min-instances`, `--update-env-vars`), `run services describe`, `run services logs read --limit`, `firestore databases create --location --type=firestore-native` (the edition defaults to standard, the one the free-tier figures cover), `firestore bulk-delete --collection-ids`, `firestore operations list`, `firestore databases delete --database`, `secrets create --data-file`, `secrets add-iam-policy-binding`, `projects describe`, `projects add-iam-policy-binding`, `services enable`, `auth login`, `auth application-default login`. Still unverified: what each does on a real project, and the console menu names.
+
+One note on the after-camp step: `--collection-ids` takes collection group IDs, so `photos`, `namelist` and `players` are deleted wherever collections of those names sit. The Rounds' subcollections (`participants`, `deaths`) are not touched by those two commands; they hold Telegram user IDs, not names or photos. Delete the whole database if those should go too.
+
