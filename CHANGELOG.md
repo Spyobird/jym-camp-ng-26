@@ -6,6 +6,8 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- Top ring in Deathmatch: the players with the most Kills hunt each other, with ADR 0005 (ticket 49).
+- A permanent Show my code button below the text box (ticket 50).
 - Devcontainer with Node 24, the Firestore emulator, Docker and Claude Code.
 - Runbook for the registration-day deploy and for deleting photos after camp (ticket 48).
 - Target photos: a Hitman gets a photo with their Target (ticket 47).

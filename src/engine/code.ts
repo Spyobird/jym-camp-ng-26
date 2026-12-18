@@ -7,7 +7,7 @@ import {
   codeRefusedWaiting,
   showMyCodeCaption,
 } from '../bot/messages.ts';
-import { hitmanOf } from './ring.ts';
+import { hitmanOf, loopOf } from './ring.ts';
 import type { Game, Outcome } from './round.ts';
 
 // Show my code: the first refusal that fits, else mint a live code for the mint-time Hitman and send its QR.
@@ -27,7 +27,7 @@ export function showMyCode(game: Game, playerId: string, token: string, now: num
   const roundId = game.config!.currentRoundId!;
   return {
     roundId,
-    code: { token, owner: playerId, hitman: hitmanOf(round.ring, playerId) ?? '', round: roundId, mintedAt: now, state: 'live' },
+    code: { token, owner: playerId, hitman: hitmanOf(loopOf(round, playerId), playerId) ?? '', round: roundId, mintedAt: now, state: 'live' },
     messages: [
       { playerId, roundId, chatId: player.chatId, text: showMyCodeCaption(player.name), qr: `https://t.me/${botUsername}?start=${token}` },
     ],

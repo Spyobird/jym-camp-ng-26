@@ -28,7 +28,7 @@ export function removePlayer(game: Game, playerId: string, now: number, asked = 
   const outcome = { roundId, players: { [playerId]: { onRoster: false, entryId: null } }, namelist, participants, messages };
   if (!round?.ring.includes(playerId)) return stopAtLastAlive(game, outcome, now); // a Waiting player was living too
 
-  const { ring, messages: inherited } = repairRing(game, playerId, participants);
+  const { round: ringWrite, messages: inherited } = repairRing(game, playerId, participants);
   messages.push(...inherited);
-  return stopAtLastAlive(game, { ...outcome, round: { ring } }, now);
+  return stopAtLastAlive(game, { ...outcome, round: ringWrite }, now);
 }

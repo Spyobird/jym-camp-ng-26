@@ -1,6 +1,6 @@
-import { GrammyError, InlineKeyboard, InputFile } from 'grammy';
+import { GrammyError, InlineKeyboard, InputFile, Keyboard } from 'grammy';
 import type { Api } from 'grammy';
-import type { InlineKeyboardMarkup } from 'grammy/types';
+import type { InlineKeyboardMarkup, ReplyKeyboardMarkup } from 'grammy/types';
 import { qrPng } from './qr.ts';
 import { resendTargets } from '../engine/resend.ts';
 import type { Game } from '../engine/round.ts';
@@ -8,9 +8,13 @@ import type { Entry } from '../store/namelist.ts';
 import type { Photos } from '../store/photos.ts';
 
 export const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code');
+// The permanent button below the text box: a tap posts the label, which the bot hears as /code. It goes on every message
+// without an inline keyboard, as a message carries one reply_markup; Telegram keeps it once shown.
+export const showMyCodeLabel = '💀 Show my code';
+export const showMyCodeKeyboard = new Keyboard().text(showMyCodeLabel).persistent().resized();
 
 // One message to one player in a Round. targetRotation: the Rotation of the Target it carries, if it carries one.
-// qr: text to send as a QR code photo, with text as its caption. showMyCode: add the [Show my code] button.
+// qr: text to send as a QR code photo, with text as its caption. showMyCode: add the [Show my code] button (else the keyboard).
 // textIfHeld: sent, without the Target, instead of a held Target message (a Rotation message keeps its Zone lines).
 // photoEntryId: the Namelist entry whose registration photo it carries, if it has one (the Target's).
 export type Outbound = {
@@ -60,7 +64,7 @@ export type PhotoPath = Pick<Photos, 'get' | 'setFileId' | 'clearFileId'> & { en
 // failure is thrown, for the caller's rules.
 export function photoSender(photos?: PhotoPath) {
   const uploaded = new Map<string, string>(); // entryId/photoAt -> file_id
-  return async (api: Api, chatId: number, text: string, entryId?: string, other: { reply_markup?: InlineKeyboardMarkup } = {}, signal?: Signal) => {
+  return async (api: Api, chatId: number, text: string, entryId?: string, other: { reply_markup?: InlineKeyboardMarkup | ReplyKeyboardMarkup } = {}, signal?: Signal) => {
     if (entryId) await photos?.ready;
     const entry = entryId && text.length <= MAX_CAPTION ? photos?.entry(entryId) : undefined;
     if (photos && entryId && entry?.photoAt) {
@@ -158,8 +162,8 @@ export function createSendQueue(
     }
     try {
       const signal = AbortSignal.timeout(SEND_TIMEOUT_MS) as Signal;
-      if (m.qr) await api.sendPhoto(m.chatId, new InputFile(qrPng(m.qr), 'code.png'), { caption: m.text, protect_content: true }, signal);
-      else await sendText(api, m.chatId, m.text, m.photoEntryId, m.showMyCode ? { reply_markup: showMyCodeButton } : {}, signal);
+      if (m.qr) await api.sendPhoto(m.chatId, new InputFile(qrPng(m.qr), 'code.png'), { caption: m.text, protect_content: true, reply_markup: showMyCodeKeyboard }, signal);
+      else await sendText(api, m.chatId, m.text, m.photoEntryId, { reply_markup: m.showMyCode ? showMyCodeButton : showMyCodeKeyboard }, signal);
     } catch (err) {
       const retryAfter = err instanceof GrammyError ? err.parameters.retry_after : undefined;
       if (retryAfter !== undefined) {

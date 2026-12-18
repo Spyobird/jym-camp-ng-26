@@ -1,7 +1,7 @@
 import type { Outbound } from '../bot/sendQueue.ts';
 import { death, inheritedTarget } from '../bot/messages.ts';
-import { removeFromRing, updateRecentHitmen } from './ring.ts';
-import type { Death, Game, Outcome, Participant } from './round.ts';
+import { loopOf, removeFromRing, updateRecentHitmen } from './ring.ts';
+import type { Death, Game, Outcome, Participant, Round } from './round.ts';
 
 export type DeathRecorded = Exclude<Outcome, { refusal: string }> & {
   kills?: number; // the puller's new Kill count
@@ -40,13 +40,13 @@ export function recordDeath(
     if (game.participants[pullerId]) participants[pullerId] = { kills }; // a puller Not in this Round does not become a participant
   }
 
-  const { ring, messages: inherited, ...repair } = repairRing(game, playerId, participants, source === 'scan' ? pullerId : null);
+  const { round: ringWrite, messages: inherited, ...repair } = repairRing(game, playerId, participants, source === 'scan' ? pullerId : null);
   const player = game.roster.find((p) => p.id === playerId);
   const messages: Outbound[] = player ? [{ playerId, roundId, chatId: player.chatId, text: death(round.mode) }] : [];
 
   return {
     roundId,
-    round: { ring },
+    round: ringWrite,
     participants,
     deaths: { [`${playerId}-${at}`]: { playerId, pullerId, source, recordedAt: at, rotation: round.currentRotation } },
     messages: [...messages, ...inherited],
@@ -55,13 +55,17 @@ export function recordDeath(
   };
 }
 
-// The ring repair at a death or a Remove: the player's Hitman inherits their Target, writing into participants. In play the
+// The ring repair at a death or a Remove, within the player's loop: the player's Hitman inherits their Target, writing into
+// participants; round is the ring write (topCount lowered when a Top ring player leaves). In play the
 // Hitman is told (unless toldElsewhere: a scanner gets it as New Target after their Kill message) and owed it until delivered: their
 // targetSentRotation already holds this Rotation, so it drops below it for resendTargets.
 export function repairRing(game: Game, playerId: string, participants: Record<string, Partial<Participant>>, toldElsewhere: string | null = null) {
   const round = game.round!;
   const rotation = round.currentRotation;
-  const { ring, hitmanId, inheritedTargetId } = removeFromRing(round.ring, playerId);
+  const { hitmanId, inheritedTargetId } = removeFromRing(loopOf(round, playerId), playerId);
+  const write: Partial<Round> = { ring: round.ring.filter((id) => id !== playerId) };
+  const i = round.ring.indexOf(playerId);
+  if (i !== -1 && i < (round.topCount ?? 0)) write.topCount = round.topCount! - 1;
   const messages: Outbound[] = [];
   if (hitmanId && inheritedTargetId) {
     const recentHitmen = updateRecentHitmen(game.participants[inheritedTargetId]?.recentHitmen ?? [], hitmanId, rotation, rotation);
@@ -76,5 +80,5 @@ export function repairRing(game: Game, playerId: string, participants: Record<st
       }
     }
   }
-  return { ring, hitmanId, inheritedTargetId, messages };
+  return { round: write, hitmanId, inheritedTargetId, messages };
 }

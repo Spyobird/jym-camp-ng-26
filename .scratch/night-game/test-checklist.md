@@ -33,6 +33,7 @@ If the scan fails here, the Mini App scanner has to be built.
 Start a Deathmatch with A, B and C.
 
 - [ ] Round starts → each player gets one Target, never themselves; the TV board shows the timer and count alive.
+- [ ] On the Android phone and an iPhone, after the Round start → a "💀 Show my code" button sits below the text box; close the chat and reopen it → still there; tap it → the code arrives.
 - [ ] Wait 5 minutes → everyone gets a new Target, with the Target's photo; a player whose Target has no photo (C) gets the name only.
 - [ ] GM retakes a player's photo mid-Round → nobody is messaged; their Hitman's next Target message shows the new photo.
 - [ ] A's Target shows their code, A scans it → A gets two messages, the Kill with the right count, then the new Target with its photo; the board's Kills go up; the board does not name the victim.

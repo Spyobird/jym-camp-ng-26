@@ -20,6 +20,9 @@ _Avoid_: Tag, elimination
 The global five-minute tick on which targets are reassigned.
 _Avoid_: Round (a Round is one whole game)
 
+**Top ring**:
+The loop of the players with the most Kills in a Deathmatch Round, who hunt only each other, re-picked at every Rotation.
+
 **HQ**:
 A staffed safe zone where every dead player reports, where a GM records a death that was not scanned, and where a Deathmatch player returns from Jail.
 

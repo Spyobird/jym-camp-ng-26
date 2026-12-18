@@ -19,11 +19,11 @@ type Round = { mode: string; state: string; currentRotation: number; nextRotatio
 type ZoneRow = { name: string; closesOnRotation: number; warned: number | null; closed: number | null };
 type ResultLine = { playerId: string; name: string; kills: number; position: number };
 type Zone = { name: string; closesOnRotation: number };
-type StartBody = { mode: string; timeLimitMinutes?: number; zones?: Zone[]; arenaTriggerCount?: number; arenaName?: string };
+type StartBody = { mode: string; timeLimitMinutes?: number; topRingSize?: number; topRingSplitAt?: number; zones?: Zone[]; arenaTriggerCount?: number; arenaName?: string };
 type PanelData = State & {
   round?: Round;
   controls: string[];
-  lastSettings: { Deathmatch?: { timeLimitMinutes: number }; 'Battle Royale'?: { zones: Zone[]; arenaTriggerCount: number; arenaName: string } };
+  lastSettings: { Deathmatch?: { timeLimitMinutes: number; topRingSize?: number; topRingSplitAt?: number }; 'Battle Royale'?: { zones: Zone[]; arenaTriggerCount: number; arenaName: string } };
   lastResult?: ResultLine[] | { winner: string | null }; // Battle Royale: the winner's name, null for no winner
   namelist: Entry[];
 };
@@ -709,7 +709,7 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
         setConfirming(
           br
             ? { mode, zones, arenaTriggerCount: Number(form.get('arenaTriggerCount')), arenaName: String(form.get('arenaName')) }
-            : { mode, timeLimitMinutes: Number(form.get('timeLimit')) },
+            : { mode, timeLimitMinutes: Number(form.get('timeLimit')), topRingSize: Number(form.get('topRingSize')), topRingSplitAt: Number(form.get('topRingSplitAt')) },
         );
       }}
     >
@@ -750,10 +750,20 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
           </label>
         </>
       ) : (
-        <label>
-          Time limit (minutes)
-          <input name="timeLimit" type="number" min={1} step={1} defaultValue={last.Deathmatch?.timeLimitMinutes} required />
-        </label>
+        <>
+          <label>
+            Time limit (minutes)
+            <input name="timeLimit" type="number" min={1} step={1} defaultValue={last.Deathmatch?.timeLimitMinutes} required />
+          </label>
+          <label>
+            Top ring size (0 is off)
+            <input name="topRingSize" type="number" min={0} step={1} defaultValue={last.Deathmatch?.topRingSize ?? 10} required />
+          </label>
+          <label>
+            Split the Top ring off from (players in the ring)
+            <input name="topRingSplitAt" type="number" min={0} step={1} defaultValue={last.Deathmatch?.topRingSplitAt ?? 20} required />
+          </label>
+        </>
       )}
       {confirming === undefined ? (
         <button>Start Round</button>

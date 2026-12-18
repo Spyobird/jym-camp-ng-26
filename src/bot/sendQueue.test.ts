@@ -9,6 +9,8 @@ import type { Game, Round } from '../engine/round.ts';
 
 afterEach(() => vi.useRealTimers());
 
+const KEYBOARD = { keyboard: [[{ text: '💀 Show my code' }]], is_persistent: true, resize_keyboard: true };
+
 it('waits retry_after on a 429, then delivers and records targetSentRotation 0 for a Round start message only', async () => {
   vi.useFakeTimers();
   const api = new Api('123:test');
@@ -32,9 +34,9 @@ it('waits retry_after on a 429, then delivers and records targetSentRotation 0 f
   await vi.advanceTimersByTimeAsync(1000);
   expect(sent.map((s) => s.at - t0)).toEqual([0, 3000, 3040]); // the retry after 3 s, then the next one paced
   expect(sent.map((s) => s.payload)).toEqual([
-    { chat_id: 101, text: start.text },
-    { chat_id: 101, text: start.text },
-    { chat_id: 102, text: notice.text },
+    { chat_id: 101, text: start.text, reply_markup: KEYBOARD },
+    { chat_id: 101, text: start.text, reply_markup: KEYBOARD },
+    { chat_id: 102, text: notice.text, reply_markup: KEYBOARD },
   ]);
   expect(recorded).toEqual([start]);
 });
@@ -49,7 +51,7 @@ it('sends a message with a qr as a protected PNG photo captioned with its text',
   const caption = "💀 Ben K\nHold this up for your Hitman's camera. It burns in 2 minutes.";
   createSendQueue(api, async () => {}).send([{ playerId: '2', roundId: 'r1', chatId: 102, text: caption, qr: 'https://t.me/night_game_bot?start=abc' }]);
   await vi.waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]).toMatchObject({ method: 'sendPhoto', payload: { chat_id: 102, caption, protect_content: true, photo: expect.any(InputFile) } });
+  expect(sent[0]).toMatchObject({ method: 'sendPhoto', payload: { chat_id: 102, caption, protect_content: true, photo: expect.any(InputFile), reply_markup: KEYBOARD } });
   expect(qrPng('x').subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 });
 
@@ -90,7 +92,7 @@ it('a held Rotation message with Zone lines still sends its Zone lines, as text:
   createSendQueue(api, async (m) => recorded.push(m), async () => true, undefined, sendText).send([
     { playerId: '1', roundId: 'r1', chatId: 101, text: `${zone}\n${newTarget('Ben K')}`, targetRotation: 2, textIfHeld: zone, photoEntryId: 'e2' },
   ]);
-  await vi.waitFor(() => expect(calls).toEqual([{ method: 'sendMessage', payload: { chat_id: 101, text: zone } }]));
+  await vi.waitFor(() => expect(calls).toEqual([{ method: 'sendMessage', payload: { chat_id: 101, text: zone, reply_markup: KEYBOARD } }]));
   expect(recorded).toEqual([]);
 });
 
@@ -319,7 +321,24 @@ it('an entry with a file_id: sendPhoto with that file_id, the text as caption, p
   const { photos } = memoryPhotos({ e2: { photoAt: 1, photoFileId: 'ben' } });
   createSendQueue(api, async () => {}, undefined, undefined, photoSender(photos)).send([BEN]);
   await vi.waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls[0]).toEqual({ method: 'sendPhoto', payload: { chat_id: 101, photo: 'ben', caption: newTarget('Ben K'), protect_content: true } });
+  expect(calls[0]).toEqual({ method: 'sendPhoto', payload: { chat_id: 101, photo: 'ben', caption: newTarget('Ben K'), protect_content: true, reply_markup: KEYBOARD } });
+});
+
+it('the Show my code keyboard goes on a plain message and a Target photo; a message with [Show my code] carries that button only', async () => {
+  const { api, calls } = photoApi();
+  const { photos } = memoryPhotos({ e2: { photoAt: 1, photoFileId: 'ben' } });
+  const burned = '❌ Your code burned out. Tap Show my code again.';
+  createSendQueue(api, async () => {}, undefined, undefined, photoSender(photos)).send([
+    { playerId: '2', roundId: 'r1', chatId: 102, text: '⏸ PAUSED.' },
+    BEN,
+    { playerId: '2', roundId: 'r1', chatId: 102, text: burned, showMyCode: true },
+  ]);
+  await vi.waitFor(() => expect(calls).toHaveLength(3));
+  expect(calls.map((c) => [c.method, c.payload.reply_markup])).toEqual([
+    ['sendMessage', KEYBOARD],
+    ['sendPhoto', KEYBOARD],
+    ['sendMessage', { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] }],
+  ]);
 });
 
 it('a photo with no file_id is uploaded once and the largest size stored; a second send right after reuses it', async () => {

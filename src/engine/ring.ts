@@ -45,8 +45,30 @@ export function reshuffle(players: Ring, previousTargets: Readonly<Record<string
     const ring = shuffle(players, rng);
     if (keeps(ring, previousTargets) === 0) return ring;
   }
-  // Unreachable for previous Targets taken from one ring: with 4+ players each forbids one successor and one predecessor, so a zero-keep order exists.
+  // Unreachable for previous Targets taken from the ring's loops: with 4+ players each forbids one successor and one predecessor, so a zero-keep order exists.
   throw new Error(`reshuffle: no zero-keep order found in ${MAX_DRAWS} draws`);
+}
+
+// The loop a player is in. A Deathmatch Round with the Top ring split holds it as the first topCount ids of round.ring, the
+// rest loop after it; with no topCount the ring is one loop. A player not in the ring gets the rest loop, where they have no Target.
+export function loopOf({ ring, topCount = 0 }: { ring: Ring; topCount?: number }, playerId: string): Ring {
+  const i = ring.indexOf(playerId);
+  return i !== -1 && i < topCount ? ring.slice(0, topCount) : ring.slice(topCount);
+}
+
+// The Rotation's draw. With topRingSize above 0 and at least splitAt players, the topRingSize players with the most Kills (ties
+// drawn at random) form the Top ring and the rest a second loop, each reshuffled on its own; otherwise one loop, topCount 0.
+export function drawRing(
+  players: Ring,
+  kills: (playerId: string) => number,
+  { topRingSize = 0, topRingSplitAt = 0 }: { topRingSize?: number; topRingSplitAt?: number },
+  previousTargets: Readonly<Record<string, string>>,
+  rng: () => number,
+): { ring: string[]; topCount: number } {
+  if (topRingSize === 0 || players.length < topRingSplitAt) return { ring: reshuffle(players, previousTargets, rng), topCount: 0 };
+  const ranked = shuffle(players, rng).sort((a, b) => kills(b) - kills(a)); // sort is stable: the shuffle breaks ties
+  const top = reshuffle(ranked.slice(0, topRingSize), previousTargets, rng);
+  return { ring: [...top, ...reshuffle(ranked.slice(topRingSize), previousTargets, rng)], topCount: top.length };
 }
 
 export function removeFromRing(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hitmanOf, newAssignments, removeFromRing, reshuffle, targetOf, updateRecentHitmen } from './ring.ts';
+import { drawRing, hitmanOf, loopOf, newAssignments, removeFromRing, reshuffle, targetOf, updateRecentHitmen } from './ring.ts';
 import type { Ring } from './ring.ts';
 
 // mulberry32: a small seeded rng in [0, 1).
@@ -91,6 +91,66 @@ describe('reshuffle', () => {
       targetsOfP1.add(targetOf(ring, 'p1')!);
     }
     expect(targetsOfP1).toEqual(new Set(['p0', 'p2', 'p3', 'p4']));
+  });
+});
+
+describe('drawRing and loopOf (the Top ring)', () => {
+  const topRing = { topRingSize: 10, topRingSplitAt: 20 };
+  // Each player's Target within their own loop.
+  const loopTargets = (drawn: { ring: string[]; topCount: number }) =>
+    Object.fromEntries(drawn.ring.map((id) => [id, targetOf(loopOf(drawn, id), id)!]));
+
+  it('25 players, size 10, threshold 20: the ten highest by Kills form one closed loop, the other fifteen another; nobody keeps their Target', () => {
+    const rng = seeded(7);
+    let previous: Record<string, string> = {};
+    for (let i = 0; i < 50; i++) {
+      const kills = Object.fromEntries(reshuffle(ids(25), {}, rng).map((id, i) => [id, i])); // distinct counts, in a random order
+      const drawn = drawRing(ids(25), (id) => kills[id], topRing, previous, rng);
+      const byKills = [...ids(25)].sort((a, b) => kills[b] - kills[a]);
+      expect(drawn.topCount).toBe(10);
+      expect([...drawn.ring.slice(0, 10)].sort()).toEqual(byKills.slice(0, 10).sort());
+      expect([...drawn.ring.slice(10)].sort()).toEqual(byKills.slice(10).sort());
+      const top = new Set(drawn.ring.slice(0, 10));
+      for (const id of drawn.ring) {
+        // Following Targets from any player visits their whole loop and returns.
+        const loop = new Set<string>();
+        for (let at = id; !loop.has(at); at = loopTargets(drawn)[at]) loop.add(at);
+        expect(loop).toEqual(top.has(id) ? top : new Set(drawn.ring.slice(10)));
+      }
+      expect(Object.keys(previous).filter((id) => previous[id] === loopTargets(drawn)[id])).toEqual([]);
+      previous = loopTargets(drawn);
+    }
+  });
+
+  it('a tie across the cut-off: every clear leader is in, the rest of the places only from the tied; different seeds pick differently', () => {
+    // p0-p7 lead with 5 Kills; p8-p13 are tied on 3 for the last two places; p14-p24 have none.
+    const kills = (id: string) => (Number(id.slice(1)) < 8 ? 5 : Number(id.slice(1)) < 14 ? 3 : 0);
+    const picked = (seed: number) => {
+      const top = drawRing(ids(25), kills, topRing, {}, seeded(seed)).ring.slice(0, 10);
+      expect(top.filter((id) => kills(id) === 5)).toHaveLength(8);
+      expect(top.filter((id) => kills(id) === 3)).toHaveLength(2);
+      return top.filter((id) => kills(id) === 3).sort().join(',');
+    };
+    expect(picked(8)).not.toBe(picked(9));
+  });
+
+  it('below the threshold, or with size 0, the draw is one loop', () => {
+    const rng = seeded(10);
+    for (const [players, settings] of [[ids(19), topRing], [ids(25), { topRingSize: 0, topRingSplitAt: 20 }], [ids(25), {}]] as const) {
+      const drawn = drawRing(players, () => 0, settings, {}, rng);
+      expect(drawn.topCount).toBe(0);
+      const loop = new Set<string>();
+      for (let at = players[0]; !loop.has(at); at = targetOf(drawn.ring, at)!) loop.add(at);
+      expect(loop.size).toBe(players.length);
+    }
+  });
+
+  it('loopOf: the Top ring is the first topCount ids, the rest loop the others; no topCount is one loop', () => {
+    const round = { ring: ['a', 'b', 'c', 'd', 'e'], topCount: 2 };
+    expect(loopOf(round, 'b')).toEqual(['a', 'b']);
+    expect(loopOf(round, 'c')).toEqual(['c', 'd', 'e']);
+    expect(loopOf({ ring: ['a', 'b', 'c'] }, 'a')).toEqual(['a', 'b', 'c']);
+    expect(targetOf(loopOf(round, 'z'), 'z')).toBeUndefined();
   });
 });
 

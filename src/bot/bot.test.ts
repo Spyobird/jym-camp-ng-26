@@ -84,6 +84,7 @@ function testBot(world = memoryWorld(), rounds = memoryRounds(world).rounds, fai
 
 const reply = (chat_id: number, text: string, reply_markup?: unknown) => [{ method: 'sendMessage', payload: reply_markup ? { chat_id, text, reply_markup } : { chat_id, text } }];
 const answered = { method: 'answerCallbackQuery', payload: { callback_query_id: 'cb1' } };
+const KEYBOARD = { keyboard: [[{ text: '💀 Show my code' }]], is_persistent: true, resize_keyboard: true };
 const isThisYou = (chatId: number, name: string, id: string) =>
   reply(chatId, `🕶 Is this you?\n${name}`, { inline_keyboard: [[{ text: 'Yes', callback_data: `yes:${id}` }, { text: 'No', callback_data: 'no' }]] });
 
@@ -146,13 +147,14 @@ it('only claimed matches → Already claimed and each is flagged; a claimed entr
   expect(world.entries.e1.claimFlags).toHaveLength(2); // "jo" flagged nothing
 });
 
-it('Show my code before any Round answers the button and refuses with the Roster name; /code does the same', async () => {
+it('Show my code before any Round answers the button and refuses with the Roster name, with the keyboard; /code and the keyboard tap do the same', async () => {
   const world = memoryWorld(['Ana L']);
   const send = testBot(world, memoryRounds(world).rounds);
   await send(42, '[yes:e1]');
   const noRound = "🕶 No Round is running. You're on the books as Ana L.";
-  expect(await send(42, '[Show my code]')).toEqual([answered, ...reply(42, noRound)]);
-  expect(await send(42, '/code')).toEqual(reply(42, noRound));
+  expect(await send(42, '[Show my code]')).toEqual([answered, ...reply(42, noRound, KEYBOARD)]);
+  expect(await send(42, '/code')).toEqual(reply(42, noRound, KEYBOARD));
+  expect(await send(42, '💀 Show my code')).toEqual(reply(42, noRound, KEYBOARD));
 });
 
 it('Show my code in play mints a code with a 22-character base64url token and sends nothing directly (the queue sends the photo)', async () => {
@@ -178,6 +180,31 @@ it('Show my code in play mints a code with a 22-character base64url token and se
   expect(outcomes).toHaveLength(2);
   await send(42, '/code', now - 110);
   expect(outcomes).toHaveLength(3);
+});
+
+it('the keyboard tap in play mints a code as /code does; one more than 2 minutes old mints nothing and gets no reply', async () => {
+  const world = memoryWorld(['Ana L']);
+  const state = {
+    config: { currentRoundId: 'r1' },
+    round: { mode: 'Deathmatch', state: 'In play', ring: ['1', '42'] } as Game['round'],
+    participants: {},
+  };
+  const { outcomes, rounds } = memoryRounds(world, state);
+  const send = testBot(world, rounds);
+  await send(42, '[yes:e1]');
+  expect(await send(42, '💀 Show my code')).toEqual([]);
+  const token = 'code' in outcomes[0] ? outcomes[0].code!.token : '';
+  expect(outcomes[0]).toMatchObject({ code: { owner: '42', hitman: '1', round: 'r1', state: 'live' }, messages: [{ qr: `https://t.me/night_game_bot?start=${token}` }] });
+  const now = Math.floor(Date.now() / 1000);
+  expect(await send(42, '💀 Show my code', now - 121)).toEqual([]);
+  expect(outcomes).toHaveLength(1);
+});
+
+it('the keyboard label from an account not on the Roster is not a name search: no reply', async () => {
+  const world = memoryWorld(['Ana L']);
+  const { outcomes, rounds } = memoryRounds(world);
+  expect(await testBot(world, rounds)(7, '💀 Show my code')).toEqual([]);
+  expect(outcomes).toEqual([{ refusal: '' }]); // handled as Show my code, which is not offered off the Roster
 });
 
 it('/start <token> is a scan from anyone: the code is looked up by the token, the tap time is the message date, nothing is sent directly', async () => {

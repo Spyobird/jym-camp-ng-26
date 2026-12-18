@@ -293,6 +293,10 @@ it('Start Round starts a Deathmatch at Rotation 0 and messages every Roster play
     lastSettings: { Deathmatch: { timeLimitMinutes: 45 } },
   });
   expect(after.controls).not.toContain('Start Round');
+  // The Top ring settings default to 10 from 20 players; three players are one loop.
+  expect(game.round!.settings).toEqual({ timeLimitMinutes: 45, topRingSize: 10, topRingSplitAt: 20 });
+  expect(game.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 45, topRingSize: 10, topRingSplitAt: 20 } });
+  expect(game.round!.topCount).toBe(0);
   expect(outbound.map((m) => m.playerId).sort()).toEqual(['42', '7', '9']);
   for (const m of outbound) expect(targetOf(game.round!.ring, m.playerId)).not.toBe(m.playerId);
 
@@ -301,6 +305,17 @@ it('Start Round starts a Deathmatch at Rotation 0 and messages every Roster play
     body: { error: 'A Round is already running (In play). Start is refused until its result is confirmed.' },
   });
   expect(outbound).toHaveLength(3);
+});
+
+it('Start Round stores the Top ring settings given in the Round and in lastSettings; a size of 1 is refused', async () => {
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }] };
+  expect(await post('/api/admin/start-round', { timeLimitMinutes: 30, topRingSize: 1, topRingSplitAt: 20 })).toEqual({
+    status: 409,
+    body: { error: 'The Top ring size must be 0 (off) or a whole number of 2 or more.' },
+  });
+  expect(await post('/api/admin/start-round', { timeLimitMinutes: 30, topRingSize: 4, topRingSplitAt: 8 })).toEqual({ status: 200, body: { ok: true } });
+  expect(game.round!.settings).toEqual({ timeLimitMinutes: 30, topRingSize: 4, topRingSplitAt: 8 });
+  expect(game.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 30, topRingSize: 4, topRingSplitAt: 8 } });
 });
 
 it('/api/board is open, served from the cache: mode, timer end, Round end, Top Kills and the server time', async () => {

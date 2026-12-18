@@ -70,7 +70,7 @@ A **Round** is one whole game in one mode, with settings fixed at Start:
 
 | Mode | Settings |
 | --- | --- |
-| Deathmatch | Time limit. |
+| Deathmatch | Time limit; Top ring size (default 10, 0 is off) and split threshold (default 20), see Ring rules, Top ring. |
 | Battle Royale | Ordered Zone list, each Zone with the Rotation number it closes on; the living count that triggers the Final arena; the Final arena's name. No time limit. |
 
 The Rotation length is five minutes in both modes and is not a setting. The setup form is prefilled with the settings of the last Round of the same mode.
@@ -139,6 +139,8 @@ The **ring** is a cyclic order of all players In ring. Each player's **Target** 
 - A ring of two makes the two players each other's Target and Hitman. This is the only case in which two players hunt each other.
 - In phases without Targets (Paused, Safe period, Final arena, Wrap-up) the ring's membership is still kept up to date, but nobody holds a Target.
 
+In a Deathmatch Round with the **Top ring** on, the ring is two separate loops from each Rotation that splits it: the Top ring and the rest. Each player's Target and Hitman are the next and previous player in their own loop, and the rules above hold in each loop on its own (see Ring rules, Top ring). Battle Royale always has one loop.
+
 The engine keeps an **assignment history**: every Hitman-to-Target assignment with the Rotation number it belongs to and when it started and ended, including assignments made mid-Rotation by inheritance. HQ entry uses it to list a dead player's recent Hitmen.
 
 ### Rotation
@@ -184,7 +186,7 @@ Fixed at Confirm result:
 1. A GM picks the mode and fills its settings (see Domain model, Round).
 2. Start is one button with a confirm step that shows the mode and the Roster count.
 3. Start is refused while a Round is running (Wrap-up included) and when the Roster has fewer than two players.
-4. On Start every Roster player is In ring, alive with zero Kills, and Rotation zero fires at once: a random ring is drawn and every player is sent their first Target. There is no scheduled start and no countdown.
+4. On Start every Roster player is In ring, alive with zero Kills, and Rotation zero fires at once: a random ring is drawn (in Deathmatch, split into a random Top ring and the rest when the Top ring is on and the Roster reaches the split threshold) and every player is sent their first Target. There is no scheduled start and no countdown.
 
 ### Rotation tick
 
@@ -249,7 +251,7 @@ Only the Roster carries over. The next Round starts with everyone In ring, Kills
 
 ### Reshuffle at a Rotation
 
-The whole ring is replaced by a new uniformly random cyclic order of the players In ring. No grade, Kill count or history biases it.
+The whole ring is replaced by a new uniformly random cyclic order of the players In ring. No grade, Kill count or history biases it, except the Deathmatch Top ring split below, after which each loop is reshuffled on its own by these rules.
 
 No player keeps the Target they held just before the tick where numbers allow:
 
@@ -262,7 +264,7 @@ With at most 50 players, drawing random orders until one qualifies, with a fallb
 
 When a player in the ring dies, by any route:
 
-1. The dead player leaves the ring.
+1. The dead player leaves the ring (with the Top ring split, their own loop; loops never merge between Rotations).
 2. Their current Hitman inherits their current Target, at once. If the phase has Targets, the Hitman is sent the new Target at once; otherwise no Target is sent and the next tick decides.
 3. If the inheriting Hitman would become their own Target (the ring was two), they have no Target.
 
@@ -276,6 +278,18 @@ The Kill credit and the repair are separate:
 Worked case: Ana pulls Ben at 4:50. The 5:00 Rotation gives Ben the Hitman Cal and the Target Dee. Ben is entered at HQ at 5:03 with Ana as puller. Ana gets the Kill and nothing else; Cal inherits Dee.
 
 A player's Hitman dying needs no rule of its own: when Hal (Hitman of Xan) is killed, Hal's Hitman inherits Hal's Target, which is Xan, and so becomes Xan's Hitman.
+
+### Top ring (Deathmatch)
+
+Two Deathmatch settings, fixed at Start: the **Top ring size** (default 10; 0 is off; 1 is refused; otherwise a whole number of 2 or more) and the **split threshold** (default 20; refused below size + 2, so the rest loop always has at least two players; ignored when the size is 0).
+
+At every Rotation that reshuffles (Rotation zero at Start, each tick, the fresh Rotation on Resume), after Waiting players join:
+
+1. If the size is above 0 and the ring holds at least the split threshold, the players are ordered by Kills, ties drawn at random, fresh each Rotation. The first size players form the Top ring; the others form the rest loop. At Rotation zero everyone has zero Kills, so the Top ring is a random draw.
+2. Each loop is reshuffled on its own (Reshuffle at a Rotation), each player's previous Target taken from the loop they were in before.
+3. Below the threshold, or with the size 0, the ring is one loop, as without the Top ring.
+
+Between Rotations each loop is repaired on its own (Repair at a death, Remove). A player left alone in a loop has no Target until the next Rotation. The bot says nothing about which loop a player is in, and the TV board does not show it.
 
 ### Scan Kill (engine conditions)
 
@@ -347,7 +361,7 @@ No special rule. The ring may drop to two (the pair hunt each other), one (no Ta
 
 ## Deathmatch rules (provisional)
 
-- **Setup**: a time limit. Rotation length fixed at five minutes.
+- **Setup**: a time limit, and the Top ring size and split threshold. Rotation length fixed at five minutes.
 - **Play**: the Rotation clock runs from Start; the ring is reshuffled every Rotation; Kills are recorded by scan or HQ entry.
 - **Death**: the dead player leaves the ring and is told to report to HQ. They go to Jail, which the system does not track.
 - **Respawn**: an HQ GM marks the player Returned; they wait at HQ with no Target and join the ring at the next Rotation.
@@ -569,7 +583,7 @@ The player-facing interface is small: `/start`, typed text while not joined, the
 
 - **Join buttons** are inline buttons. Their callback data names the action and the Namelist entry (`pick:<entryId>`, `yes:<entryId>`, `no`), so the bot keeps no join conversation state. An old button tapped later is judged against the state at the tap.
 
-- **Show my code** is an inline button under the Joined message and under the "Code expired or used" message to a code's owner. The join must end by telling the player they can call up their code with a bot command, so a command doing the same must exist (its name is not decided; the prototypes used `/code`).
+- **Show my code** is a permanent "💀 Show my code" button below the text box (see Delivery rules), and an inline button under the Joined message and under the "Code expired or used" message to a code's owner. The join must end by telling the player they can call up their code with a bot command, so a command doing the same must exist (its name is not decided; the prototypes used `/code`).
 - There is no player command to see the current Target again, no self-report of a death, and no in-chat scanner. The Mini App scanner is not built (see Known device facts and limits).
 - The "Not decided" cells are listed under Open questions.
 
@@ -610,6 +624,7 @@ The player-facing interface is small: `/start`, typed text while not joined, the
 - A Rotation message is one message per player: any Zone lines first, then the Target block.
 - After a restart of the service or a failed send, the bot re-sends the current Target to every player who has not yet been sent this Rotation's Target, and drops any older unsent Target messages. The service must therefore record, per player, which Rotation's Target was last delivered.
 - A Rotation missed while the service was down collapses into one reshuffle on boot; players get one Target message for it, not one per missed Rotation.
+- **The Show my code button below the text box.** Every message the bot sends that has no inline buttons (Round messages, the code photo, the Show my code refusals) carries a persistent reply keyboard with one button, "💀 Show my code". Telegram keeps it on screen once any message has carried it, all night, between Rounds too; it is never removed. A message with inline buttons (Is this you?, Which one is you?, Joined, Code expired or used) cannot also carry it, as a message has one keyboard. The join flow's other replies do not carry it either, so an account not yet on the Roster never sees it. A player who has just joined first sees it on their next bot message, normally the Round start.
 
 Photos:
 
@@ -661,7 +676,7 @@ Every message in this table that names a Target carries the Target's photo, when
 
 | Message | Trigger | Recipient | Must contain | Must never contain | Wording |
 | --- | --- | --- | --- | --- | --- |
-| Show my code | Player taps Show my code (or the command) and a code may be minted | The player | The QR image (see Death by scan) with a caption: their own Roster name; hold it up for the Hitman's camera; lifetime 2 minutes | | Caption: `💀 Ana L`<br>`Hold this up for your Hitman's camera. It burns in 2 minutes.` |
+| Show my code | Player taps Show my code (the button below the text box, an inline button, or the command) and a code may be minted | The player | The QR image (see Death by scan) with a caption: their own Roster name; hold it up for the Hitman's camera; lifetime 2 minutes | | Caption: `💀 Ana L`<br>`Hold this up for your Hitman's camera. It burns in 2 minutes.` |
 | Death, Deathmatch | Death recorded in a Deathmatch Round by scan or HQ entry | The dead player | They are down; report to HQ now; hands off sashes until back | The killer's name; how the death was recorded | `💀 You're down.`<br>`Report to HQ now. Hands off every sash until you're back.` |
 | Death, Battle Royale (NPC) | Death recorded in a Battle Royale Round by scan, HQ entry, or a GM tapping an arena death | The dead player | They are down; report to HQ; NPC for the rest of the Round: sash stays on, cannot kill or be killed | The killer's name; how the death was recorded | `💀 You're down.`<br>`Report to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.` |
 | Returned from Jail | GM taps Returned on a dead Deathmatch player | That player | Back in play; stay at HQ; Target at the next Rotation | | `🕶 You're back on the books. Stay at HQ. Your Target arrives at the next Rotation.` |
@@ -725,7 +740,7 @@ The Hitman pulls the Target's sash. The Target taps Show my code; the bot sends 
 
 ### Step 1: minting the code (Target's phone)
 
-1. The player taps Show my code (button or command).
+1. The player taps Show my code: the "💀 Show my code" button below the text box (it posts that text), an inline [Show my code] button, or `/code`. A posted text or `/code` more than 2 minutes old (replayed after an outage) gets no code and no reply; an inline tap has no timestamp, so it always counts.
 2. The service refuses to mint, with a Show my code refusal, if the code could never be scanned: the player is dead or an NPC, no Round is running, or the Round is in a Pause, Safe period or Wrap-up.
 3. Otherwise it mints a token and stores a code record:
    - `token`: 16 random bytes encoded base64url, 22 characters, opaque. It carries no player ID and no signature; it is looked up in the datastore.
@@ -1008,7 +1023,7 @@ There is no step that forces a photo: a GM can show the join link for an entry w
 Shown when the state is No Round. The form is prefilled with the last Round's settings of the same mode.
 
 - **Mode**: Deathmatch or Battle Royale.
-- **Deathmatch fields**: time limit.
+- **Deathmatch fields**: time limit; Top ring size (default 10, with a hint that 0 is off) and split threshold (default 20).
 - **Battle Royale fields**: an ordered list of Zones, each a typed name plus the Rotation number it closes on; the living count that triggers the Final arena; the Final arena's name (a typed place name). Battle Royale has no time limit.
 - The Rotation length is fixed at five minutes and is not a field.
 
@@ -1016,6 +1031,7 @@ Shown when the state is No Round. The form is prefilled with the last Round's se
 
 - One button. The confirm step shows the mode and the Roster count.
 - Refused while a Round is running (including Wrap-up), and when the Roster has fewer than two players. The refusal says why.
+- A Deathmatch Start is also refused when the Top ring size is 1, negative or not a whole number, or when the size is above 0 and the split threshold is below size + 2.
 - On confirm, Rotation zero fires at once. There is no scheduled start and no countdown.
 - Every Round starts with every Roster player alive, Kills at zero and a fresh ring. Only the Roster carries over from earlier Rounds.
 

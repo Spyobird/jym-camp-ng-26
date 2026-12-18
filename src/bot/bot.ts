@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Bot, GrammyError } from 'grammy';
 import type { Context } from 'grammy';
-import type { InlineKeyboardMarkup } from 'grammy/types';
+import type { InlineKeyboardMarkup, ReplyKeyboardMarkup } from 'grammy/types';
 import { showMyCode } from '../engine/code.ts';
 import { scan } from '../engine/scan.ts';
 import type { Account, Players } from '../store/players.ts';
@@ -9,7 +9,7 @@ import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { searchNamelist } from '../store/namelist.ts';
 import { alreadyClaimed, alreadyOnRoster, badJoinLink, isThisYou, joinPrompt, noMatch, saidNo, tooManyMatches, whichOne } from './messages.ts';
-import { photoSender, SEND_TIMEOUT_MS, showMyCodeButton } from './sendQueue.ts';
+import { photoSender, SEND_TIMEOUT_MS, showMyCodeButton, showMyCodeKeyboard, showMyCodeLabel } from './sendQueue.ts';
 import type { Signal } from './sendQueue.ts';
 
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
@@ -27,15 +27,17 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
   // A waking instance (registration day scales to zero) handles its first update before the cache has loaded: wait for it.
   bot.use(async (_ctx, next) => (await cache.ready, next()));
 
-  // Show my code, from the button or /code. The photo goes out through the send queue; a refusal is a direct reply.
+  // Show my code, from a button or /code. The photo goes out through the send queue; a refusal is a direct reply.
   async function code(ctx: Context) {
     const outcome = await rounds.runCommand((game) => showMyCode(game, String(ctx.from!.id), newToken(), Date.now(), ctx.me.username!)); // every bot has a username
-    if ('refusal' in outcome && outcome.refusal) await ctx.reply(outcome.refusal);
+    if ('refusal' in outcome && outcome.refusal) await ctx.reply(outcome.refusal, { reply_markup: showMyCodeKeyboard });
   }
-  // A /code more than 2 minutes old (replayed after an outage) gets no code and no reply: a fresh scannable code could
-  // turn a pull made during the outage into a Kill (ticket 39, the user's decision).
-  // shortcut: a button tap has no timestamp in Telegram's callback query, so an old tap still mints; no fix without one.
-  bot.command('code', (ctx) => (Date.now() - ctx.msg.date * 1000 > STALE_CODE_REQUEST_MS ? undefined : code(ctx)));
+  // A /code or keyboard tap more than 2 minutes old (replayed after an outage) gets no code and no reply: a fresh scannable
+  // code could turn a pull made during the outage into a Kill (ticket 39, the user's decision).
+  // shortcut: an inline button tap has no timestamp in Telegram's callback query, so an old tap still mints; no fix without one.
+  const codeUnlessStale = (ctx: Context) => (Date.now() - ctx.msg!.date * 1000 > STALE_CODE_REQUEST_MS ? undefined : code(ctx));
+  bot.command('code', codeUnlessStale);
+  bot.hears(showMyCodeLabel, codeUnlessStale); // before the name search, so the label is never searched as a name
   bot.callbackQuery('code', async (ctx) => {
     await ctx.answerCallbackQuery().catch((err) => console.error('answerCallbackQuery failed:', err)); // e.g. "query is too old": still mint
     await code(ctx);
@@ -52,7 +54,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
   });
   // A direct reply with the entry's photo, timed out like the queue's sends. A failure other than a 403 sends the text
   // once, so a broken photo never loses a Joined whose claim has committed.
-  const replyWithPhoto = (ctx: Context, text: string, entryId: string, reply_markup: InlineKeyboardMarkup) =>
+  const replyWithPhoto = (ctx: Context, text: string, entryId: string, reply_markup: InlineKeyboardMarkup | ReplyKeyboardMarkup) =>
     sendText(ctx.api, ctx.chat!.id, text, entryId, { reply_markup }, AbortSignal.timeout(SEND_TIMEOUT_MS) as Signal).catch((err) => {
       if (err instanceof GrammyError && err.error_code === 403) throw err;
       console.error(`Photo reply ${entryId} failed, sent as text:`, err);
