@@ -15,6 +15,8 @@ services:
       CLAUDE_CONFIG_DIR: /home/node/.claude
       # Beats the value in .env (node --env-file never overrides a variable that is already set).
       FIRESTORE_EMULATOR_HOST: firestore:8080
+      # No Google metadata server here: without this the Firestore client waits on a lookup and the emulator tests time out.
+      METADATA_SERVER_DETECTION: none
   firestore:
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
     command: gcloud emulators firestore start --host-port=0.0.0.0:8080
