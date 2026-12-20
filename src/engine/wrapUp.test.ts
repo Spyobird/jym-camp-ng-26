@@ -73,8 +73,8 @@ it('Confirm result fixes the ranking, ends the Round, clears currentRoundId and 
   expect(outcome.config).toEqual({ currentRoundId: null, lastRoundId: 'r' });
   const text = (id: string) => outcome.messages.find((m) => m.playerId === id)!.text;
   expect(outcome.messages).toHaveLength(5);
-  expect(text('1')).toBe('🏆 Round over.\n1. Cal W, 7\n2. Ana L, 5\n2. Ben K, 5\nYour count: 5.');
-  expect(text('5')).toBe('🏆 Round over.\n1. Cal W, 7\n2. Ana L, 5\n2. Ben K, 5\nYour count: 1.');
+  expect(text('1')).toBe("🏆 Round over. Here's how you fare against the other agents:\n1. Cal W, 7\n2. Ana L, 5\n2. Ben K, 5\nYour count: 5.");
+  expect(text('5')).toBe("🏆 Round over. Here's how you fare against the other agents:\n1. Cal W, 7\n2. Ana L, 5\n2. Ben K, 5\nYour count: 1.");
   // A Roster player with no participant doc gets the result with 0.
   const late = confirmResult({ ...g, roster: [...roster, { id: '6', name: 'Fay R', chatId: 106 }] });
   if ('refusal' in late) throw new Error(late.refusal);
@@ -85,10 +85,10 @@ it('a tie at third place makes more than three lines; players with no Kill are l
   const g = game({ round: round({ state: 'Wrap-up', wrapUpReason: 'time limit' }), participants: { '1': p(5), '2': p(2), '3': p(7), '4': p(4), '5': p(4) } });
   const outcome = confirmResult(g);
   if ('refusal' in outcome) throw new Error(outcome.refusal);
-  expect(outcome.messages[1].text).toBe('🏆 Round over.\n1. Cal W, 7\n2. Ana L, 5\n3. Dee M, 4\n3. Eve P, 4\nYour count: 2.');
+  expect(outcome.messages[1].text).toBe("🏆 Round over. Here's how you fare against the other agents:\n1. Cal W, 7\n2. Ana L, 5\n3. Dee M, 4\n3. Eve P, 4\nYour count: 2.");
   const none = confirmResult({ ...g, participants: { '1': p(0), '2': p(0) } });
   if ('refusal' in none) throw new Error(none.refusal);
-  expect(none.messages[0].text).toBe('🏆 Round over.\nYour count: 0.');
+  expect(none.messages[0].text).toBe("🏆 Round over. Here's how you fare against the other agents:\nYour count: 0.");
 });
 
 it('a second Confirm result is refused as stale; every control is refused on an Ended Round', () => {

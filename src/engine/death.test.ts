@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { newTarget } from '../bot/messages.ts';
+import { newTargetAlone } from '../bot/messages.ts';
 import { recordDeath } from './death.ts';
 import type { DeathRecorded } from './death.ts';
 import { resendTargets } from './resend.ts';
@@ -20,8 +20,8 @@ const game = (over: Partial<Game> = {}): Game => ({
   ],
   ...over,
 });
-const DM_DEATH = "💀 You're down.\nReport to HQ now. Hands off every sash until you're back.";
-const BR_DEATH = "💀 You're down.\nReport to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.";
+const DM_DEATH = "💀 You're down, 47.\nReport back to HQ now. Hands off every sash until you're back.";
+const BR_DEATH = "💀 You're down, 47.\nReport back to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.";
 const inherited = (name: string) => `🎯 New Target. Your last one is already down.\n${name}`;
 
 it('credits the puller with the new count, records the death and repairs a ring of 3+: the Hitman inherits and is told', () => {
@@ -47,7 +47,7 @@ it('an inherited Target In play is owed to its Hitman until delivered: resendTar
   const g = game({ participants: { ...game().participants, '1': { ...alive(2), targetSentRotation: 4 } } });
   const outcome = recordDeath(g, { playerId: '2', pullerId: null, source: 'HQ', at: AT }) as DeathRecorded;
   const after: Game = { ...g, round: { ...g.round!, ...outcome.round } as Round, participants: { ...g.participants, '1': { ...g.participants['1'], ...outcome.participants!['1'] } } };
-  expect(resendTargets(after, () => false).map((m) => [m.playerId, m.text])).toContainEqual(['1', newTarget('Cal M')]);
+  expect(resendTargets(after, () => false).map((m) => [m.playerId, m.text])).toContainEqual(['1', newTargetAlone('Cal M')]);
 });
 
 it('a no-Kill death credits nobody', () => {

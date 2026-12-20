@@ -3,6 +3,7 @@ import { notOffered } from './controls.ts';
 import { countTriggerHolds } from './living.ts';
 import { nextPhase } from './phase.ts';
 import { toEach } from './round.ts';
+import { rotationMinutesOf } from './clock.ts';
 import type { BattleRoyaleSettings, Game, Outcome, Round } from './round.ts';
 
 // Whether the Rotation step numbered due starts the Safe period: a Battle Royale Round in Playing with the Final arena
@@ -20,7 +21,7 @@ export function safePeriodStarts(round: Round, due: number) {
 export function startSafePeriod(game: Game, due: number) {
   const round = game.round!;
   const roundId = game.config!.currentRoundId!;
-  const text = safePeriod((round.settings as BattleRoyaleSettings).arenaName);
+  const text = safePeriod((round.settings as BattleRoyaleSettings).arenaName, rotationMinutesOf(round));
   return {
     round: {
       state: 'Safe period' as const,

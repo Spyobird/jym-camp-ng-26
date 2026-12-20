@@ -8,14 +8,14 @@ import type { Game, Outcome, ZoneState } from './round.ts';
 // The Zone events of the Rotation step numbered r (spec, Battle Royale rules: Zones): every open Zone closing on r closes and
 // every open Zone closing on r + 1 is warned. A collapsed step after an outage also closes the Zones it skipped, in the same
 // line (spec Open questions, engine 2, default). lines: the closure line before the warning line (bot 15, default).
-export function zoneStep(zones: ZoneState[], r: number) {
+export function zoneStep(zones: ZoneState[], r: number, rotationMinutes: number) {
   const next = zones.map((z) =>
     z.closed !== null ? z : z.closesOnRotation <= r ? { ...z, closed: r } : z.closesOnRotation === r + 1 ? { ...z, warned: r } : z,
   );
   const names = (keep: (z: ZoneState) => boolean) => next.filter(keep).map((z) => z.name);
   const closing = names((z) => z.closed === r);
   const warning = names((z) => z.closed === null && z.warned === r);
-  const lines = [...(closing.length ? [zoneClosure(closing, names((z) => z.closed === null))] : []), ...(warning.length ? [zoneWarning(warning)] : [])];
+  const lines = [...(closing.length ? [zoneClosure(closing, names((z) => z.closed === null))] : []), ...(warning.length ? [zoneWarning(warning, rotationMinutes)] : [])];
   return { zones: next, lines };
 }
 

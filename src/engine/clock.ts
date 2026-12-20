@@ -1,16 +1,34 @@
 import type { RoundState } from './phase.ts';
 
 // Times are epoch milliseconds.
-export const ROTATION_MS = 5 * 60 * 1000;
+// The Rotation length is a Round setting, fixed at Start. Five minutes is the setup form's default and what a Round stored
+// before the setting existed ticks at.
+export const DEFAULT_ROTATION_MINUTES = 5;
+export const MAX_ROTATION_MINUTES = 15;
+export const ROTATION_MS = DEFAULT_ROTATION_MINUTES * 60 * 1000; // the default length
 
-export type Grid = { anchorAt: number; anchorRotation: number };
+export type Anchors = { anchorAt: number; anchorRotation: number };
+export type Grid = Anchors & { settings?: { rotationMinutes?: number } };
+
+export function rotationMinutesOf(round: Pick<Grid, 'settings'>) {
+  return round.settings?.rotationMinutes ?? DEFAULT_ROTATION_MINUTES;
+}
+
+const rotationMs = (grid: Grid) => rotationMinutesOf(grid) * 60 * 1000;
+
+// Why Start refuses the length, or undefined. It comes straight from the panel, so its type is checked.
+export function rotationRefusal(rotationMinutes: number): string | undefined {
+  if (!Number.isInteger(rotationMinutes) || rotationMinutes < 1 || rotationMinutes > MAX_ROTATION_MINUTES) {
+    return `The Rotation length must be a whole number of minutes from 1 to ${MAX_ROTATION_MINUTES}.`;
+  }
+}
 
 export function dueIndex(grid: Grid, now: number) {
-  return grid.anchorRotation + Math.floor((now - grid.anchorAt) / ROTATION_MS);
+  return grid.anchorRotation + Math.floor((now - grid.anchorAt) / rotationMs(grid));
 }
 
 export function tickTime(grid: Grid, rotation: number) {
-  return grid.anchorAt + (rotation - grid.anchorRotation) * ROTATION_MS;
+  return grid.anchorAt + (rotation - grid.anchorRotation) * rotationMs(grid);
 }
 
 // What the Round bar and the board count down to.
@@ -43,7 +61,7 @@ export function tickMayFire(round: Grid & { endsAt?: number }, rotation: number)
 // The Resume numbering reading (spec Open questions, engine 1) lives only here.
 // Also used by a Revive that reopens a Battle Royale Wrap-up, as from 'In play'.
 // Paused from play: Rotation n + 1 fires at once. Paused from a Safe period: it replays as Rotation n, no reshuffle.
-export function resumeAnchors(pausedFrom: 'In play' | 'Safe period', currentRotation: number, now: number): Grid {
+export function resumeAnchors(pausedFrom: 'In play' | 'Safe period', currentRotation: number, now: number): Anchors {
   return { anchorAt: now, anchorRotation: pausedFrom === 'In play' ? currentRotation + 1 : currentRotation };
 }
 

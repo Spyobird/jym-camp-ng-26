@@ -68,7 +68,7 @@ it('Revive deletes the current death, lowers the puller, makes the player Waitin
   const outcome = revive(game(), '2');
   expect(outcome).toMatchObject({ deaths: { current: null }, participants: { '2': { state: 'waiting', returnedAt: null }, '3': { kills: 0 } } });
   expect(outcome).not.toHaveProperty('round');
-  expect(texts(outcome)).toEqual([['2', "🕶 HQ has struck your death from the record. You're alive. Target arrives at the next Rotation."]]);
+  expect(texts(outcome)).toEqual([['2', "🕶 HQ has struck your death from the record. You're alive, 47. Target arrives at the next Rotation."]]);
 
   const g = apply(game(), outcome);
   expect(Object.keys(g.deaths!)).toEqual(['past']);
@@ -87,7 +87,7 @@ it('Revive is refused after Returned; a second Revive on the same player is refu
 it('Returned makes a dead player Waiting with a message; Undo puts them back dead, silently, until the tick puts them in the ring', () => {
   const outcome = markReturned(game(), '2', AT);
   expect(outcome).toMatchObject({ participants: { '2': { state: 'waiting', returnedAt: AT } } });
-  expect(texts(outcome)).toEqual([['2', "🕶 You're back on the books. Stay at HQ. Your Target arrives at the next Rotation."]]);
+  expect(texts(outcome)).toEqual([['2', "🕶 Welcome back, 47. Stay at HQ. Your Target arrives at the next Rotation."]]);
   const returned = apply(game(), outcome);
   expect(undoReturned(returned, '2')).toEqual({ roundId: 'r1', participants: { '2': { state: 'dead', returnedAt: null } }, messages: [] });
   const paused = { ...returned, round: round({ state: 'Paused', pausedFrom: 'In play' }) };

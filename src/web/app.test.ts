@@ -265,7 +265,7 @@ it('Ask again is a Remove with the Ask again message: off the Roster, the entry 
   claimedSarah();
   outbound.length = 0;
   expect(await post('/api/admin/players/7/ask-again')).toEqual({ status: 200, body: { ok: true } });
-  expect(outbound).toEqual([{ playerId: '7', roundId: '', chatId: 7, text: "🕶 HQ can't match you to your file. Give me your name again, the way you signed up." }]);
+  expect(outbound).toEqual([{ playerId: '7', roundId: '', chatId: 7, text: "🕶 Apologies 47, the ICA can't match you to your file. Give me your name again, the way you signed up." }]);
   expect(entries.e7).toMatchObject({ claimedBy: null, claimFlags: [{ at: 1 }, { at: 2 }] });
   expect(game.roster.map((p) => p.id)).toEqual(['42']);
   expect(await post('/api/admin/players/7/ask-again')).toEqual({ status: 409, body: { error: 'Not on the Roster.' } });
@@ -294,8 +294,8 @@ it('Start Round starts a Deathmatch at Rotation 0 and messages every Roster play
   });
   expect(after.controls).not.toContain('Start Round');
   // The Top ring settings default to 10 from 20 players; three players are one loop.
-  expect(game.round!.settings).toEqual({ timeLimitMinutes: 45, topRingSize: 10, topRingSplitAt: 20 });
-  expect(game.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 45, topRingSize: 10, topRingSplitAt: 20 } });
+  expect(game.round!.settings).toEqual({ timeLimitMinutes: 45, rotationMinutes: 5, topRingSize: 10, topRingSplitAt: 20 });
+  expect(game.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 45, rotationMinutes: 5, topRingSize: 10, topRingSplitAt: 20 } });
   expect(game.round!.topCount).toBe(0);
   expect(outbound.map((m) => m.playerId).sort()).toEqual(['42', '7', '9']);
   for (const m of outbound) expect(targetOf(game.round!.ring, m.playerId)).not.toBe(m.playerId);
@@ -314,8 +314,8 @@ it('Start Round stores the Top ring settings given in the Round and in lastSetti
     body: { error: 'The Top ring size must be 0 (off) or a whole number of 2 or more.' },
   });
   expect(await post('/api/admin/start-round', { timeLimitMinutes: 30, topRingSize: 4, topRingSplitAt: 8 })).toEqual({ status: 200, body: { ok: true } });
-  expect(game.round!.settings).toEqual({ timeLimitMinutes: 30, topRingSize: 4, topRingSplitAt: 8 });
-  expect(game.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 30, topRingSize: 4, topRingSplitAt: 8 } });
+  expect(game.round!.settings).toEqual({ timeLimitMinutes: 30, rotationMinutes: 5, topRingSize: 4, topRingSplitAt: 8 });
+  expect(game.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 30, rotationMinutes: 5, topRingSize: 4, topRingSplitAt: 8 } });
 });
 
 it('/api/board is open, served from the cache: mode, timer end, Round end, Top Kills and the server time', async () => {
@@ -430,7 +430,7 @@ it('Battle Royale from the panel: refused with the reason on a bad setting, star
   });
   expect(await post('/api/admin/start-round', { mode: 'Battle Royale', ...settings })).toEqual({ status: 200, body: { ok: true } });
   expect(game.round).toMatchObject({ mode: 'Battle Royale', settings });
-  expect(game.config!.lastSettings).toEqual({ 'Battle Royale': settings });
+  expect(game.config!.lastSettings).toEqual({ 'Battle Royale': { ...settings, rotationMinutes: 5 } });
   expect((await state()).controls).not.toContain('Returned');
   // Two living is at the trigger count of 4: once pressed, the count trigger holds it, so neither Start nor Undo is offered.
   expect(await post('/api/admin/start-final-arena')).toEqual({ status: 200, body: { ok: true } });

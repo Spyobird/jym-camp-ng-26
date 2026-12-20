@@ -9,5 +9,6 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: { input: ['web/admin.html', 'web/board.html'] },
   },
-  test: { root: '.' },
+  // The Firestore contention tests take about 3 s each locally; the 5 s default is too tight for a CI runner.
+  test: { root: '.', testTimeout: 20_000 },
 });

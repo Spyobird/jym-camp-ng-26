@@ -13,7 +13,7 @@ const game = (over: Partial<Game> = {}): Game => ({
   roster: ['Ana L', 'Ben K', 'Cal M', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 101 + i })),
   ...over,
 });
-const DEATH = "💀 You're down.\nReport to HQ now. Hands off every sash until you're back.";
+const DEATH = "💀 You're down, 47.\nReport back to HQ now. Hands off every sash until you're back.";
 const texts = (o: ReturnType<typeof enterDeath>) => ('messages' in o ? o.messages ?? [] : []).map((m) => [m.playerId, m.text]);
 
 it('lists the Hitmen of the current Rotation and the two before, with Rotations, including a mid-Rotation inheritance', () => {
@@ -53,14 +53,14 @@ it('sends the Inherited Target In play only; the ring is repaired In play, Pause
     expect(outcome).toMatchObject({ round: { ring: ['1', '3', '4'] }, deaths: { [`2-${AT}`]: { pullerId: '4', source: 'HQ', recordedAt: AT, rotation: 5 } } });
     expect(outcome).not.toHaveProperty('kills');
     const inherited = ['1', '🎯 New Target. Your last one is already down.\nCal M'];
-    expect(texts(outcome)).toEqual([['2', DEATH], ['4', "✅ HQ confirms it: Ben K is down. That's 1."], ...(r.state === 'In play' ? [inherited] : [])]);
+    expect(texts(outcome)).toEqual([['2', DEATH], ['4', "✅ The ICA has confirmed it: Ben K is down. That's 1. Keep going, 47."], ...(r.state === 'In play' ? [inherited] : [])]);
   }
 });
 
 it('a puller who is also the current Hitman gets the Kill, then the Inherited Target; "no Kill" credits nobody', () => {
   expect(texts(enterDeath(game(), { playerId: '2', pullerId: '1', at: AT }))).toEqual([
     ['2', DEATH],
-    ['1', "✅ HQ confirms it: Ben K is down. That's 3."],
+    ['1', "✅ The ICA has confirmed it: Ben K is down. That's 3. Keep going, 47."],
     ['1', '🎯 New Target. Your last one is already down.\nCal M'],
   ]);
   const noKill = enterDeath(game(), { playerId: '2', pullerId: null, at: AT });
@@ -74,7 +74,7 @@ it('a puller Not in this Round is counted from the death records, without becomi
   const g = game({ deaths: { e: earlier } });
   const outcome = enterDeath(g, { playerId: '2', pullerId: '5', at: AT });
   expect(Object.keys((outcome as { participants: object }).participants)).not.toContain('5');
-  expect(texts(outcome)).toContainEqual(['5', "✅ HQ confirms it: Ben K is down. That's 2."]);
+  expect(texts(outcome)).toContainEqual(['5', "✅ The ICA has confirmed it: Ben K is down. That's 2. Keep going, 47."]);
   const deaths = { ...g.deaths, ...(outcome as { deaths: Game['deaths'] }).deaths };
   expect(rankDeathmatch({ ...g, deaths }).find((l) => l.playerId === '5')).toMatchObject({ name: 'Eve P', kills: 2 });
 });

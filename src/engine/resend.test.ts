@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { newTarget } from '../bot/messages.ts';
+import { newTargetAlone } from '../bot/messages.ts';
 import { resendTargets } from './resend.ts';
 import type { Game, Round } from './round.ts';
 
@@ -18,8 +18,8 @@ const game = (round: Partial<Round>): Game => ({
 
 it('picks exactly the ring players with a Target, targetSentRotation below currentRotation and nothing queued; each with the Target\'s photo', () => {
   expect(resendTargets(game({}), (id) => id === '3')).toEqual([
-    { playerId: '2', roundId: 'r', chatId: 2, text: newTarget('P3'), targetRotation: 3, photoEntryId: 'e3' },
-    { playerId: '4', roundId: 'r', chatId: 4, text: newTarget('P1'), targetRotation: 3, photoEntryId: 'e1' },
+    { playerId: '2', roundId: 'r', chatId: 2, text: '🎯 47, here is your new target:\nP3', targetRotation: 3, photoEntryId: 'e3' },
+    { playerId: '4', roundId: 'r', chatId: 4, text: newTargetAlone('P1'), targetRotation: 3, photoEntryId: 'e1' },
   ]);
 });
 

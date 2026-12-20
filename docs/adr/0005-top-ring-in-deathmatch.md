@@ -12,7 +12,7 @@ Status is proposed until the user confirms it.
 
 - One ring, as before: rejected for Deathmatch. Leaders rarely meet, and the ranking at the top rewards easy draws.
 - A Top ring in Battle Royale too: rejected. Battle Royale has no Kill ranking to protect; the last player alive wins.
-- Merging the loops when one runs thin between Rotations: rejected. It adds a mid-Rotation reshuffle and messages for a case the next Rotation fixes within five minutes.
+- Merging the loops when one runs thin between Rotations: rejected. It adds a mid-Rotation reshuffle and messages for a case the next Rotation fixes within one Rotation length.
 
 ## Consequences
 

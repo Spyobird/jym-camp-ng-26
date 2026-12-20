@@ -21,7 +21,7 @@ const tap = (g: Game, id = '2') => showMyCode(g, id, 'T'.repeat(22), NOW, 'night
 const refusal = (text: string) => ({ refusal: text });
 
 const NO_KILL = '🕶 Nobody is fair game right now. If your sash was pulled before the stop, report to HQ.';
-const DOWN = "💀 You're already down. Nothing to show.";
+const DOWN = "💀 You're already down, 47. Nothing to show.";
 
 it('refuses each state with its line, in order; not joined gets no reply', () => {
   expect(tap(game(), '9')).toEqual(refusal(''));
@@ -50,7 +50,7 @@ it('In ring in Playing: mints a live code for the mint-time Hitman and sends its
         playerId: '2',
         roundId: 'r1',
         chatId: 102,
-        text: "💀 Ben K\nHold this up for your Hitman's camera. It burns in 2 minutes.",
+        text: "💀 Ben K\nThat's it, 47. Hold this up for your Hitman's camera. It burns in 2 minutes.",
         qr: `https://t.me/night_game_bot?start=${'T'.repeat(22)}`,
       },
     ],

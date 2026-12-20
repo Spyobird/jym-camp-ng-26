@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { inheritedTarget, newTarget } from '../bot/messages.ts';
+import { inheritedTarget, newTarget, newTargetAlone } from '../bot/messages.ts';
 import { startBattleRoyale } from './battleRoyale.ts';
 import { showMyCode } from './code.ts';
 import { recordDeath } from './death.ts';
@@ -81,7 +81,7 @@ it('a Top ring reduced to one player leaves them with no Target and no message; 
   const step = ok(rotationStep(after, 5, Math.random));
   expect(step.round!.topCount).toBe(3);
   expect(step.round!.ring!.slice(0, 3)).toContain('1');
-  expect(step.messages.find((m) => m.playerId === '1')!.text).toBe(newTarget(`P${targets(step.round as Round)['1']}`));
+  expect(step.messages.find((m) => m.playerId === '1')!.text).toBe(newTargetAlone(`P${targets(step.round as Round)['1']}`));
 });
 
 it('a respawned player joins at the next Rotation in the loop their Kills earn', () => {
@@ -106,13 +106,13 @@ it('showMyCode records the Hitman from the player\'s own loop, and resendTargets
   expect(ok(showMyCode(game(), '1', 'T'.repeat(22), NOW, 'bot')).code!.hitman).toBe('3');
   expect(ok(showMyCode(game(), '4', 'T'.repeat(22), NOW, 'bot')).code!.hitman).toBe('7');
   expect(resendTargets(game(), () => false).map((m) => [m.playerId, m.text])).toEqual([
-    ['1', newTarget('P2')],
-    ['2', newTarget('P3')],
-    ['3', newTarget('P1')],
-    ['4', newTarget('P5')],
-    ['5', newTarget('P6')],
-    ['6', newTarget('P7')],
-    ['7', newTarget('P4')],
+    ['1', newTargetAlone('P2')],
+    ['2', newTargetAlone('P3')],
+    ['3', newTargetAlone('P1')],
+    ['4', newTargetAlone('P5')],
+    ['5', newTargetAlone('P6')],
+    ['6', newTargetAlone('P7')],
+    ['7', newTargetAlone('P4')],
   ]);
 });
 
@@ -137,7 +137,7 @@ it('Start refuses size 1, a fraction, a negative, and a threshold below size + 2
   for (const topRingSplitAt of [0, 3, 100]) {
     const outcome = ok(start({ topRingSize: 0, topRingSplitAt }));
     expect(outcome.round).not.toHaveProperty('topCount');
-    expect(outcome.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 45, topRingSize: 0, topRingSplitAt } });
+    expect(outcome.config!.lastSettings).toEqual({ Deathmatch: { timeLimitMinutes: 45, rotationMinutes: 5, topRingSize: 0, topRingSplitAt } });
   }
 });
 

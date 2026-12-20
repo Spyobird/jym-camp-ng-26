@@ -201,12 +201,12 @@ export function createApp({
 
   app.post('/api/admin/start-round', async (c) => {
     // Deathmatch { timeLimitMinutes, topRingSize, topRingSplitAt } (Top ring 10 from 20 players when omitted), or
-    // { mode: 'Battle Royale', zones, arenaTriggerCount, arenaName }.
-    const { mode, timeLimitMinutes, topRingSize = 10, topRingSplitAt = 20, zones, arenaTriggerCount, arenaName } = await c.req.json().catch(() => ({}));
+    // { mode: 'Battle Royale', zones, arenaTriggerCount, arenaName }; both with rotationMinutes.
+    const { mode, timeLimitMinutes, rotationMinutes, topRingSize = 10, topRingSplitAt = 20, zones, arenaTriggerCount, arenaName } = await c.req.json().catch(() => ({}));
     const outcome = await rounds.runCommand((game) =>
       mode === 'Battle Royale'
-        ? startBattleRoyale(game, { zones, arenaTriggerCount, arenaName }, Date.now(), Math.random)
-        : startDeathmatch(game, { timeLimitMinutes, topRingSize, topRingSplitAt }, Date.now(), Math.random),
+        ? startBattleRoyale(game, { zones, arenaTriggerCount, arenaName, rotationMinutes }, Date.now(), Math.random)
+        : startDeathmatch(game, { timeLimitMinutes, rotationMinutes, topRingSize, topRingSplitAt }, Date.now(), Math.random),
     );
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });

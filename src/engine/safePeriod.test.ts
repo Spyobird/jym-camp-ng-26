@@ -40,7 +40,7 @@ function apply(g: Game, o: Outcome): Game {
 }
 const texts = (o: Outcome) => ok(o).messages.map((m) => [m.playerId, m.text]);
 const everyone = (text: string, ids = ['1', '2', '3', '4', '5']) => ids.map((id) => [id, text]);
-const SAFE = safePeriod('Basketball Court');
+const SAFE = safePeriod('Basketball Court', 5);
 
 it('the Safe period message, verbatim', () => {
   expect(SAFE).toBe('⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the Basketball Court: the Final arena is next.');
@@ -119,7 +119,7 @@ it('the living count reaching one during the Safe period enters Wrap-up', () => 
   expect(texts(o).filter(([, t]) => t === wrapUp())).toEqual(everyone(wrapUp(), ['1', '3', '4', '5']));
 });
 
-it('Pause in the Safe period, Resume at R: anchorAt R, anchorRotation n, no reshuffle, "Back on." only; the next tick is n + 1 at R + 5 min', () => {
+it('Pause in the Safe period, Resume at R: anchorAt R, anchorRotation n, no reshuffle, the Resume line only; the next tick is n + 1 at R + 5 min', () => {
   let g = game({ state: 'Safe period', currentRotation: 4, anchorRotation: 0 });
   const paused_ = pause(g, NOW + 21 * 60_000);
   expect(texts(paused_)).toEqual(everyone(paused()));

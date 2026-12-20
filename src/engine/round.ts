@@ -1,8 +1,8 @@
 import type { Outbound } from '../bot/sendQueue.ts';
 import type { Player } from '../store/players.ts';
 import type { Entry } from '../store/namelist.ts';
-import { newTarget, roundStartDeathmatch } from '../bot/messages.ts';
-import { deathmatchEndsAt } from './clock.ts';
+import { newTarget, newTargetAlone, roundStartDeathmatch } from '../bot/messages.ts';
+import { DEFAULT_ROTATION_MINUTES, deathmatchEndsAt, rotationMinutesOf, rotationRefusal } from './clock.ts';
 import { notOffered } from './controls.ts';
 import { panelState } from './phase.ts';
 import type { Mode, Phase } from './phase.ts';
@@ -13,10 +13,11 @@ import { safePeriodStarts, startSafePeriod } from './safePeriod.ts';
 import { withZoneLines, zoneStep } from './zones.ts';
 
 // Deathmatch settings. The Top ring (ticket 49): its size (0 or missing: off) and the ring size from which it splits off.
-export type DeathmatchSettings = { timeLimitMinutes: number; topRingSize?: number; topRingSplitAt?: number };
+export type DeathmatchSettings = { timeLimitMinutes: number; rotationMinutes?: number; topRingSize?: number; topRingSplitAt?: number };
 
 // Battle Royale settings: Zones in list order, the living count that triggers the Final arena, the arena's name.
-export type BattleRoyaleSettings = { zones: { name: string; closesOnRotation: number }[]; arenaTriggerCount: number; arenaName: string };
+// rotationMinutes: the Rotation length, in both modes' settings; absent only on a Round stored before it was a setting.
+export type BattleRoyaleSettings = { zones: { name: string; closesOnRotation: number }[]; arenaTriggerCount: number; arenaName: string; rotationMinutes?: number };
 
 // round.zones, in list order: the effective closing Rotation (moved by Close early and Hold), and the Rotation numbers the
 // Zone was warned and closed on (null: not yet). A Hold clears warned, so the Zone is warned again.
@@ -103,15 +104,18 @@ export function toEach(players: Game['roster'], roundId: string, text: string): 
 
 // Start Round in Deathmatch: Rotation zero fires at once. A missing Top ring size is off; the threshold is ignored when off.
 export function startDeathmatch(game: Game, settings: DeathmatchSettings, now: number, rng: () => number): Outcome {
-  const { timeLimitMinutes, topRingSize = 0, topRingSplitAt } = settings;
-  const invalid = !(Number.isInteger(timeLimitMinutes) && timeLimitMinutes > 0)
-    ? 'The time limit must be a whole number of minutes above zero.'
-    : !(Number.isInteger(topRingSize) && (topRingSize === 0 || topRingSize >= 2))
-      ? 'The Top ring size must be 0 (off) or a whole number of 2 or more.'
-      : topRingSize > 0 && !(Number.isInteger(topRingSplitAt) && topRingSplitAt! >= topRingSize + 2)
-        ? `The split threshold must be a whole number of at least ${topRingSize + 2}, the Top ring size plus 2.`
-        : undefined;
-  const outcome = startRound(game, 'Deathmatch', settings, invalid, (target) => roundStartDeathmatch(timeLimitMinutes, target), now, rng);
+  const { timeLimitMinutes, rotationMinutes = DEFAULT_ROTATION_MINUTES, topRingSize = 0, topRingSplitAt } = settings;
+  // A limit no longer than one Rotation would never deal a second Target; one that is not a multiple is allowed.
+  const invalid =
+    rotationRefusal(rotationMinutes) ??
+    (!Number.isInteger(timeLimitMinutes) || timeLimitMinutes <= 0 ? 'The time limit must be a whole number of minutes above zero.'
+    : timeLimitMinutes <= rotationMinutes ? 'The time limit must be longer than the Rotation length.'
+    : !(Number.isInteger(topRingSize) && (topRingSize === 0 || topRingSize >= 2)) ? 'The Top ring size must be 0 (off) or a whole number of 2 or more.'
+    : topRingSize > 0 && !(Number.isInteger(topRingSplitAt) && topRingSplitAt! >= topRingSize + 2)
+      ? `The split threshold must be a whole number of at least ${topRingSize + 2}, the Top ring size plus 2.`
+    : undefined);
+  const startText = (target: string) => roundStartDeathmatch(timeLimitMinutes, target, rotationMinutes);
+  const outcome = startRound(game, 'Deathmatch', { ...settings, rotationMinutes }, invalid, startText, now, rng);
   return 'refusal' in outcome ? outcome : { ...outcome, round: { ...outcome.round, endsAt: deathmatchEndsAt(now, timeLimitMinutes) } };
 }
 
@@ -177,7 +181,8 @@ const assignments = (round: Pick<Round, 'ring' | 'topCount'>, rotation: number) 
 
 // The Rotation step, numbered due (missed Rotations collapse into this one step). Guard, re-checked in the transaction:
 // the Round still ticks and its stored currentRotation is still below due, so overlapping drivers fire it once.
-export function rotationStep(game: Game, due: number, rng: () => number): Outcome {
+// underLine: the caller puts a line above each Target block (Resume), so the short block is used, as under a Zone line.
+export function rotationStep(game: Game, due: number, rng: () => number, underLine = false): Outcome {
   const round = game.round;
   if (!round || (round.state !== 'In play' && round.state !== 'Safe period') || round.currentRotation >= due) {
     return { refusal: `Rotation ${due} is not due.` };
@@ -193,11 +198,12 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
   // 2. Battle Royale events due at this Rotation: the Final arena's start after the Safe period, the Safe period's start
   // (in place of the Zone events), or Zone closures and warnings.
   const phase = round.state === 'Safe period' ? startArena(game) : safePeriodStarts(round, due) ? startSafePeriod(game, due) : undefined;
-  const zones = phase ? undefined : round.zones && zoneStep(round.zones, due);
+  const zones = phase ? undefined : round.zones && zoneStep(round.zones, due, rotationMinutesOf(round));
 
   // 3. Only Playing holds Targets; in other phases the ring keeps its membership and nobody is sent a Target.
   const messages: Outbound[] = [];
   let topWrite: Partial<Round> = {}; // written whenever the Top ring is on, so a draw below the threshold clears the split
+  const targetBlock = underLine || zones?.lines.length ? newTarget : newTargetAlone;
   if (round.state === 'In play' && !phase) {
     const previousTargets: Record<string, string> = {};
     for (const id of round.ring) {
@@ -211,7 +217,7 @@ export function rotationStep(game: Game, due: number, rng: () => number): Outcom
     const player = new Map(game.roster.map((p) => [p.id, p]));
     for (const { hitmanId, targetId } of assignments(drawn, due)) {
       participants[targetId] = { ...participants[targetId], recentHitmen: updateRecentHitmen(game.participants[targetId].recentHitmen, hitmanId, due, due) };
-      messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: newTarget(player.get(targetId)!.name), targetRotation: due, photoEntryId: player.get(targetId)!.entryId });
+      messages.push({ playerId: hitmanId, roundId, chatId: player.get(hitmanId)!.chatId, text: targetBlock(player.get(targetId)!.name), targetRotation: due, photoEntryId: player.get(targetId)!.entryId });
     }
   }
 

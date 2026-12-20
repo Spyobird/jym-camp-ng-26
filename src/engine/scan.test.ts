@@ -27,11 +27,11 @@ const tap = (g: Game, scannerId = '1', tapAt = TAP, now = tapAt + 5000) => scan(
 const msg = (playerId: string, text: string, extra = {}) => ({ playerId, roundId: 'r1', chatId: Number(playerId) + 100, text, ...extra });
 const NOT_YOURS = (scanner: string) => ({
   refusal: 'Not your Target',
-  messages: [msg(scanner, '❌ No Kill. Ben K is not your Target. Leave them be.'), msg('2', "❌ That scan didn't count. You're still alive. Move.")],
+  messages: [msg(scanner, '❌ No Kill. Ben K is a non-target. Leave them be.'), msg('2', "❌ That scan didn't count. You're still alive, 47. Get back to business.")],
 });
 const EXPIRED = (scanner = '1') => ({
   refusal: 'Code expired or used',
-  messages: [msg(scanner, '❌ That code is dead. Have them show a fresh one.'), msg('2', '❌ Your code burned out. Tap Show my code again.', { showMyCode: true })],
+  messages: [msg(scanner, '❌ That code is dead. Have your target show a fresh one.'), msg('2', '❌ Your code burned out. Tap Show my code again.', { showMyCode: true })],
 });
 const LATE = {
   refusal: 'Scan arrived late',
@@ -39,7 +39,7 @@ const LATE = {
 };
 const STOPPED = (scanner = '1') => ({
   refusal: 'Safe period, Pause or Wrap-up',
-  messages: [msg(scanner, '❌ No Kill. Nobody is fair game right now.'), msg('2', "❌ That scan didn't count. If your sash was pulled before the stop, report to HQ.")],
+  messages: [msg(scanner, '❌ CEASEFIRE. Stand down for the time being, 47.'), msg('2', "❌ That scan didn't count. If your sash was pulled before the stop, report to HQ.")],
 });
 const YOU_ARE_DEAD = {
   refusal: 'You are dead',
@@ -58,8 +58,8 @@ it('accepts the mint-time Hitman: death message, Kill with count, then the inher
     deaths: { [`2-${TAP}`]: { playerId: '2', pullerId: '1', source: 'scan', recordedAt: TAP, rotation: 4 } },
     code: code({ state: 'used' }),
     messages: [
-      msg('2', "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."),
-      msg('1', "✅ Ben K is down. That's 3."),
+      msg('2', "💀 You're down, 47.\nReport back to HQ now. Hands off every sash until you're back."),
+      msg('1', "✅ Ben K is down. Well done, 47. That's 3."),
       msg('1', '🎯 New Target\nCal M', { targetRotation: 4, photoEntryId: 'e3' }),
     ],
   });
@@ -67,7 +67,7 @@ it('accepts the mint-time Hitman: death message, Kill with count, then the inher
 
 it('a ring of two: the scanner gets the Kill line only', () => {
   const outcome = tap(game({ round: round({ ring: ['1', '2'] }) }));
-  expect(outcome).toMatchObject({ round: { ring: ['1'] }, messages: [{ playerId: '2' }, msg('1', "✅ Ben K is down. That's 3.")] });
+  expect(outcome).toMatchObject({ round: { ring: ['1'] }, messages: [{ playerId: '2' }, msg('1', "✅ Ben K is down. Well done, 47. That's 3.")] });
 });
 
 it("mint-time Hitman scanning after a Rotation gets the Kill line only; the owner's current Hitman gets the Inherited Target", () => {
@@ -75,9 +75,9 @@ it("mint-time Hitman scanning after a Rotation gets the Kill line only; the owne
   const outcome = tap(game({ round: round({ ring: ['3', '2', '4', '1'], currentRotation: 5 }) }));
   expect(outcome).toMatchObject({ round: { ring: ['3', '4', '1'] }, participants: { '1': { kills: 3 } }, code: { state: 'used' } });
   expect((outcome as { messages: unknown[] }).messages).toEqual([
-    msg('2', "💀 You're down.\nReport to HQ now. Hands off every sash until you're back."),
+    msg('2', "💀 You're down, 47.\nReport back to HQ now. Hands off every sash until you're back."),
     msg('3', '🎯 New Target. Your last one is already down.\nDee M', { targetRotation: 5, photoEntryId: 'e4' }),
-    msg('1', "✅ Ben K is down. That's 3."),
+    msg('1', "✅ Ben K is down. Well done, 47. That's 3."),
   ]);
 });
 
@@ -108,7 +108,7 @@ it('checks in order: late before used, expired before the phase, phase before th
 });
 
 it('an unknown token sends the scanner line only; own code sends both lines to one chat', () => {
-  expect(tap(game({ code: undefined }), '9')).toEqual({ refusal: 'Code expired or used', messages: [msg('9', '❌ That code is dead. Have them show a fresh one.')] });
+  expect(tap(game({ code: undefined }), '9')).toEqual({ refusal: 'Code expired or used', messages: [msg('9', '❌ That code is dead. Have your target show a fresh one.')] });
   const own = tap(game(), '2') as { refusal: string; messages: { chatId: number }[] };
   expect(own).toEqual(NOT_YOURS('2'));
   expect(own.messages.map((m) => m.chatId)).toEqual([102, 102]);

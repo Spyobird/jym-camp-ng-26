@@ -20,3 +20,7 @@ How do the bot's messages read? Make a rough take of the full message set in one
 6. **A rename mid-Round messages nobody.** [Same and unknown names](15-same-and-unknown-names.md) stands; point 10 of [GM round controls](14-gm-round-controls.md), which sent the Hitman the corrected name at once, is dropped.
 7. **A removed player is told**, with how to come back (send /start and type the name again).
 8. Wording of individual lines is a draft for the spec to carry; names, counts, Zones and the arena in the list are stand-ins.
+
+## Comments
+
+2026-12-11. The user revised the voice B wording: the Handler addresses players as "47" and names the agency "the ICA". Carried by [Revised Handler voice](50-revised-handler-voice.md).
