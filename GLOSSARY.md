@@ -13,8 +13,12 @@ The one player a Hitman is currently allowed to kill, sent to the Hitman by name
 _Avoid_: Victim
 
 **Kill**:
-A sash pull on a Hitman's own Target that the system has recorded, by the Hitman's scan of the Target's code or by a GM's entry at HQ.
+A sash pull on a Hitman's own Target that the system has recorded, by the Hitman's scan of the Target's code or by a GM's entry at HQ; or a Bonus Kill.
 _Avoid_: Tag, elimination
+
+**Bonus Kill**:
+A Kill a GM awards a player in the running Round with no death behind it, for example for a side quest, counted with their other Kills.
+_Avoid_: Points, score
 
 **Rotation**:
 The global tick on which targets are reassigned, at a length set for each Round (five minutes unless the GM changes it).
@@ -81,6 +85,10 @@ _Avoid_: Mugshot, avatar
 **Claim**:
 The link between one Telegram account and one Namelist entry, made by the join link or the bot's name search, which puts the entry on the Roster.
 _Avoid_: Registration (registration is the desk on day 1), sign-up
+
+**Broadcast**:
+A GM's free-text message from the admin panel to every player on the Roster.
+_Avoid_: Chat, announcement (an announcement is the TV board's slot)
 
 **GM**:
 A staff member who runs the game and never plays.

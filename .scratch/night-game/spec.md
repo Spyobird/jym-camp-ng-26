@@ -33,7 +33,7 @@ Unless stated otherwise, every game rule in this spec is provisional until the c
 
 ## Out of scope
 
-- Freelancer side-quest clues. They are game context only.
+- Side-quest content: the Freelancer clues and the quests themselves, and whether a player has done one. GMs on the ground judge that. The system only sends a GM's Broadcast and records the Bonus Kills a GM awards (see Admin panel).
 - Jail PvP games. Jail masters run them without the system; the system does not track who is in Jail.
 - Night Guard enforcement of Zones and of NPC shouting. The system has no map and no player locations.
 - The route a dead player walks after a scan (to HQ, to Jail, or neither). This is a ground rule for the planning committee. The system assumes every dead player reports to HQ and does not enforce it.
@@ -151,7 +151,8 @@ A **Rotation** is the global tick, at the length set for the Round (five minutes
 
 A **death** record holds: the dead player, the puller (a Roster player, or none), the source (scan, HQ entry, or Final arena), the time it was recorded, and the Rotation number it was recorded in.
 
-- A **Kill** is a death with a puller. A player's Kill count in a Round is the number of the Round's death records crediting them. It is always derived from the death records, so Change puller and Revive correct it.
+- A **Kill** is a death with a puller, or a Bonus Kill. A player's Kill count in a Round is the number of the Round's death records crediting them plus their Bonus Kills. It is kept as a running count that each death, Change puller and Revive moves by one, so they correct it without touching the Bonus Kills.
+- A **Bonus Kill** is a Kill a GM awards with no death behind it (see Admin panel, Bonus Kill). There is no record of each award: a player's Bonus Kills are their Kill count minus the death records crediting them. Bonus Kills count everywhere Kills do: the TV board, the result, the bot's running count and the Top ring split.
 - A Deathmatch player can have several deaths in a Round; at most one is their **current death** (the one they are dead from now).
 - Remove creates no death record.
 - Death records belong to their Round and do not carry over.
@@ -605,6 +606,7 @@ The player-facing interface is small: `/start`, typed text while not joined, the
    | ⛔ | Zone closure |
    | ⏸ / ▶️ | Pause / Resume |
    | ⏹ | Wrap-up, and a Battle Royale Round ended early |
+   | 📣 | Broadcast (a GM's own text) |
    | 🏆 | Result |
 
 3. **A Target's name is never on the first line.** Every message carrying a Target leads with a neutral line and puts the name last, alone on its line (or after "Your Target:" at Round start), so a lock-screen notification preview does not show it. Whether previews show later lines, or a thumbnail of the Target's photo, is a rehearsal check (see Testing and rehearsal). If the name leaks, the fallback is Telegram's spoiler formatting on the name; if the photo leaks, sending it as a spoiler (`has_spoiler`), which blurs it until tapped.
@@ -720,6 +722,16 @@ Must never contain, for all refusals: the name of the owner's Hitman to the owne
 | Final arena | The Rotation after the Safe period | Everyone, NPCs too | Arena live; no more Targets; every survivor fair game; the arena GM has the last word | A Target | `⚠️ Final arena is live. No more Targets. Every survivor is fair game. The GM at the Basketball Court has the last word.` |
 
 Zone closures happen only on a Rotation tick. A GM closing a Zone early or holding it changes which tick carries the warning and the closure (see Game engine rules); the bot only sends what each tick carries. When the Final arena comes early, the remaining closures are skipped and the Safe period message is the one announcement that all Zones are closed.
+
+### Broadcasts and Bonus Kills
+
+| Message | Trigger | Recipient | Must contain | Must never contain | Wording |
+| --- | --- | --- | --- | --- | --- |
+| Broadcast | GM sends a Broadcast from the admin panel | Everyone | The fixed first line, then the GM's text exactly as typed | | `📣 Word from HQ, 47:`<br>`<the GM's text>` |
+| Bonus Kill given | GM awards a positive amount | The player | The amount; new running count | | `✅ HQ credits you 2 for the side job. That's 5. Keep going, 47.` |
+| Bonus Kill taken back | GM awards a minus amount | The player | The amount; new running count | | `✅ Correction from HQ: 2 taken off your count. You're back to 3.` |
+
+A Broadcast is plain text with no formatting and no photo; it carries the Show my code button below the text box like every message without inline buttons. The Handler voice rules do not apply to the GM's own text. A player's reply to a Broadcast gets no answer, as any text a Roster player types today. A Bonus Kill never moves the ring, so it never sends a Target.
 
 ### Stops and endings
 
@@ -965,8 +977,9 @@ The panel is one app with these areas. Exact visual layout is the builder's choi
 3. **Round setup**: shown in place of the Round controls when the state is No Round.
 4. **Zones** (Battle Royale only): the Zone schedule with its controls.
 5. **Last result**: the confirmed result of the previous Round, viewable between Rounds.
-6. **Namelist**: every Namelist entry with its photo, name, the Telegram account that claimed it (or "not joined") and any claim flags; the CSV import and Add entry.
-7. **Registration desk**: a phone page to find an entry, take its photo and show its join link.
+6. **Broadcast**: a text box and Send, with a confirm tap that shows the recipient count. Shown in every state.
+7. **Namelist**: every Namelist entry with its photo, name, the Telegram account that claimed it (or "not joined") and any claim flags; the CSV import and Add entry.
+8. **Registration desk**: a phone page to find an entry, take its photo and show its join link.
 
 ### Control availability
 
@@ -989,6 +1002,8 @@ The panel is one app with these areas. Exact visual layout is the builder's choi
 | Returned (DM) | | Yes | Yes | | | | No |
 | Undo Returned (DM) | | Yes, until the next Rotation | Yes | | | | No |
 | Confirm result | | | | | Yes | Yes | Yes |
+| Broadcast | Yes | Yes | Yes | Yes | Yes | Yes | Yes (shows the Roster count) |
+| Bonus Kill | | Yes | Yes | Yes | Yes | Yes | No |
 | Import Namelist, Add entry, Edit name, Take photo, Dismiss flag | Yes | Yes | Yes | Yes | Yes | Yes | No |
 | Ask again, Remove | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 
@@ -1068,7 +1083,8 @@ The Zones area lists every Zone in order, with the Rotation it closes on, closed
   - dead (in Deathmatch shown as in Jail until Returned; in Battle Royale an NPC). A scanned death shows how and when, e.g. "scanned by Ana, 21:42", so a GM seeing a scanned player at the desk does nothing;
   - waiting: a Deathmatch player marked Returned, or a late joiner, who joins the ring at the next Rotation;
   - waiting for the next Round: a late joiner in Battle Royale or in any Wrap-up.
-- **Action per row**: Enter death (alive players), Returned (dead Deathmatch players), Revive (dead players), plus Edit name, Ask again and Remove.
+- **Action per row**: Enter death (alive players), Returned (dead Deathmatch players), Revive (dead players), Bonus Kill (every player in this Round, any state but removed), plus Edit name, Ask again and Remove.
+- **Kills per row**: in a running Round, each player in it shows their Kill count, with the Bonus Kills part beside it when there is one ("5 Kills, 2 bonus").
 - **Death list**: this Round's deaths, newest first. Each shows the dead player, the puller (or "no Kill"), the time, and the source: "scan", "HQ" or "arena". Each has Change puller (except arena deaths, which never carry a Kill).
 
 ### HQ entry
@@ -1114,6 +1130,27 @@ In the Final arena a GM taps each dead player on the panel. No puller is recorde
 - In Wrap-up nobody has a Target and every scan is refused. HQ entry, Change puller and Revive stay open for pulls made before play stopped. The bot tells everyone time is up and to report to HQ if they were pulled.
 - **Confirm result** (Wrap-up or Final arena; confirm tap): ends the Round and locks it. The result is announced on the bot and the TV board: the top Kills in Deathmatch; in Battle Royale the winner (the last player alive), or no winner if it was ended early. In the Final arena this is the button that confirms the winner.
 - After Confirm result nothing about that Round is editable and it cannot be reopened. The state returns to No Round and its result stays viewable on the panel.
+
+### Broadcast
+
+A one-way message from the GMs to every player, for a side quest or any other notice.
+
+- The GM types the text and presses Send; one confirm tap shows how many players it goes to ("Send to 47 players?"). It goes to Everyone: the whole Roster at the time, in any state, including dead players, NPCs and players not in the Round.
+- Allowed in every state, with or without a Round.
+- Refused when the text is empty (after trimming spaces) or over 4000 characters (Telegram's limit is 4096, with room for the first line).
+- Sent through the send queue like any broadcast. It is not stored, not shown on the TV board, and cannot be taken back once sent. Players' replies are not shown on the panel.
+
+### Bonus Kill
+
+Kills a GM awards by hand, for example once a GM on the ground has seen a side quest done.
+
+- On a player's row: an amount and Save. The amount is a whole number from −10 to 10, not 0; a minus amount takes back a mistaken award. One player per award.
+- Allowed while a Round is running, in every phase before Confirm result (In play, Paused, Safe period, Final arena, Wrap-up), in both modes.
+- The player must be in this Round, in any state but removed: alive, dead, an NPC, or waiting. Refused, with the reason shown, for a Roster player not in this Round, a removed player, or no Round running.
+- A minus amount is refused if it would leave the player with fewer Kills than the death records credit them, so a take-back never removes a real Kill ("Only 2 Bonus Kills to take back.").
+- It changes the Kill count only: no death record, no ring change, no Target. The board, the result and the Top ring split at the next Rotation all see it. In Battle Royale it never decides the winner, and after the Safe period starts it still changes the frozen count, as HQ corrections do.
+- The player is told, with their new running count (see Message catalogue).
+- A second GM's stale press is not detected: two GMs awarding the same player both count. Take one back.
 
 ### Late joiners
 
@@ -1299,7 +1336,7 @@ A claim is one transaction: it reads the entry and the account's player document
 | --- | --- |
 | `state` | alive, dead, waiting (Returned or late joiner, joins at next Rotation), removed |
 | `returnedAt` | DM: set by Returned, cleared by undo |
-| `kills` | running Kill count, updated with each death record |
+| `kills` | running Kill count: moved by one with each death record, Change puller and Revive, and by the amount of each Bonus Kill |
 | `recentHitmen` | `{hitmanId, rotation}` entries for the current Rotation and the two before, for the HQ entry choices |
 | `targetSentRotation` | last Rotation whose Target message was delivered, for the re-send rule |
 
