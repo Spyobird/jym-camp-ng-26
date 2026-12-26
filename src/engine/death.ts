@@ -9,10 +9,12 @@ export type DeathRecorded = Exclude<Outcome, { refusal: string }> & {
   inheritedTargetId?: string;
 };
 
+// The death records crediting a player; their Kill count above this is Bonus Kills.
+export const deathKillsOf = (game: Pick<Game, 'deaths'>, id: string) => Object.values(game.deaths ?? {}).filter((d) => d.pullerId === id).length;
+
 // A player's Kills this Round: their participant's count, or for a puller Not in this Round (no participant doc,
 // credited by HQ entry) the death records crediting them.
-export const killsOf = (game: Pick<Game, 'participants' | 'deaths'>, id: string) =>
-  game.participants[id]?.kills ?? Object.values(game.deaths ?? {}).filter((d) => d.pullerId === id).length;
+export const killsOf = (game: Pick<Game, 'participants' | 'deaths'>, id: string) => game.participants[id]?.kills ?? deathKillsOf(game, id);
 
 // A player's latest death record, as [deathId, death].
 export const currentDeath = (game: Game, playerId: string) =>

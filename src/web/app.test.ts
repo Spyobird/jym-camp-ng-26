@@ -27,7 +27,7 @@ const rounds: Rounds = {
       ...game,
       roster: game.roster.filter((p) => outcome.players?.[p.id]?.onRoster !== false),
       config: { ...game.config, ...outcome.config },
-      round: { ...game.round, ...outcome.round } as Round,
+      round: outcome.round ? ({ ...game.round, ...outcome.round } as Round) : game.round, // no Round stays no Round
       participants: Object.fromEntries(
         Object.entries({ ...game.participants, ...outcome.participants }).map(([id, p]) => [id, { ...game.participants[id], ...p }]),
       ) as Game['participants'],
@@ -374,6 +374,23 @@ it('Pause and Resume: one press each, a second press refused with the current st
   expect(await state()).toMatchObject({ round: { state: 'In play', currentRotation: 1, pausedAt: null } });
 });
 
+it('Broadcast sends the text to the whole Roster with no Round; a non-string text is a 400, a refusal a 409, no session a 401', async () => {
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }, { id: '9', name: 'Ben K', chatId: 9 }] };
+  expect(await post('/api/admin/players/9/remove')).toEqual({ status: 200, body: { ok: true } }); // none to a removed player
+  outbound.length = 0;
+  expect(await post('/api/admin/broadcast', { text: 'Side job at the lake.' })).toEqual({ status: 200, body: { ok: true, sent: 2 } });
+  expect(outbound.map((m) => [m.playerId, m.text])).toEqual([
+    ['42', '📣 Word from HQ, 47:\nSide job at the lake.'],
+    ['7', '📣 Word from HQ, 47:\nSide job at the lake.'],
+  ]);
+  for (const body of [{}, { text: 42 }, undefined]) expect(await post('/api/admin/broadcast', body)).toEqual({ status: 400, body: { error: 'Type a message first.' } });
+  expect(await post('/api/admin/broadcast', { text: '   ' })).toEqual({ status: 409, body: { error: 'Type a message first.' } });
+  expect(outbound).toHaveLength(2);
+  const res = await app.request('/api/admin/broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Hi' }) });
+  expect(res.status).toBe(401);
+  expect(outbound).toHaveLength(2);
+});
+
 it('Enter death records an HQ death with its puller and lists it; a second entry is refused showing the first record', async () => {
   const cookie = sessionCookie(await login('letmein'));
   const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
@@ -416,6 +433,32 @@ it('Change puller, Returned, Undo Returned and Revive from the panel; a stale pr
   expect(await post('/api/admin/players/7/revive')).toEqual({ status: 409, body: { error: 'Not dead: Sarah T is waiting.' } });
   expect(await state()).toMatchObject({ deaths: [], roster: expect.arrayContaining([expect.objectContaining({ id: '9', state: 'alive' })]) });
   expect(game.participants['9'].kills).toBe(0);
+});
+
+it('Bonus Kill from the panel: the row shows the count with its bonus part; a non-integer amount is a 400, a refusal a 409', async () => {
+  const cookie = sessionCookie(await login('letmein'));
+  const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }] };
+  expect(await post('/api/admin/players/42/bonus-kill', { amount: 2 })).toEqual({ status: 409, body: { error: 'Not offered: the Round is No Round.' } });
+  await post('/api/admin/start-round', { timeLimitMinutes: 45 });
+  await post('/api/admin/players/7/death', { pullerId: '42' });
+  outbound.length = 0;
+
+  expect(await post('/api/admin/players/42/bonus-kill', { amount: 2 })).toEqual({ status: 200, body: { ok: true } });
+  expect(outbound.map((m) => [m.playerId, m.text])).toEqual([['42', "✅ HQ credits you 2 for the side job. That's 3. Keep going, 47."]]);
+  expect((await state()).roster.find((p: { id: string }) => p.id === '42')).toMatchObject({ kills: 3, bonus: 2 });
+  expect((await state()).roster.find((p: { id: string }) => p.id === '7')).toMatchObject({ state: 'dead', kills: 0, bonus: 0 });
+  game = { ...game, roster: [...game.roster, { id: '9', name: 'Ben K', chatId: 9 }] }; // on the Roster, Not in this Round: no Save box
+  const ben = (await state()).roster.find((p: { id: string }) => p.id === '9');
+  expect(ben).toMatchObject({ state: 'waiting for the next Round' });
+  expect(ben).not.toHaveProperty('kills');
+  expect(ben).not.toHaveProperty('bonus');
+  for (const body of [{}, { amount: '2' }, { amount: 1.5 }, undefined]) {
+    expect(await post('/api/admin/players/42/bonus-kill', body)).toEqual({ status: 400, body: { error: 'Type a whole number.' } });
+  }
+  expect(await post('/api/admin/players/42/bonus-kill', { amount: -3 })).toEqual({ status: 409, body: { error: 'Only 2 Bonus Kills to take back.' } });
+  expect(await post('/api/admin/players/42/bonus-kill', { amount: 11 })).toEqual({ status: 409, body: { error: 'A Bonus Kill is a whole number from −10 to 10, not 0.' } });
+  expect(game.participants['42'].kills).toBe(3);
 });
 
 it('Battle Royale from the panel: refused with the reason on a bad setting, started with its settings; the last alive wins at Confirm result', async () => {

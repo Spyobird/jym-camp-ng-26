@@ -49,6 +49,8 @@ Start a Deathmatch with A, B and C.
 - [ ] GM uses Revive on a death → the player is back at the next Rotation.
 - [ ] Two GMs enter the same death at once → one death, one Kill.
 - [ ] GM presses Pause → no Targets, scans refused, clock stopped. Resume → play continues.
+- [ ] GM sends a Broadcast with `*stars*` and `<b>tags</b>` in it → the panel asks "Send to 3 players?"; confirm → every player, the dead one too, gets it on their phone under "📣 Word from HQ, 47:" with the text as typed; the Show my code button is still below the text box; the panel says "Sent to 3 players."; the TV board shows nothing.
+- [ ] GM gives a player 2 on their row and presses Save → their phone shows "✅ HQ credits you 2 for the side job. That's N. Keep going, 47."; the row shows "N Kills, 2 bonus"; the TV board's Top Kills shows N. GM saves −2 → "✅ Correction from HQ: 2 taken off your count." and the count is back; −1 more is refused with "Only 0 Bonus Kills to take back."
 - [ ] A new account claims an entry mid-Round → gets a Target at the next Rotation.
 - [ ] GM removes a player → their Hitman gets a new Target, nobody gets a Kill; the entry shows not joined.
 - [ ] Time limit runs out → Wrap-up: no Targets, HQ can still enter and correct deaths.

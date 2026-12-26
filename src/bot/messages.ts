@@ -94,6 +94,10 @@ export const killTakenAway = (dead: string, kills: number) => `✅ Correction fr
 
 export const killGiven = (dead: string, kills: number) => `✅ Correction from HQ: ${dead} was yours after all. That's ${kills}.`;
 
+export const bonusKillGiven = (amount: number, kills: number) => `✅ HQ credits you ${amount} for the side job. That's ${kills}. Keep going, 47.`;
+
+export const bonusKillTakenBack = (amount: number, kills: number) => `✅ Correction from HQ: ${amount} taken off your count. You're back to ${kills}.`;
+
 export const death = (mode: 'Deathmatch' | 'Battle Royale') =>
   mode === 'Deathmatch'
     ? "💀 You're down, 47.\nReport back to HQ now. Hands off every sash until you're back."
@@ -132,3 +136,6 @@ export const resultDeathmatch = (lines: { position: number; name: string; kills:
 export const resultBattleRoyale = (winner: string) => `🏆 Round over. Last one standing: ${winner}.`;
 
 export const resultCalledEarly = () => '⏹ Round over. Called early, no winner.';
+
+// A GM's Broadcast: the fixed first line, then the text exactly as typed (sent without parse_mode, so nothing is formatted).
+export const broadcastMessage = (text: string) => `📣 Word from HQ, 47:\n${text}`;

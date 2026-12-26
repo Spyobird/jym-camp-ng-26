@@ -2,28 +2,28 @@ import { describe, expect, it } from 'vitest';
 import { availableControls } from './controls.ts';
 import type { Mode, PanelState } from './phase.ts';
 
-const CONFIRM_TAP = ['Start Round', 'End Round now', 'Start Final arena', 'Confirm result', 'Ask again', 'Remove'];
-const ROSTER = ['Edit name', 'Ask again', 'Remove'];
+const CONFIRM_TAP = ['Start Round', 'End Round now', 'Start Final arena', 'Confirm result', 'Ask again', 'Remove', 'Broadcast'];
+const EVERY_STATE = ['Edit name', 'Ask again', 'Remove', 'Broadcast'];
 
 // Every cell of the spec's table, written out per mode, with no Final arena trigger pending.
 const EXPECTED: Record<Mode, Record<PanelState, string[]>> = {
   'Battle Royale': {
-    'No Round': ['Start Round', ...ROSTER],
+    'No Round': ['Start Round', ...EVERY_STATE],
     'In play': [
-      'Pause', 'End Round now', 'Close Zone early', 'Hold Zone', 'Start Final arena', 'HQ entry', 'Change puller', 'Revive', ...ROSTER,
+      'Pause', 'End Round now', 'Close Zone early', 'Hold Zone', 'Start Final arena', 'HQ entry', 'Change puller', 'Revive', 'Bonus Kill', ...EVERY_STATE,
     ],
-    Paused: ['Resume', 'End Round now', 'HQ entry', 'Change puller', 'Revive', ...ROSTER],
-    'Safe period': ['Pause', 'End Round now', 'HQ entry', 'Change puller', 'Revive', ...ROSTER],
-    'Final arena': ['End Round now', 'Arena death', 'Change puller', 'Revive', 'Confirm result', ...ROSTER],
-    'Wrap-up': ['HQ entry', 'Change puller', 'Revive', 'Confirm result', ...ROSTER],
+    Paused: ['Resume', 'End Round now', 'HQ entry', 'Change puller', 'Revive', 'Bonus Kill', ...EVERY_STATE],
+    'Safe period': ['Pause', 'End Round now', 'HQ entry', 'Change puller', 'Revive', 'Bonus Kill', ...EVERY_STATE],
+    'Final arena': ['End Round now', 'Arena death', 'Change puller', 'Revive', 'Bonus Kill', 'Confirm result', ...EVERY_STATE],
+    'Wrap-up': ['HQ entry', 'Change puller', 'Revive', 'Bonus Kill', 'Confirm result', ...EVERY_STATE],
   },
   Deathmatch: {
-    'No Round': ['Start Round', ...ROSTER],
-    'In play': ['Pause', 'End Round now', 'HQ entry', 'Change puller', 'Revive', 'Returned', 'Undo Returned', ...ROSTER],
-    Paused: ['Resume', 'End Round now', 'HQ entry', 'Change puller', 'Revive', 'Returned', 'Undo Returned', ...ROSTER],
-    'Safe period': ['Pause', 'End Round now', 'HQ entry', 'Change puller', 'Revive', ...ROSTER],
-    'Final arena': ['End Round now', 'Change puller', 'Revive', 'Confirm result', ...ROSTER],
-    'Wrap-up': ['HQ entry', 'Change puller', 'Revive', 'Confirm result', ...ROSTER],
+    'No Round': ['Start Round', ...EVERY_STATE],
+    'In play': ['Pause', 'End Round now', 'HQ entry', 'Change puller', 'Revive', 'Bonus Kill', 'Returned', 'Undo Returned', ...EVERY_STATE],
+    Paused: ['Resume', 'End Round now', 'HQ entry', 'Change puller', 'Revive', 'Bonus Kill', 'Returned', 'Undo Returned', ...EVERY_STATE],
+    'Safe period': ['Pause', 'End Round now', 'HQ entry', 'Change puller', 'Revive', 'Bonus Kill', ...EVERY_STATE],
+    'Final arena': ['End Round now', 'Change puller', 'Revive', 'Bonus Kill', 'Confirm result', ...EVERY_STATE],
+    'Wrap-up': ['HQ entry', 'Change puller', 'Revive', 'Bonus Kill', 'Confirm result', ...EVERY_STATE],
   },
 };
 

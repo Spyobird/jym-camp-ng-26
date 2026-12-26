@@ -1,11 +1,11 @@
 import type { Outbound } from '../bot/sendQueue.ts';
-import { killGiven, killTakenAway, returnedFromJail, revived } from '../bot/messages.ts';
+import { bonusKillGiven, bonusKillTakenBack, killGiven, killTakenAway, returnedFromJail, revived } from '../bot/messages.ts';
 import { notOffered } from './controls.ts';
-import { currentDeath, killsOf } from './death.ts';
+import { currentDeath, deathKillsOf, killsOf } from './death.ts';
 import { recentHitmenOf } from './hqEntry.ts';
 import type { Game, Outcome, Participant } from './round.ts';
 
-// GM corrections to deaths (Change puller, Revive) and the Deathmatch respawn (Returned and its undo). None touches the ring.
+// GM corrections to deaths (Change puller, Revive), Bonus Kills and the Deathmatch respawn (Returned and its undo). None touches the ring.
 
 const nameOf = (game: Game, id: string) => game.roster.find((p) => p.id === id)?.name ?? game.names?.[id] ?? '';
 
@@ -41,6 +41,22 @@ export function changePuller(game: Game, { deathId, pullerId }: { deathId: strin
   if (death.pullerId) credit(death.pullerId, -1, killTakenAway);
   if (pullerId) credit(pullerId, 1, killGiven);
   return { roundId: game.config!.currentRoundId!, deaths: { [deathId]: { ...death, pullerId } }, participants, messages };
+}
+
+// Bonus Kill: a GM adds amount (−10 to 10, not 0) to a player's Kill count, with no death and no ring change.
+// A take-back stops at the death Kills, so it never removes a real Kill.
+export function bonusKill(game: Game, playerId: string, amount: number): Outcome {
+  const refusal = notOffered(game, 'Bonus Kill');
+  if (refusal) return { refusal };
+  const state = game.participants[playerId]?.state;
+  if (!state || state === 'removed') return { refusal: `No Bonus Kill: ${stateOf(game, playerId)}.` };
+  if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 10) return { refusal: 'A Bonus Kill is a whole number from −10 to 10, not 0.' };
+  const before = killsOf(game, playerId);
+  const bonus = before - deathKillsOf(game, playerId);
+  if (-amount > bonus) return { refusal: `Only ${bonus} Bonus Kill${bonus === 1 ? '' : 's'} to take back.` };
+  const kills = before + amount;
+  const text = amount > 0 ? bonusKillGiven(amount, kills) : bonusKillTakenBack(-amount, kills);
+  return { roundId: game.config!.currentRoundId!, participants: { [playerId]: { kills } }, messages: to(game, playerId, text) };
 }
 
 // Revive: strikes a dead player's current death and its Kill. They wait for the next Rotation; the ring stays as it is.

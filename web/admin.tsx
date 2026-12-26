@@ -5,10 +5,11 @@ import { shrinkPhoto } from './photo.ts';
 
 // hitmen: the "Who pulled them?" choices, for a player who can be entered dead. deaths: this Round's, newest first.
 // returned: a Deathmatch player marked Returned, waiting for the next Rotation. Each listed death carries its Change puller choices.
+// kills and bonus: a player in this Round's Kill count and its Bonus Kills part.
 type Hitmen = { id: string; name: string; rotation: number }[];
 // A Roster row carries its Namelist entry's photo and the claiming Telegram account, side by side with the Namelist name.
 type State = {
-  roster: { id: string; name: string; entryId?: string; photoAt?: number | null; telegramName?: string; username?: string | null; state?: string; hitmen?: Hitmen; returned?: boolean }[];
+  roster: { id: string; name: string; entryId?: string; photoAt?: number | null; telegramName?: string; username?: string | null; state?: string; hitmen?: Hitmen; returned?: boolean; kills?: number; bonus?: number }[];
   deaths: (DeathRow & { id: string; hitmen: Hitmen })[];
 };
 type DeathRow = { playerId: string; name: string; puller: string | null; source: string; recordedAt: number };
@@ -149,6 +150,12 @@ function Admin() {
         <h2>Last result</h2>
         {state?.lastResult && <LastResult result={state.lastResult} />}
       </section>
+      {state?.controls.includes('Broadcast') && (
+        <section className="area">
+          <h2>Broadcast</h2>
+          <BroadcastArea rosterCount={state.roster.length} refresh={refresh} />
+        </section>
+      )}
       <section className="area">
         <h2>Namelist</h2>
         {state && <NamelistArea entries={state.namelist} refresh={refresh} />}
@@ -448,6 +455,15 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
     if (ok) setNotice(`Changed the puller of ${d.name}.`);
   }
 
+  async function awardBonus(event: FormEvent<HTMLFormElement>, p: Player) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const amount = Number(new FormData(form).get('amount'));
+    if (!(await act(`players/${p.id}/bonus-kill`, { amount }))) return;
+    form.reset();
+    setNotice(amount > 0 ? `${p.name}: ${amount} Bonus ${amount === 1 ? 'Kill' : 'Kills'} given.` : `${p.name}: ${-amount} taken back.`);
+  }
+
   // Edit name on the player's Namelist entry.
   async function rename(event: FormEvent<HTMLFormElement>, p: Player) {
     event.preventDefault();
@@ -507,6 +523,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                       {p.state === 'dead' && mode === 'Battle Royale' ? 'NPC' : p.state}
                       {p.returned && ' (Returned)'}
                       {death && `: ${how(death)}`}
+                      {p.kills !== undefined && ` · ${p.kills} ${p.kills === 1 ? 'Kill' : 'Kills'}${p.bonus ? `, ${p.bonus} bonus` : ''}`}
                     </td>
                     <td className="actions">
                       {controls.includes('HQ entry') && p.state === 'alive' && (
@@ -523,6 +540,12 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                       {p.state === 'dead' && controls.includes('Revive') && <ConfirmControl label="Revive" path={`players/${p.id}/revive`} refresh={refresh} />}
                       {p.returned && controls.includes('Undo Returned') && (
                         <ConfirmControl label="Undo Returned" path={`players/${p.id}/undo-returned`} refresh={refresh} />
+                      )}
+                      {controls.includes('Bonus Kill') && p.kills !== undefined && (
+                        <form className="rename" onSubmit={(e) => awardBonus(e, p)}>
+                          <input name="amount" type="number" min={-10} max={10} step={1} required aria-label={`Bonus Kills for ${p.name}`} title="−10 to 10; a minus amount takes back" placeholder="Bonus" />
+                          <button>Save</button>
+                        </form>
                       )}
                       {p.entryId && (
                         <button type="button" onClick={() => setRenaming(p.id)}>
@@ -790,6 +813,48 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
             Cancel
           </button>
         </div>
+      )}
+      {notice && <p role="alert">{notice}</p>}
+    </form>
+  );
+}
+
+// A text box and Send, with a confirm tap showing the Roster count; the answer says how many players it went to.
+function BroadcastArea({ rosterCount, refresh }: { rosterCount: number; refresh: () => void }) {
+  const [text, setText] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [sending, setSending] = useState(false); // nothing server-side refuses a repeat, so a second tap must not send twice
+  const [notice, setNotice] = useState('');
+
+  async function send() {
+    setSending(true);
+    const res = await fetch('/api/admin/broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).catch(() => undefined);
+    setSending(false);
+    setConfirming(false);
+    refresh(); // as the other controls: a 401 shows the sign-in again
+    const answer = res ? await res.json().catch(() => ({})) : {};
+    if (res?.ok) setText('');
+    setNotice(res?.ok ? `Sent to ${answer.sent} ${answer.sent === 1 ? 'player' : 'players'}.` : res ? (answer.error ?? 'Something went wrong.') : 'No connection. Try again.');
+  }
+
+  return (
+    <form className="setup" onSubmit={(e) => { e.preventDefault(); setNotice(''); setConfirming(true); }}>
+      <label>
+        Message to every player
+        <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} rows={4} required />
+      </label>
+      {confirming ? (
+        <div className="confirm">
+          <p>Send to {rosterCount} {rosterCount === 1 ? 'player' : 'players'}?</p>
+          <button type="button" onClick={send} disabled={sending}>
+            Confirm Send
+          </button>
+          <button type="button" onClick={() => setConfirming(false)} disabled={sending}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button>Send</button>
       )}
       {notice && <p role="alert">{notice}</p>}
     </form>

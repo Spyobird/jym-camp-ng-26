@@ -14,12 +14,14 @@ import { boardView } from '../engine/board.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { enterDeath, recentHitmenOf } from '../engine/hqEntry.ts';
+import { deathKillsOf } from '../engine/death.ts';
 import { arenaDeath } from '../engine/finalArena.ts';
-import { changePuller, markReturned, undoReturned } from '../engine/corrections.ts';
+import { bonusKill, changePuller, markReturned, undoReturned } from '../engine/corrections.ts';
 import { reviveAndReopen, startBattleRoyale } from '../engine/battleRoyale.ts';
 import type { Death } from '../engine/round.ts';
 import { pause, resume } from '../engine/pause.ts';
 import { removePlayer } from '../engine/roster.ts';
+import { broadcast } from '../engine/broadcast.ts';
 import { closeZoneEarly, holdZone } from '../engine/zones.ts';
 import { startFinalArena, undoStartFinalArena } from '../engine/safePeriod.ts';
 import { countdownEnd } from '../engine/clock.ts';
@@ -114,6 +116,10 @@ export function createApp({
         // The "Who pulled them?" choices, for a player who can be entered dead.
         hitmen: live && participants[id]?.state === 'alive' ? hitmen(id) : undefined,
         returned: live && participants[id]?.state === 'waiting' && participants[id].returnedAt != null, // Deathmatch: Returned, not yet in the ring
+        // A player in this Round: their Kill count and its Bonus Kills part.
+        kills: live && participants[id] && participants[id].state !== 'removed' ? participants[id].kills : undefined,
+        // Participants and deaths come from separate live listeners, so for a moment the deaths can run ahead of the count.
+        bonus: live && participants[id] && participants[id].state !== 'removed' ? Math.max(0, participants[id].kills - deathKillsOf(game, id)) : undefined,
       })),
       // newest first, each with the Change puller choices
       deaths: live ? Object.entries(deaths).sort(([, a], [, b]) => b.recordedAt - a.recordedAt).map(([id, d]) => ({ id, ...deathView(names, d), hitmen: hitmen(d.playerId) })) : [],
@@ -296,6 +302,14 @@ export function createApp({
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
   });
 
+  // Bonus Kill: amount is added to the player's Kill count; the engine checks the range and the take-back.
+  app.post('/api/admin/players/:id/bonus-kill', async (c) => {
+    const { amount } = await c.req.json().catch(() => ({}));
+    if (!Number.isInteger(amount)) return c.json({ error: 'Type a whole number.' }, 400);
+    const outcome = await rounds.runCommand((game) => bonusKill(game, c.req.param('id'), amount));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
   // Remove: off the Roster at once, in any state, releasing the claim; an In-ring player's ring is repaired as at a death,
   // with no Kill. Ask again is the same Remove with the Ask again message.
   app.post('/api/admin/players/:id/remove', async (c) => {
@@ -306,6 +320,14 @@ export function createApp({
   app.post('/api/admin/players/:id/ask-again', async (c) => {
     const outcome = await rounds.runCommand((game) => removePlayer(game, c.req.param('id'), Date.now(), true));
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true });
+  });
+
+  // Broadcast: the GM's text to the whole Roster, in any state; answers how many players it went to.
+  app.post('/api/admin/broadcast', async (c) => {
+    const { text } = await c.req.json().catch(() => ({}));
+    if (typeof text !== 'string') return c.json({ error: 'Type a message first.' }, 400);
+    const outcome = await rounds.runCommand((game) => broadcast(game, text));
+    return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true, sent: outcome.messages.length });
   });
 
   // The TV board, open to anyone (no passcode), from the listener cache.

@@ -99,9 +99,10 @@ it('a second Confirm result is refused as stale; every control is refused on an 
   expect(enterWrapUp(ended, 'time limit', NOW + 60 * 60_000)).toHaveProperty('refusal');
   expect(rotationStep(ended, 9, Math.random)).toHaveProperty('refusal');
   expect(showMyCode(ended, '1', 'A'.repeat(22), NOW, 'bot')).toHaveProperty('refusal');
-  // The panel offers only Start and the Roster controls, none of which touch the Ended Round.
+  // The panel offers only Start, Broadcast and the Roster controls, none of which touch the Ended Round.
   expect(Object.keys(availableControls(panelState(ended.round!), 'Deathmatch', { arenaPending: false }))).toEqual([
     'Start Round',
+    'Broadcast',
     'Edit name',
     'Ask again',
     'Remove',
