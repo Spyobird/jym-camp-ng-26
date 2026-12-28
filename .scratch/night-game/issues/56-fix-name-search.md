@@ -1,7 +1,7 @@
 # Fix: names the search misses
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -24,6 +24,16 @@ Everything else about the search stays: up to 8 choices, no flags past 8 claimed
 
 ## Acceptance
 
-- [ ] A test for every example above, and that today's passing cases still pass.
-- [ ] CHANGELOG line under Unreleased.
-- [ ] `npm run build` and the repo's tests pass.
+- [x] A test for every example above, and that today's passing cases still pass.
+- [x] CHANGELOG line under Unreleased.
+- [x] `npm run build` and the repo's tests pass.
+
+## Comments
+
+- 2026-12-29, built:
+  - `src/store/namelist.ts`: `searchNamelist` turns the typed text into a pattern over the folded name (`fold`, `pattern`). Spaces stay significant, so "Li An" is not offered Lian; punctuation is optional on both sides. Under 3 letters or digits (2 in a script without upper and lower case) only a whole name matches. The count no longer includes spaces and punctuation, so "s/o" or "J T" gets Too many matches.
+  - A claimed whole name is Already claimed and flags only that entry. When one is claimed, an entry spelled exactly as typed (`nameKey`) wins: Is this you? if unclaimed, Already claimed for it alone if claimed. So Jose can join by name when José is claimed. When none is claimed, every match is offered as before: "John Lim" offers John Lim and John Lim B.
+  - `nameHas` is the admin panel's comparison, used by the registration desk, the HQ desk and "Who pulled them?" in `web/admin.tsx`. The file imports Firestore as types only, so none of it reaches the page.
+  - `nameKey` composes accents (NFC); stored keys are composed when compared. Add entry and Edit name read the whole Namelist, as Import does, because a query on `nameKey` would miss a key stored decomposed. No migration.
+  - Not covered: letters that are not an accent on a plain one (ø, đ, ł) must be typed as written.
+  - Tests in `src/store/namelist.test.ts`. The admin page's searches were built and type-checked, not tried in a browser.

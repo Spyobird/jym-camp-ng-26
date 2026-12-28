@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { mmss } from './countdown.ts';
 import { shrinkPhoto } from './photo.ts';
+import { nameHas } from '../src/store/namelist.ts';
 
 // hitmen: the "Who pulled them?" choices, for a player who can be entered dead. deaths: this Round's, newest first.
 // returned: a Deathmatch player marked Returned, waiting for the next Rotation. Each listed death carries its Change puller choices.
@@ -320,7 +321,7 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
   // A join, or an Ask again, puts the personal link away: Ask again has cancelled it.
   const joined = !!entry?.account;
   useEffect(() => setPortalQr(undefined), [entryId, joined]);
-  const matches = entries.filter((e) => e.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
+  const matches = entries.filter((e) => nameHas(e.name, search)).sort((a, b) => a.name.localeCompare(b.name));
 
   // A desk action; a refusal is shown to the GM. True on success.
   async function act(path: string, body: BodyInit, type: string) {
@@ -459,7 +460,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
   const [changing, setChanging] = useState<string>(); // the death whose puller is being changed
   const [notice, setNotice] = useState('');
   const rows = roster
-    .filter((p) => p.name.toLowerCase().includes(search.toLowerCase()))
+    .filter((p) => nameHas(p.name, search))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   // A desk action; a refusal is shown to the GM. True on success.
@@ -677,7 +678,7 @@ function WhoPulled({
 }) {
   const [pick, setPick] = useState<string | null>(); // undefined until the GM picks; null is "no Kill"
   const [search, setSearch] = useState('');
-  const others = search ? roster.filter((p) => p.id !== player.id && p.name.toLowerCase().includes(search.toLowerCase())) : [];
+  const others = search ? roster.filter((p) => p.id !== player.id && nameHas(p.name, search)) : [];
   const option = (value: string | null, label: string, key: string) => (
     <label key={key}>
       <input type="radio" name="puller" checked={pick === value} onChange={() => setPick(value)} /> {label}
