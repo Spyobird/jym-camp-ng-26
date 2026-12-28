@@ -521,6 +521,36 @@ it('Battle Royale from the panel: refused with the reason on a bad setting, star
   expect((await state()).lastResult).toEqual({ winner: 'Ana L' });
 });
 
+it('Hold Zone, Close Zone early, Undo Start Final arena, Arena death and Rotation length each reach their own command, from one press', async () => {
+  game = { participants: {}, roster: ['42', '7', '9'].map((id) => ({ id, name: `P${id}`, chatId: Number(id) })) };
+  const before = game;
+  expect((await post('/api/admin/start-round', { timeLimitMinutes: 30, rotationMinutes: 3 })).status).toBe(200);
+  expect(game.round!.settings).toMatchObject({ rotationMinutes: 3 });
+  game = before;
+  const zones = [{ name: 'Field', closesOnRotation: 6 }, { name: 'Lake', closesOnRotation: 9 }];
+  expect((await post('/api/admin/start-round', { mode: 'Battle Royale', zones, arenaTriggerCount: 2, arenaName: 'Court', rotationMinutes: 3 })).status).toBe(200);
+  expect(game.round!.settings).toMatchObject({ rotationMinutes: 3 });
+  const closings = () => game.round!.zones!.map((z) => z.closesOnRotation);
+  const press = async (path: string) => expect(await post(`/api/admin/${path}`)).toEqual({ status: 200, body: { ok: true } });
+
+  await press('hold-zone'); // this closure and every later one, by one
+  expect(closings()).toEqual([7, 10]);
+  await press('close-zone-early'); // this closure only, to two Rotations from now
+  expect(closings()).toEqual([2, 10]);
+
+  await press('start-final-arena');
+  expect(game.round!.arenaRequestedAt).toEqual(expect.any(Number));
+  await press('undo-start-final-arena');
+  expect(game.round!.arenaRequestedAt).toBeNull();
+  expect(closings()).toEqual([2, 10]);
+
+  game = { ...game, round: { ...game.round!, state: 'Final arena' } };
+  await press('players/7/arena-death');
+  expect(Object.values(game.deaths!)).toEqual([expect.objectContaining({ playerId: '7', pullerId: null, source: 'arena' })]);
+  expect(Object.values(game.participants).map((p) => p.kills)).toEqual([0, 0, 0]);
+  expect((await post('/api/admin/players/7/arena-death')).status).toBe(409);
+});
+
 // The Portal: entry w1 with a personal link, nobody on the Roster.
 const KEY = 'k'.repeat(22);
 const ALREADY = "🕶 Someone already holds that file. See HQ and they'll sort it out.";

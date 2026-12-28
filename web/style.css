@@ -33,6 +33,31 @@ h2 {
 
 /* Admin panel */
 
+button:disabled,
+input:disabled,
+select:disabled {
+  opacity: 0.5;
+}
+
+/* Floats, so that it moves no button under a GM's thumb. */
+.lost.connection {
+  --alarm: #d92d20;
+  position: fixed;
+  top: 0.5rem;
+  left: 50%;
+  z-index: 1;
+  margin: 0;
+  font-size: 1rem;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.unsaved {
+  grid-column: 1 / -1;
+  padding: 0.5rem 1rem;
+  text-align: center;
+}
+
 .login {
   display: grid;
   gap: 0.75rem;
@@ -396,6 +421,69 @@ body.tv {
   cursor: pointer;
 }
 
+/* Last in the desk and stuck to the bottom of the screen: in view from any row, and it moves no button. */
+.failures {
+  position: sticky;
+  bottom: 0;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--card);
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+}
+
+.failures li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.failures button {
+  font: inherit;
+  padding: 0.5rem 0.7rem;
+}
+
+/* On a phone a player, death or entry is a line of cells with its buttons on the line below. */
+@media (max-width: 700px) {
+  .roster:has(.actions) tr {
+    display: flex;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--line);
+  }
+  .roster:has(.actions) :is(th, td) {
+    flex: 1 1 20%;
+    min-width: 0;
+    padding-inline: 0.25rem;
+    border: 0;
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+  .roster:has(.actions) th:last-child {
+    display: none; /* Actions */
+  }
+  .roster td:is(.actions, [colspan], :has(> .rename)) {
+    flex-basis: 100%;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    text-align: left;
+    white-space: normal;
+  }
+  .actions .control {
+    margin: 0;
+  }
+  .actions button + button {
+    margin-left: 0;
+  }
+}
+
 /* Round bar and Round setup */
 
 .bar {
@@ -473,6 +561,7 @@ body.tv {
 
 .confirm p {
   margin: 0 0 0.5rem;
+  white-space: normal; /* in a player's row too: a long question must not widen the desk */
 }
 
 .confirm button + button {
