@@ -14,6 +14,8 @@ import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { boardView } from '../engine/board.ts';
 import { playerView } from '../engine/playerView.ts';
+import { showMyCode } from '../engine/code.ts';
+import { CODE_LIFETIME_MS } from '../engine/scan.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { enterDeath, recentHitmenOf } from '../engine/hqEntry.ts';
@@ -417,6 +419,15 @@ export function createApp({
     if (heldOnTelegram(entryId, entry)) return c.json({ error: alreadyClaimed() }, 409);
     if (roster.some((p) => p.id === playerId)) return c.json({ joined: true, ...playerView(state, playerId, Date.now()) });
     return c.json({ joined: false, entryId, name: entry.name, photoAt: entry.photoAt ?? null });
+  });
+
+  // Show my code. An empty refusal is a player not on the Roster. The code is only in this answer: it is not stored as a message.
+  app.post('/api/play/code', async (c) => {
+    const [entryId] = playerSession(c);
+    const outcome = await rounds.runCommand((game) => showMyCode(game, portalPlayerId(entryId), newToken(), Date.now(), botUsername(), publicBaseUrl));
+    if ('refusal' in outcome) return c.json({ refusal: outcome.refusal });
+    const [{ text, qr }] = outcome.messages;
+    return c.json({ caption: text, qr: `data:image/png;base64,${qrPng(qr!).toString('base64')}`, expiresAt: outcome.code!.mintedAt + CODE_LIFETIME_MS });
   });
 
   // The player's own photo, or their Target's at this moment, by the rule the screen follows: no Target shown, no photo.

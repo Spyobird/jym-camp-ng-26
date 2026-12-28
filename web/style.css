@@ -677,6 +677,7 @@ body.play {
 .play #root:has(.timer) {
   gap: 0.6rem;
   padding-top: 0.75rem;
+  padding-bottom: 0; /* the Show my code bar has its own */
 }
 
 .play .who,
@@ -717,6 +718,62 @@ body.play {
   height: 25vh;
   margin-top: 0.4rem;
   object-fit: contain;
+}
+
+/* Last on the page and stuck to the bottom of the screen, so it is always in reach and never covers the last message. */
+.show-code {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.6rem 0;
+  background: var(--bg);
+}
+
+.show-code p {
+  font-size: 1.1rem;
+}
+
+/* An open code, over everything. White, for the camera. */
+.play .code {
+  --ink: #1d1d1f;
+  --muted: #6b6b70;
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 1rem;
+  background: #fff;
+  color: var(--ink);
+}
+
+.code img {
+  display: block;
+  width: min(100%, 100vh);
+  margin: 0 auto;
+}
+
+.code > :not(img) {
+  margin: 0 1rem 0.6rem;
+}
+
+.code .burns {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.code .timer {
+  font-size: 2.5rem;
+}
+
+.code button {
+  padding: 0.5rem 1.2rem;
+}
+
+.code > p {
+  font-size: 1.1rem;
+  white-space: pre-wrap;
 }
 
 .play .lost {

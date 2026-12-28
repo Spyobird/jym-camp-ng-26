@@ -17,8 +17,9 @@ export const newToken = () => randomBytes(16).toString('base64url');
 
 const STALE_CODE_REQUEST_MS = 2 * 60_000;
 
+// publicBaseUrl: for a code whose Hitman is on the Portal.
 // sendText: the send queue's photo send, so Is this you? and Joined share its file_id path; awaited, so replies keep their order.
-export function createBot(token: string, players: Players, rounds: Rounds, cache: Live, sendText = photoSender()) {
+export function createBot(token: string, players: Players, rounds: Rounds, cache: Live, sendText = photoSender(), publicBaseUrl?: string) {
   const bot = new Bot(token);
 
   // Private chats only: a /start in a group would store the group as the player's chat.
@@ -29,7 +30,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
 
   // Show my code, from a button or /code. The photo goes out through the send queue; a refusal is a direct reply.
   async function code(ctx: Context) {
-    const outcome = await rounds.runCommand((game) => showMyCode(game, String(ctx.from!.id), newToken(), Date.now(), ctx.me.username!)); // every bot has a username
+    const outcome = await rounds.runCommand((game) => showMyCode(game, String(ctx.from!.id), newToken(), Date.now(), ctx.me.username!, publicBaseUrl)); // every bot has a username
     if ('refusal' in outcome && outcome.refusal) await ctx.reply(outcome.refusal, { reply_markup: showMyCodeKeyboard });
   }
   // A /code or keyboard tap more than 2 minutes old (replayed after an outage) gets no code and no reply: a fresh scannable

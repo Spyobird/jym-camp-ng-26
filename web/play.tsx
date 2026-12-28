@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hhmm, mmss, timeLeft } from './countdown.ts';
+import { CODE_LIFETIME_MS } from '../src/engine/scan.ts';
 import type { PlayerView } from '../src/engine/playerView.ts';
 
 const POLL_MS = 3000;
 const POST_MS = 10_000;
 const NEW_MS = 60_000; // how long a message stays highlighted
 
+type Code = { caption: string; qr: string; expiresAt: number };
 type Player = { joined: false; entryId: string; name: string; photoAt: number | null };
 // What the page shows: a line of text (retry: with Try again), the signed-in player not yet joined, or the game.
 // offset: server time minus this phone's time.
@@ -138,21 +140,54 @@ function Shown({ screen, tryAgain, refuse }: { screen?: Screen; tryAgain: () => 
         )}
       </>
     );
-  if ('view' in screen) return <Game {...screen} />;
+  if ('view' in screen) return <Game {...screen} refuse={refuse} />;
   return <IsThisYou key={screen.player.entryId} player={screen.player} refuse={refuse} />;
 }
 
 // The game screen (spec, Game screen), top to bottom.
-function Game({ view, offset }: { view: PlayerView; offset: number }) {
+function Game({ view, offset, refuse }: { view: PlayerView; offset: number; refuse: (text: string) => void }) {
   const [now, setNow] = useState(Date.now());
+  const [code, setCode] = useState<Code>(); // open, full screen
+  const [asking, setAsking] = useState(false);
+  const [noCode, setNoCode] = useState(''); // why the last tap gave none
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(tick);
   }, []);
 
+  useEffect(() => setNoCode(''), [view.status]); // "Nobody is fair game" is out of date once play goes on
+  const codeOver = !!code && (view.dead || timeLeft(code.expiresAt, now, offset) <= 0);
+  useEffect(() => {
+    if (codeOver) setCode(undefined);
+  }, [codeOver]);
+
+  async function showMyCode() {
+    setAsking(true);
+    setNoCode('');
+    const res = await post('code');
+    const answer: Code | { refusal: string } | undefined = res?.ok ? await res.json().catch(() => undefined) : undefined;
+    const signedOut = await refusalOf(res);
+    setAsking(false);
+    if (signedOut) return refuse(signedOut);
+    if (!answer) return setNoCode('No connection. Try again.');
+    if ('refusal' in answer) return setNoCode(answer.refusal);
+    setNow(Date.now());
+    setCode(answer);
+  }
+
   const left = (endsAt: number) => mmss(timeLeft(endsAt, now, offset));
   const roundLeft = view.roundEndsAt != null ? left(view.roundEndsAt) : view.roundTimeLeft != null ? mmss(view.roundTimeLeft) : null;
   const { target } = view;
+  const messages = (shown: PlayerView['messages']) => (
+    <ol className="messages">
+      {shown.map((m, i) => (
+        <li key={i} className={timeLeft(m.at + NEW_MS, now, offset) > 0 ? 'new' : undefined}>
+          <time>{hhmm(m.at)}</time>
+          <p>{m.text}</p>
+        </li>
+      ))}
+    </ol>
+  );
   return (
     <>
       <header>
@@ -177,15 +212,27 @@ function Game({ view, offset }: { view: PlayerView; offset: number }) {
       {view.messages.length > 0 && (
         <section>
           <h2>Messages</h2>
-          <ol className="messages">
-            {view.messages.map((m, i) => (
-              <li key={i} className={timeLeft(m.at + NEW_MS, now, offset) > 0 ? 'new' : undefined}>
-                <time>{hhmm(m.at)}</time>
-                <p>{m.text}</p>
-              </li>
-            ))}
-          </ol>
+          {messages(view.messages)}
         </section>
+      )}
+      <div className="show-code">
+        {noCode && <p role="alert">{noCode}</p>}
+        <button type="button" className="yes" disabled={asking} onClick={showMyCode}>
+          Show my code
+        </button>
+      </div>
+      {code && !codeOver && (
+        <div className="code" role="dialog" aria-modal="true" aria-label="Your code" onClick={() => setCode(undefined)}>
+          <img src={code.qr} alt="QR code for your Hitman to scan" />
+          <div className="burns">
+            <span className="timer">{left(code.expiresAt)}</span>
+            <button type="button" autoFocus>
+              Close
+            </button>
+          </div>
+          {messages(view.messages.filter((m) => m.at >= code.expiresAt - CODE_LIFETIME_MS))}
+          <p>{code.caption}</p>
+        </div>
       )}
     </>
   );

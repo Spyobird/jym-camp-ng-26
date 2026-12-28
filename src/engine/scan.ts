@@ -5,7 +5,7 @@ import { stopAtLastAlive } from './living.ts';
 import type { Game, Outcome } from './round.ts';
 
 const MAX_SCAN_AGE_MS = 30_000;
-const CODE_LIFETIME_MS = 2 * 60_000;
+export const CODE_LIFETIME_MS = 2 * 60_000;
 
 // A scan: /start <token> from scanner, tapped at tapAt (the message date), handled at now. game.code is the code
 // looked up by the token, read in the same transaction. The checks run in the spec's order; the first refusal wins.

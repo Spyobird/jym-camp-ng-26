@@ -607,7 +607,7 @@ it('sign-in: a wrong key, an entry with no key, an unknown entry and a malformed
 it('a body over 1 KB is a 413 on every Portal route, before the session check', async () => {
   portalEntry();
   const raw = JSON.stringify({ entryId: 'w1', key: KEY, more: 'x'.repeat(1024) });
-  for (const path of ['sign-in', 'join']) {
+  for (const path of ['sign-in', 'join', 'code']) {
     expect(await play(path, { raw })).toMatchObject({ status: 413, body: { error: expect.any(String) } });
     expect((await play(path, { raw, headers: { 'content-length': String(raw.length) } })).status).toBe(413);
   }
@@ -688,6 +688,7 @@ async function wesInPlay() {
   const alive = { state: 'alive' as const, kills: 0, recentHitmen: [] };
   game = {
     ...game,
+    config: { currentRoundId: 'r1' },
     round: { mode: 'Deathmatch', settings: { timeLimitMinutes: 45 }, state: 'In play', startedAt: now, endsAt: now + 45 * 60_000, anchorAt: now, anchorRotation: 0, currentRotation: 0, ring: ['web-w1', '8', '7'] },
     participants: { 'web-w1': alive, '8': alive, '7': alive },
   };
@@ -714,6 +715,40 @@ it("photo: the Target's at this moment and the player's own; never their Hitman'
   expect(await statuses()).toEqual([200, 404, 200, 404]);
   game = { ...game, round: { ...playing, state: 'Paused', pausedFrom: 'In play', pausedAt: Date.now() } as Round };
   expect(await statuses()).toEqual([200, 404, 404, 404]);
+});
+
+it('code: the caption, the QR code of the link and its end, 2 minutes after the mint', async () => {
+  await wesInPlay();
+  outbound.length = 0;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const { status, body } = await play('code', { cookie: COOKIE, body: {} });
+  expect(outbound).toEqual([expect.objectContaining({ playerId: 'web-w1', chatId: null, qr: expect.stringMatching(/^https:\/\/t\.me\/night_game_bot\?start=[\w-]{22}$/) })]);
+  expect([status, body]).toEqual([200, { caption: outbound[0].text, qr: expect.stringMatching(/^data:image\/png;base64,/), expiresAt: Date.now() + 2 * 60_000 }]);
+  expect(Buffer.from(body.qr.split(',')[1], 'base64')).toEqual(qrPng(outbound[0].qr!));
+});
+
+it('code: a refusal is a 200 with its text, empty when not joined; no session is a 401 and runs no command', async () => {
+  await wesInPlay();
+  outbound.length = 0;
+  const code = async (cookie?: string) => {
+    const { status, body } = await play('code', { cookie, body: {} });
+    return [status, body];
+  };
+  botUsername = undefined;
+  expect(await code(COOKIE)).toEqual([200, { refusal: "🕶 I can't make your code just yet. Try again in a minute, or go to HQ." }]);
+  botUsername = 'night_game_bot';
+  game = { ...game, round: undefined };
+  expect(await code(COOKIE)).toEqual([200, { refusal: "🕶 No Round is running. You're on the books as Wes P." }]);
+  game = { ...game, roster: [] };
+  expect(await code(COOKIE)).toEqual([200, { refusal: '' }]);
+
+  const run = vi.spyOn(rounds, 'runCommand');
+  expect(await code()).toEqual([401, SIGNED_OUT]);
+  entries.w1 = { ...entries.w1, portalKey: null };
+  expect(await code(COOKIE)).toEqual([401, SIGNED_OUT]);
+  expect(run).not.toHaveBeenCalled();
+  run.mockRestore();
+  expect(outbound).toEqual([]);
 });
 
 it('no answer carries a portalKey; portal: true is on a Portal player\'s entry only', async () => {

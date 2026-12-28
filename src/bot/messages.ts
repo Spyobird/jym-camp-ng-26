@@ -46,6 +46,8 @@ export const codeRefusedWaiting = () => "🕶 You're not in play yet. Your Targe
 export const codeRefusedNotInRound = () => "🕶 You're in from the next Round. Nothing to show yet.";
 // Not in the spec (ticket 38, Open questions, bot 4): default Handler-voice line for the user to review.
 export const codeRefusedArena = () => '🕶 No codes in the arena. The GM there has the last word.';
+// Not in the spec (web-portal ticket 04): default Handler-voice line for the user to review.
+export const codeRefusedNoLink = () => "🕶 I can't make your code just yet. Try again in a minute, or go to HQ.";
 
 // The Round's Rotation length, as the messages say it.
 const minutes = (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`;

@@ -60,7 +60,7 @@ function memoryRounds(world: ReturnType<typeof memoryWorld>, state: Omit<Game, '
 // fail(method) gives an error reply for that call.
 function testBot(world = memoryWorld(), rounds = memoryRounds(world).rounds, fail: (method: string) => object | undefined = () => undefined) {
   const photos = { entry: (id: string) => world.entries[id], get: async () => undefined, setFileId: async () => {}, clearFileId: async () => {} };
-  const bot = createBot('123:test', world.players, rounds, world.cache, photoSender(photos));
+  const bot = createBot('123:test', world.players, rounds, world.cache, photoSender(photos), 'https://game.example');
   bot.botInfo = { id: 1, is_bot: true, first_name: 'Night Game', username: 'night_game_bot' } as typeof bot.botInfo;
   let calls: { method: string; payload: unknown }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
@@ -198,6 +198,18 @@ it('the keyboard tap in play mints a code as /code does; one more than 2 minutes
   const now = Math.floor(Date.now() / 1000);
   expect(await send(42, '💀 Show my code', now - 121)).toEqual([]);
   expect(outcomes).toHaveLength(1);
+});
+
+it("/code from a Telegram player whose Hitman is on the Portal carries the Portal link", async () => {
+  const world = memoryWorld(['Ana L']);
+  world.docs.set('web-e9', { chatId: null, entryId: 'e9', name: 'Wes P', telegramName: 'Portal', username: null, onRoster: true, joinedAt: Timestamp.now() });
+  const round = { mode: 'Deathmatch', state: 'In play', ring: ['web-e9', '42'] } as Game['round'];
+  const { outcomes, rounds } = memoryRounds(world, { config: { currentRoundId: 'r1' }, round, participants: {} });
+  const send = testBot(world, rounds);
+  await send(42, '[yes:e1]');
+  expect(await send(42, '/code')).toEqual([]);
+  const token = 'code' in outcomes[0] ? outcomes[0].code!.token : '';
+  expect(outcomes[0]).toMatchObject({ code: { hitman: 'web-e9' }, messages: [{ chatId: 42, qr: `https://game.example/play#scan=${token}` }] });
 });
 
 it('the keyboard label from an account not on the Roster is not a name search: no reply', async () => {
