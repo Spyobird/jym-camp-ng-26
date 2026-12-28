@@ -57,6 +57,11 @@ it('sends the Inherited Target In play only; the ring is repaired In play, Pause
   }
 });
 
+it("each message goes to its own player's phone: the Kill to the puller's", () => {
+  const outcome = enterDeath(game(), { playerId: '2', pullerId: '4', at: AT }) as { messages: { playerId: string; chatId: number }[] };
+  expect(outcome.messages.map((m) => [m.playerId, m.chatId])).toEqual([['2', 102], ['4', 104], ['1', 101]]);
+});
+
 it('a puller who is also the current Hitman gets the Kill, then the Inherited Target; "no Kill" credits nobody', () => {
   expect(texts(enterDeath(game(), { playerId: '2', pullerId: '1', at: AT }))).toEqual([
     ['2', DEATH],

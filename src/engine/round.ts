@@ -182,7 +182,8 @@ const assignments = (round: Pick<Round, 'ring' | 'topCount'>, rotation: number) 
 // The Rotation step, numbered due (missed Rotations collapse into this one step). Guard, re-checked in the transaction:
 // the Round still ticks and its stored currentRotation is still below due, so overlapping drivers fire it once.
 // underLine: the caller puts a line above each Target block (Resume), so the short block is used, as under a Zone line.
-export function rotationStep(game: Game, due: number, rng: () => number, underLine = false): Outcome {
+// now: when the step fires, for a Safe period that starts late; left out, the step is on time.
+export function rotationStep(game: Game, due: number, rng: () => number, underLine = false, now?: number): Outcome {
   const round = game.round;
   if (!round || (round.state !== 'In play' && round.state !== 'Safe period') || round.currentRotation >= due) {
     return { refusal: `Rotation ${due} is not due.` };
@@ -197,7 +198,7 @@ export function rotationStep(game: Game, due: number, rng: () => number, underLi
 
   // 2. Battle Royale events due at this Rotation: the Final arena's start after the Safe period, the Safe period's start
   // (in place of the Zone events), or Zone closures and warnings.
-  const phase = round.state === 'Safe period' ? startArena(game) : safePeriodStarts(round, due) ? startSafePeriod(game, due) : undefined;
+  const phase = round.state === 'Safe period' ? startArena(game) : safePeriodStarts(round, due) ? startSafePeriod(game, due, now) : undefined;
   const zones = phase ? undefined : round.zones && zoneStep(round.zones, due, rotationMinutesOf(round));
 
   // 3. Only Playing holds Targets; in other phases the ring keeps its membership and nobody is sent a Target.

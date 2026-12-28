@@ -14,16 +14,13 @@ Rules are in [spec.md](../spec.md), Scanning; vocabulary in [GLOSSARY.md](../../
 
 **Environment limits**: never call the real Telegram API, never touch the deployed database, never deploy.
 
-**Engine** (`src/engine/scan.ts`): `scan` itself does not change; the bot's calls behave as today, and a replayed Telegram scan still gets "That code is dead". Add a small command beside it for the Portal, `portalScan(game: Game, playerId: string, now: number): Outcome`:
-
-1. If `game.code` is `used` and its `hitman` is this player, this is a repeat of a scan that did record: return `{ refusal: 'Already recorded', messages: [] }`. It writes nothing and messages nobody. This comes before every other check, so it also answers when the Round has since been Paused or the scanner has died, and still does after a Revive has struck that Kill (accepted).
-2. Otherwise return `scan(game, { scannerId: playerId, scannerChatId: null, tapAt: now, now })`. `tapAt` equals `now`, so "Scan arrived late" cannot happen.
+**Engine** (`src/engine/scan.ts`): nothing to build. Since night-game ticket 54, `scan` itself answers a used code scanned again by its own Hitman, on Telegram or the Portal, with `✅ That one is already on the record, 47.` (refusal `Already on the record`). It writes nothing, messages nobody else, and comes before every other check, so it also answers when the Round has since been Paused or the scanner has died, and still does after a Revive has struck that Kill (accepted). Do not write another check or another line for it.
 
 **Route** (`src/web/app.ts`): `POST /api/play/scan` with `{ token }`, behind the `player` cookie check that ticket 02 put on `/api/play/*`.
 
-- Runs `rounds.runCommand((game) => portalScan(...), token)`. The second argument makes the transaction read the code; `src/store/rounds.ts` already ignores a token that is not well formed, which then gets the "That code is dead" answer. A `token` that is not a string is a 400.
+- Runs `rounds.runCommand((game) => scan(game, { scannerId: playerId, scannerChatId: null, tapAt: now, now }), token)`. `tapAt` equals `now`, so "Scan arrived late" cannot happen. The second argument makes the transaction read the code; `src/store/rounds.ts` already ignores a token that is not well formed, which then gets the "That code is dead" answer. A `token` that is not a string is a 400.
 - Answers 200 with `{ messages: string[] }`, for a Kill and for a refusal alike: the texts of the outcome's messages whose `playerId` is this player, in order. A Kill gives the Kill line, then the inherited Target if there is one. A player who scans their own code gets both lines.
-- For `Already recorded` it answers one line, new in `src/bot/messages.ts` and marked as a default for the user to review: `✅ That one is already on the record, 47.` It gives no Kill count, since the count may have moved on.
+- A repeat of a scan that did record needs no case of its own: `scan`'s one line comes back like any other refusal's.
 - The other phone hears through its own channel: `runCommand` sends the outcome's messages after the commit, as for a Telegram scan. The route sends nothing itself.
 - **401**: the page needs the bot's username to offer Open in Telegram. The cookie check's 401 body gets `botUsername` (from `botUsername()`, `null` when not known yet). It is public: every join link carries it. Nothing is recorded and no command runs.
 
@@ -66,7 +63,6 @@ In [spec.md](../spec.md):
 **Test stand-in first** (`src/web/app.test.ts`): the in-memory `rounds.runCommand` ignores the code token, does not keep codes, and drops a refusal's messages. The real store does all three (`src/store/rounds.ts`). Bring it in line: keep each outcome's `code` by token, put the token's code in `game.code`, and push a refusal's messages to `outbound`. Without this the tests below pass whatever the route does.
 
 - [ ] Engine test (`src/engine/scan.test.ts`): a Portal Hitman's scan records the Kill, uses the code and gives the scanner's messages `chatId: null`.
-- [ ] Engine test: the same player scanning the used code again → `Already recorded`, no messages, no writes, also with the Round Paused; another player scanning that used code → the "Code expired or used" refusal to both phones, as today. The existing test "a replay after a Kill gets 'Code expired or used'" passes unchanged.
 - [ ] Route test: a Portal Hitman scans a live code → 200 with the Kill line and the inherited Target's line; the owner's death message is in `outbound`; the Kill count is 1.
 - [ ] Route test: the same post again → 200 with only the "already on the record" line, nothing new in `outbound`, and the Kill count still 1.
 - [ ] Route test: a bystander gets only their own line, never the owner's; an unknown and a malformed token get "That code is dead"; `{}` and `{ token: 42 }` are a 400.

@@ -57,6 +57,11 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 ### Fixed
 
 - Name search finds a name by any of its words with accents, punctuation and apostrophe style ignored, takes short Chinese names, and answers Already claimed for a taken whole name; the admin panel's searches compare the same way, and composed and decomposed accents are one name (ticket 56).
+- Scans: a dead player is sent nothing on a refused scan, a second Start tap on a good Kill says it is already on the record, a code made before its owner's death is refused, and a removed Hitman no longer scores (ticket 54).
+- "Not your Target" tells both phones that a pull made before the new Target goes to HQ (ticket 54).
+- Revive promises a Target only when the next Rotation will deal one, and Resume into a Safe period repeats the Safe period message (ticket 54).
+- A Safe period that starts late after an outage still lasts one full Rotation (ticket 54).
+- Battle Royale: Start needs three players and refuses a Final arena trigger number at or above the Roster count, Remove and Ask again are refused on the last one standing in Wrap-up, and Undo Start Final arena works while Paused (ticket 54).
 - Boot no longer waits on Telegram; photo reads time out; text fallbacks when a photo cannot be sent.
 - The bot waits for the cache at boot; bulk claim flags are capped.
 - CSV import review fixes.

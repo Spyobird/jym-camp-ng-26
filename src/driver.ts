@@ -22,7 +22,7 @@ export async function driverPass(readRound: ReadRound, rounds: Rounds, now: numb
   await rounds.runCommand((game) => {
     const action = dueAction(game.round, now);
     if (action === null) return { refusal: 'Nothing due.' };
-    return action === 'wrap-up' ? enterWrapUp(game, 'time limit', now) : rotationStep(game, action, rng);
+    return action === 'wrap-up' ? enterWrapUp(game, 'time limit', now) : rotationStep(game, action, rng, false, now);
   });
 }
 

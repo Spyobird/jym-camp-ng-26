@@ -40,9 +40,11 @@ describe.each(['Battle Royale', 'Deathmatch'] as const)('%s', (mode) => {
 });
 
 it('Undo Start Final arena only while a trigger is pending that the living count does not hold; Start Final arena only while none is', () => {
-  const offered = (facts: { arenaPending: boolean; countHolds?: boolean }) =>
-    Object.keys(availableControls('In play', 'Battle Royale', facts)).filter((c) => c.includes('Final arena'));
+  const offered = (facts: { arenaPending: boolean; countHolds?: boolean }, state: PanelState = 'In play') =>
+    Object.keys(availableControls(state, 'Battle Royale', facts)).filter((c) => c.includes('Final arena'));
   expect(offered({ arenaPending: false })).toEqual(['Start Final arena']);
   expect(offered({ arenaPending: true })).toEqual(['Undo Start Final arena']);
   expect(offered({ arenaPending: true, countHolds: true })).toEqual([]);
+  expect(offered({ arenaPending: true }, 'Paused')).toEqual(['Undo Start Final arena']);
+  expect(offered({ arenaPending: true, countHolds: true }, 'Paused')).toEqual([]);
 });

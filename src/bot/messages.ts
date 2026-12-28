@@ -86,11 +86,15 @@ export const inheritedTarget = (target: string) => `🎯 New Target. Your last o
 
 export const killByScan = (dead: string, kills: number) => `✅ ${dead} is down. Well done, 47. That's ${kills}.`;
 
+// The Hitman tapped Start again on a code that already gave them the Kill.
+export const killOnRecord = () => '✅ That one is already on the record, 47.';
+
 export const killAtHq = (dead: string, kills: number) => `✅ The ICA has confirmed it: ${dead} is down. That's ${kills}. Keep going, 47.`;
 
 export const returnedFromJail = () => "🕶 Welcome back, 47. Stay at HQ. Your Target arrives at the next Rotation.";
 
-export const revived = () => "🕶 HQ has struck your death from the record. You're alive, 47. Target arrives at the next Rotation.";
+export const revived = (targetComing: boolean) =>
+  `🕶 HQ has struck your death from the record. You're alive, 47.${targetComing ? ' Target arrives at the next Rotation.' : ''}`;
 
 export const killTakenAway = (dead: string, kills: number) => `✅ Correction from HQ: ${dead} was not your Kill. You're back to ${kills}.`;
 
@@ -107,7 +111,10 @@ export const death = (mode: 'Deathmatch' | 'Battle Royale') =>
 
 // Scan refusals: [line to the scanner, line to the code's owner]. owner is the code owner's name.
 export const scanRefused = {
-  'Not your Target': (owner: string) => [`❌ No Kill. ${owner} is a non-target. Leave them be.`, "❌ That scan didn't count. You're still alive, 47. Get back to business."],
+  'Not your Target': (owner: string) => [
+    `❌ No Kill. ${owner} is a non-target. Leave them be. If you pulled them before your new Target came, take them to HQ.`,
+    "❌ That scan didn't count. If your sash was pulled, report to HQ. If not, you're still alive, 47. Get back to business.",
+  ],
   'Code expired or used': () => ['❌ That code is dead. Have your target show a fresh one.', '❌ Your code burned out. Tap Show my code again.'],
   'Safe period, Pause or Wrap-up': () => [
     '❌ CEASEFIRE. Stand down for the time being, 47.',
