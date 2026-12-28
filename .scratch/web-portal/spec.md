@@ -165,7 +165,7 @@ A Portal Hitman scans with the phone's camera app, which opens `/play#scan=<toke
 
 1. The page posts the token to `POST /api/play/scan` at once, and removes it from the address bar once the server has answered.
 2. The service runs the existing `scan` with the session's player, `scannerChatId: null`, and its own clock for both `tapAt` and `now`. The check order, refusals and Kill are unchanged. "Scan arrived late" cannot happen here.
-3. The answer carries the scanner's own message texts, shown at the top of the game screen. The other phone hears through its own channel.
+3. The answer carries the scanner's own message texts, shown at the top of the game screen, but not a new Target's: that would be out of date after the next Rotation, and Target and Messages show it. The other phone hears through its own channel.
 
 | Case | Result |
 | --- | --- |

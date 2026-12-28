@@ -819,11 +819,11 @@ const scanned = async (body: unknown, cookie: string | undefined = COOKIE) => {
 };
 const DEAD_CODE = '❌ That code is dead. Have your target show a fresh one.';
 
-it('scan: the Kill and the inherited Target for the scanner, the death for the owner; the same scan again is on the record and counts once', async () => {
+it('scan: the Kill line alone in the answer, the inherited Target sent as a message, the death for the owner; the same scan again is on the record and counts once', async () => {
   await wesInPlay();
   const token = await codeOf('8');
-  expect(await scanned({ token })).toEqual([200, { messages: ["✅ Zoe Q is down. Well done, 47. That's 1.", '🎯 New Target\nSarah T'] }]);
-  expect(outbound.filter((m) => m.playerId === 'web-w1').map((m) => m.chatId)).toEqual([null, null]);
+  expect(await scanned({ token })).toEqual([200, { messages: ["✅ Zoe Q is down. Well done, 47. That's 1."] }]);
+  expect(outbound.filter((m) => m.playerId === 'web-w1').map((m) => [m.chatId, m.text])).toEqual([[null, "✅ Zoe Q is down. Well done, 47. That's 1."], [null, '🎯 New Target\nSarah T']]);
   expect(outbound.filter((m) => m.playerId !== 'web-w1')).toEqual([expect.objectContaining({ playerId: '8', chatId: 8, text: expect.stringContaining("You're down, 47.") })]);
   expect(game.participants['web-w1'].kills).toBe(1);
 

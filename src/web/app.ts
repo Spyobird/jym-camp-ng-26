@@ -452,13 +452,14 @@ export function createApp({
   });
 
   // A scan opened on the Portal. The answer has the scanner's own lines only, for a Kill and a refusal alike.
+  // Not a new Target's: the answer stays on the page, and would still name it after the next Rotation.
   app.post('/api/play/scan', oneAtATime, async (c) => {
     const { token } = (await c.req.json().catch(() => null)) ?? {};
     if (typeof token !== 'string') return c.json({ error: 'No code in that scan.' }, 400);
     const playerId = portalPlayerId(playerSession(c)[0]);
     const now = Date.now();
     const outcome = await rounds.runCommand((game) => scan(game, { scannerId: playerId, scannerChatId: null, tapAt: now, now }), token);
-    return c.json({ messages: (outcome.messages ?? []).filter((m) => m.playerId === playerId).map((m) => m.text) });
+    return c.json({ messages: (outcome.messages ?? []).filter((m) => m.playerId === playerId && m.targetRotation === undefined).map((m) => m.text) });
   });
 
   // The player's own photo, or their Target's at this moment, by the rule the screen follows: no Target shown, no photo.
