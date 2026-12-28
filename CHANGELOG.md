@@ -56,6 +56,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Fixed
 
+- Name search finds a name by any of its words with accents, punctuation and apostrophe style ignored, takes short Chinese names, and answers Already claimed for a taken whole name; the admin panel's searches compare the same way, and composed and decomposed accents are one name (ticket 56).
 - Boot no longer waits on Telegram; photo reads time out; text fallbacks when a photo cannot be sent.
 - The bot waits for the cache at boot; bulk claim flags are capped.
 - CSV import review fixes.

@@ -54,7 +54,7 @@ This is the conceptual model. Physical storage is in Architecture.
 
 The **Namelist** is the list of people signed up for camp. A **Namelist entry** holds a name and, once taken at registration, a **registration photo**. Entries come from a CSV import before camp, or from HQ adding one by hand for a late sign-up.
 
-- A Namelist name is unique, compared ignoring case and spaces. (Import and edit rules: see Admin panel.)
+- A Namelist name is unique, compared ignoring case and spaces. An accent typed composed or decomposed is the same; names that differ by an accent are different names. (Import and edit rules: see Admin panel.)
 - An entry is **claimed** when one Telegram account is linked to it. An entry has at most one claim, and an account claims at most one entry. (Linking rules: see Join flow.)
 
 A **player** is a claimed Namelist entry together with the Telegram account that claimed it. The **Roster** is the set of players for the whole night.
@@ -492,8 +492,8 @@ For a player who missed the desk, could not scan, or was unlinked:
 
 1. On `/start` with no payload from an account that is not on the Roster, the bot sends the join prompt.
 2. Any text from an account not on the Roster is taken as a name and searched for on the Namelist. The bot keeps no conversation state: every step is either a fresh search or a button whose data names the entry.
-3. **Match rule**: an entry matches when its whole name, or any single word of it, starts with the typed text, ignoring case and with runs of spaces treated as one. "john", "John D" and "doe" all match "John Doe"; "ohn" and "Doe John" do not. Typed text shorter than 3 characters matches nothing and gets the Too many matches reply, unless it is an entry's whole name, so one stray letter cannot flag half the Namelist (decided by the user, 2026-12-08).
-4. The bot answers by the matching **unclaimed** entries:
+3. **Match rule**: an entry matches when the typed text starts at the start of any of its words and runs on from there, ignoring case, accents and punctuation, with runs of spaces treated as one. "john", "John D" and "doe" all match "John Doe"; "ohn" and "Doe John" do not. "Tan Wei Ming" matches "Tan, Wei Ming", "Jose" matches "José", "OBrien" and "O’Brien" match "O'Brien", and "Siew Hoon" matches "Siew-Hoon"; a missing space is not ignored ("Li An" does not match "Lian"). Typed text of fewer than 3 letters or digits (punctuation and spaces not counted) matches nothing and gets the Too many matches reply, unless it is an entry's whole name, so one stray letter cannot flag half the Namelist (decided by the user, 2026-12-08). In a script without upper and lower case, such as Chinese or Tamil, 2 letters are enough: "李明" matches "李明 Li Ming". Text that is the whole name of a claimed entry gets Already claimed and flags that entry, whatever else matches. The exception is an entry spelled exactly as typed (ignoring only case and spaces): it alone is then the answer, Is this you? if it is unclaimed, Already claimed and a flag if it is claimed. So "Jose" finds Jose even when José is claimed; with both unclaimed, both are offered. Nobody is offered another entry because their own is taken (ticket 56).
+4. Otherwise the bot answers by the matching **unclaimed** entries:
 
    | Unclaimed matches | Bot sends |
    | --- | --- |
@@ -650,7 +650,7 @@ Lines marked "(draft)" are new with the Namelist and are to be confirmed (see Op
 | Too many matches | Name search with more than eight unclaimed matches | That account | Type more of the name | | (draft) `🕶 Too many files match that. Give me more of your name.` |
 | No match | Name search with no match at all | That account | Try again as signed up; see HQ | | (draft) `🕶 Nobody by that name on my list. Try again the way you signed up, or see HQ.` |
 | Said no | [No] tapped on Is this you? | That account | Type the name again; see HQ if not on the list | | (draft) `🕶 Then give me your name again, the way you signed up. Not on my list? See HQ.` |
-| Already claimed | A claim of an entry claimed by another account: join link, [Yes], or a name search whose only matches are claimed | That account. HQ is flagged (see Admin panel) | Someone already holds that file; see HQ | The holder's Telegram name; that the holder is told (they are not) | (draft) `🕶 Someone already holds that file. See HQ and they'll sort it out.` |
+| Already claimed | A claim of an entry claimed by another account: join link, [Yes], or a name search for a claimed entry's whole name (unless an unclaimed entry is spelled exactly as typed) or whose only matches are claimed | That account. HQ is flagged (see Admin panel) | Someone already holds that file; see HQ | The holder's Telegram name; that the holder is told (they are not) | (draft) `🕶 Someone already holds that file. See HQ and they'll sort it out.` |
 | Bad join link | `/start join_<entryId>` naming no Namelist entry | That account | Type the name instead | | (draft) `🕶 That link is no good. Type your name instead.` |
 | Already on the Roster | A join link or join button from an account that has claimed an entry | That account | Their Roster name; see HQ if it is wrong | | (draft) `🕶 You're already on the books as Ana L. If that's wrong, see HQ.` |
 | Joined | Entry claimed, no Round running | The player | Their own photo, if any; their Roster name; wait for the Round; Show my code explained; [Show my code] button | | `🕶 Welcome to the ICA, Ana L.`<br>`Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Keep our honour sacred.`<br>`[Show my code]` |
@@ -1029,7 +1029,7 @@ The Namelist area lists every entry, Roster or not. Each row shows the entry's p
 
 A phone page in the admin panel, behind the same passcode, used on registration day and later for retakes and late sign-ups.
 
-1. **Find**: a name search on the Namelist, matching as the GM types on any part of the name, ignoring case. Each match shows its photo (if any) and whether it is claimed. "Add entry" is offered here too.
+1. **Find**: a name search on the Namelist, matching as the GM types on any part of the name, ignoring case, accents, punctuation and spaces at the ends. Each match shows its photo (if any) and whether it is claimed. "Add entry" is offered here too.
 2. **Take photo**: a file input for images, which on a phone offers the camera or the photo library. The page shrinks the picture in the browser to at most 800 pixels on its longest side, as a JPEG at quality 0.8 (typically under 150 KB), shows it, and saves it on a tap. The service refuses a file over 700 KB or not a JPEG. Picking from the library is how photos taken while the service was down are uploaded later.
 3. **Join link**: once the photo is saved (or straight away, for an entry with no photo), the page shows the entry's join link as a large QR code. The player scans it with their phone camera and taps Start. The page shows "Joined as <Telegram name>" once the claim lands (it polls like the rest of the panel). For an entry already claimed it shows the holder instead of the QR code.
 
@@ -1077,7 +1077,7 @@ The Zones area lists every Zone in order, with the Rotation it closes on, closed
 
 ### HQ desk: search and player rows
 
-- **Search**: matches Roster players as the GM types, on any part of the name, ignoring case. Every match is a row with the photo, the full name and its state. The photo tells the GM which match is the person in front of them; failing that, the player can read their own Roster name off their phone.
+- **Search**: matches Roster players as the GM types, on any part of the name, ignoring case, accents, punctuation and spaces at the ends. Every match is a row with the photo, the full name and its state. The photo tells the GM which match is the person in front of them; failing that, the player can read their own Roster name off their phone.
 - **Player states shown**:
   - alive;
   - dead (in Deathmatch shown as in Jail until Returned; in Battle Royale an NPC). A scanned death shows how and when, e.g. "scanned by Ana, 21:42", so a GM seeing a scanned player at the desk does nothing;
@@ -1287,7 +1287,7 @@ Proposed, minimal. It stores what the decided behaviour needs; the rules themsel
 | Field | Purpose |
 | --- | --- |
 | `name` | Namelist name, from the import, Add entry or Edit name |
-| `nameKey` | name lowercased with spaces removed, for the uniqueness check |
+| `nameKey` | name lowercased with spaces removed and accents composed (Unicode NFC), for the uniqueness check; one stored before ticket 56 may be decomposed, so it is composed when compared |
 | `claimedBy` | the Telegram user ID that claimed it, or null |
 | `photoAt` | when the current photo was saved, or null for no photo |
 | `photoFileId` | Telegram's `file_id` for the current photo once sent, or null. Cleared by a retake |
@@ -1542,7 +1542,7 @@ Choices this spec made for the Namelist and registration photo that the user has
 1. **Consent.** The camp's sign-up consent is assumed to cover taking, storing, showing and sending campers' photos as described in Photos and privacy, including Telegram's own copies, which cannot be deleted. Blocks registration day, not building. (ADR 0003)
 2. **Player identity is the Telegram account.** Kills and Round state follow the account, not the Namelist entry, so a wrong link fixed mid-Round keeps the Kills with the person who made them, and the existing engine keeps its player IDs. Blocks the data-model change. (ADR 0003)
 3. **Ask again is a Remove** that also asks the account for its name: the claim is released at once and the player leaves the ring until they claim again, as a late joiner. The alternative (stay in the ring while re-picking) leaves a player with no entry, or two players with one name. Blocks reworking Ask again. (ADR 0003)
-4. **Name search rule**: the whole name or any word of it starts with the typed text, ignoring case; only unclaimed entries are offered; up to eight candidates as buttons. Does not block (the rule is one function). (ADR 0003)
+4. **Name search rule**: the typed text starts at the start of any word of the name, ignoring case, accents and punctuation; the whole name of a claimed entry is Already claimed, unless an unclaimed entry is spelled exactly as typed, which is then offered; otherwise only unclaimed entries are offered; up to eight candidates as buttons. Does not block (the rule is one function). (ADR 0003)
 5. **No "Is this you?" on the join link**: the desk GM watches the scan, so it claims at once. Does not block. (ADR 0003)
 6. **Already claimed is flagged, not resolved**: the refused account's Telegram name and username go on the entry's row until a GM dismisses them; the holder is not told. Does not block. (ADR 0003)
 7. **Kill by scan split in two**: the Kill line and the new Target go as two messages, and the Inherited Target line is reordered to "New Target. Your last one is already down.", so a photo is never read as the dead player's. This changes two settled lines. Blocks the Target-photo work only for wording. The user's 2026-12-11 revision kept the old Inherited Target order plus a colon; the spec's reordered line was kept. (ADR 0003)
