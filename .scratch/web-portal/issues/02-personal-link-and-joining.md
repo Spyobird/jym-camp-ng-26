@@ -1,7 +1,7 @@
 # Personal link, session and joining
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 01
 
 ## Goal
@@ -45,6 +45,8 @@ The callers in `src/web/app.test.ts` and `src/store/live.test.ts` need them too.
 ### Portal routes
 
 Every `/api/play/*` response, errors included, is `Cache-Control: no-store`. A refusal's body is `{ error }`. Never log the key or put it in a body: it leaves only in the QR code and the `Set-Cookie` header.
+
+**Body limit** (added 2026-12-29, from a security review): these routes are open to anyone, so `bodyLimit` on `/api/play/*`, ahead of the session check, answers 413 to a body over 1 KB before it is read.
 
 **Session**: the cookie `player` holds `<entryId>.<key>`: `HttpOnly`, `SameSite=Strict`, `Path=/`, 30 days, `Secure` when `x-forwarded-proto` is `https`, as the admin cookie does. It is not signed. Every route but sign-in checks it against the entry's current `portalKey` in the live cache and answers 401 if it does not match. Sign-in checks the posted key the same way, with one shared helper. Two traps, for both:
 
@@ -103,20 +105,34 @@ In [spec.md](../spec.md): Personal link; Session; Joining; Messages (a new join)
 
 Route tests go in `src/web/app.test.ts`, whose stand-ins gain the new `Namelist` method and a `players` built on `decideClaim`, as in `src/bot/bot.test.ts`.
 
-- [ ] `portal-qr`: the PNG equals `qrPng` of the full link; a second request gives the same key; after Ask again it gives a different one. 401 without the passcode, 404, 409 and 503 as above, with no key made on a refusal. The response is `no-store`.
-- [ ] Emulator test: two `portalKey` calls at once on one entry return the same key.
-- [ ] Emulator test (`src/store/players.test.ts`): with older messages stored for `web-<entryId>`, a claim with `chatId: null` leaves only its reply; a second claim (`onRoster`) changes nothing; a Telegram claim writes no `portalMessages` document.
-- [ ] Engine test: Remove and Ask again both write `portalKey: null` with `claimedBy: null`.
-- [ ] Sign-in: the right key sets the cookie with every attribute above, `Secure` only behind `https`. A wrong key, an empty key on an entry whose `portalKey` is missing, null or `''`, an unknown entry and a body that is not JSON are each a 401 with no cookie and no flag.
-- [ ] Sign-in alone claims nothing: the entry is still unclaimed afterwards.
-- [ ] Join: the claim gets exactly `{ userId: 'web-<entryId>', chatId: null, telegramName: 'Portal', username: null }` and the session's own entry, whatever the body says; a second join is a 200.
-- [ ] Signing in again after joining makes no claim and no flag.
-- [ ] An entry held by a Telegram account: sign-in is a 409 with one flag and no cookie; for a session from before the claim, the state is a 409 without the name and the photo a 404.
-- [ ] After Ask again, the old cookie gets 401 from state, join and photo.
-- [ ] A state request and a sign-in made before `cache.ready` resolves, with the Namelist still empty, wait and are then accepted. A cookie with an empty key (`<entryId>.`) is a 401 on an entry with no key.
-- [ ] Photo: the player's own is served as `image/jpeg`; another entry's is a 404. Every `/api/play/*` response tested here, 401s included, is `no-store`.
-- [ ] With a `portalKey` on a claimed and on an unclaimed entry, neither key appears in the raw body of `/api/admin/state`, `/api/board`, `/api/play/state`, sign-in, join, Add entry, Edit name, Dismiss flag or Ask again. `portal: true` is on a Portal player's entry and absent from a Telegram player's.
-- [ ] Chrome, device mode, against a stand-in or the emulator with a throwaway bot token: open a link, see the address bar cleaned once the server answers, "Is this you?", Yes, the joined screen; a reload stays signed in; with the server stopped, the link stays in the address bar and Try again works once it is back; with another tab in front for 10 seconds, the Network panel shows no poll, and coming back polls at once; a dead link and a signed-out page say so.
-- [ ] Chrome, desk page: No Telegram? and back; "Joined on the Portal" within a few seconds of joining; Show sign-in link; without `PUBLIC_BASE_URL` the GM sees the reason.
-- [ ] CHANGELOG line under Unreleased, Added.
-- [ ] Existing tests still pass (`npm run build` and `npm test`).
+- [x] `portal-qr`: the PNG equals `qrPng` of the full link; a second request gives the same key; after Ask again it gives a different one. 401 without the passcode, 404, 409 and 503 as above, with no key made on a refusal. The response is `no-store`.
+- [x] Emulator test: two `portalKey` calls at once on one entry return the same key.
+- [x] Emulator test (`src/store/players.test.ts`): with older messages stored for `web-<entryId>`, a claim with `chatId: null` leaves only its reply; a second claim (`onRoster`) changes nothing; a Telegram claim writes no `portalMessages` document.
+- [x] Engine test: Remove and Ask again both write `portalKey: null` with `claimedBy: null`.
+- [x] Sign-in: the right key sets the cookie with every attribute above, `Secure` only behind `https`. A wrong key, an empty key on an entry whose `portalKey` is missing, null or `''`, an unknown entry and a body that is not JSON are each a 401 with no cookie and no flag.
+- [x] Sign-in alone claims nothing: the entry is still unclaimed afterwards.
+- [x] Join: the claim gets exactly `{ userId: 'web-<entryId>', chatId: null, telegramName: 'Portal', username: null }` and the session's own entry, whatever the body says; a second join is a 200.
+- [x] Signing in again after joining makes no claim and no flag.
+- [x] An entry held by a Telegram account: sign-in is a 409 with one flag and no cookie; for a session from before the claim, the state is a 409 without the name and the photo a 404.
+- [x] After Ask again, the old cookie gets 401 from state, join and photo.
+- [x] A state request and a sign-in made before `cache.ready` resolves, with the Namelist still empty, wait and are then accepted. A cookie with an empty key (`<entryId>.`) is a 401 on an entry with no key.
+- [x] Photo: the player's own is served as `image/jpeg`; another entry's is a 404. Every `/api/play/*` response tested here, 401s included, is `no-store`.
+- [x] With a `portalKey` on a claimed and on an unclaimed entry, neither key appears in the raw body of `/api/admin/state`, `/api/board`, `/api/play/state`, sign-in, join, Add entry, Edit name, Dismiss flag or Ask again. `portal: true` is on a Portal player's entry and absent from a Telegram player's.
+- [x] Chrome, device mode, against a stand-in or the emulator with a throwaway bot token: open a link, see the address bar cleaned once the server answers, "Is this you?", Yes, the joined screen; a reload stays signed in; with the server stopped, the link stays in the address bar and Try again works once it is back; with another tab in front for 10 seconds, the Network panel shows no poll, and coming back polls at once; a dead link and a signed-out page say so.
+- [x] Chrome, desk page: No Telegram? and back; "Joined on the Portal" within a few seconds of joining; Show sign-in link; without `PUBLIC_BASE_URL` the GM sees the reason.
+- [x] CHANGELOG line under Unreleased, Added.
+- [x] Existing tests still pass (`npm run build` and `npm test`).
+
+## Comments
+
+- 2026-12-29, built:
+  - `src/store/namelist.ts`: `portalKey` on `Entry` and in the store, with `portalPlayerId` and `heldOnTelegram`, which the routes share. `src/engine/roster.ts` clears the key. `src/store/players.ts` stores a Portal claim's reply.
+  - `src/web/app.ts`: `portal-qr`, `portal: true` in the admin state, and the four `/api/play/*` routes behind one session check. `src/main.ts` passes `players` and `publicBaseUrl`.
+  - Added during the build, from a security review: the 1 KB body limit on `/api/play/*`, with a test. `/api/login` has the same gap and is left alone: a separate fix, awaiting the user.
+  - `web/play.html`, `web/play.tsx`, `web/style.css`, and the desk page in `web/admin.tsx`. The shown QR code has a button to put it away, "Hide sign-in link" for a joined player.
+  - Browser checks: headless Chrome at 360 px, driven by a script, against `createApp` on the Firestore emulator with a made-up bot username. The bot was not started, so no bot token was needed. No real phone or camera was used (ticket 08).
+  - Drafts for the user to review: "One moment, 47.", "Your link didn't get through, 47. Check your signal.", "That didn't get through, 47. Try again.", "Wrong file, then. Show this screen to the GM, 47.", "You're in, 47. Keep this page open.", and the GM's 409 and 503 reasons on the desk page.
+- 2026-12-29, after review:
+  - `players.claim` takes the session's key and checks it against the entry in its transaction, so an old session cannot rejoin just after Ask again or Remove, while the live cache trails. A cleared or replaced key is `badEntry`, a 401, with nothing written.
+  - Page: "This isn't me" has a **Go back** button (draft wording), and a photo that fails to load on "Is this you?" gives way to the "no photo" box. Desk: a slow Portal QR code failure no longer shows on the next entry opened.
+  - Tests: `joined: false` with someone else on the Roster, and a `badEntry` join is a 401.

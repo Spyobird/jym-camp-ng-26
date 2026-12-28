@@ -24,17 +24,18 @@ const cache = liveCache(db); // before the bot, which searches its Namelist
 const portalMessages = portalMessageStore(db);
 const rounds = roundStore(db, splitSend((m) => queue.send(m), portalMessages.send)); // the queue needs the bot, which needs rounds
 const photos = photoStore(db);
+const players = playerStore(db);
 const sendText = photoSender({ ...photos, ready: cache.ready, entry: (entryId) => cache.state().namelist[entryId] }); // one, so a photo uploads once
-const bot = createBot(setting('BOT_TOKEN'), playerStore(db), rounds, cache, sendText);
+const bot = createBot(setting('BOT_TOKEN'), players, rounds, cache, sendText);
 const queue = createSendQueue(bot.api, (m) => recordTargetSent(db, m), (m) => targetsHeld(db, m), () => rounds.current(), sendText);
 startDriver(() => cache.state().round, rounds, () => queue.resend()); // the re-send runs after the driver's boot run
 // The bot's username, for the desk's join links. Not awaited: grammY retries getMe forever on a Telegram outage, which must
 // not keep the server from starting. Polling and the webhook path init on their own; the join-QR route answers 503 until then.
 void bot.init().catch((err) => console.error('getMe failed:', err));
 const botUsername = () => (bot.isInited() ? bot.botInfo.username : undefined);
-const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, namelist: namelistStore(db), photos, rounds, cache, botUsername });
+const app = createApp({ adminPasscode: setting('ADMIN_PASSCODE'), db, namelist: namelistStore(db), players, photos, rounds, cache, botUsername, publicBaseUrl: process.env.PUBLIC_BASE_URL || undefined });
 await startTransport(bot, app, process.env); // before serve: it adds the webhook route
 const port = Number(process.env.PORT ?? 3000);
-serve({ fetch: app.fetch, port }, () => console.log(`Night Game on http://localhost:${port} (/admin, /board)`));
+serve({ fetch: app.fetch, port }, () => console.log(`Night Game on http://localhost:${port} (/admin, /board, /play)`));
 
 bot.api.setMyCommands([{ command: 'code', description: 'Show my code' }]).catch(console.error); // a Telegram blip must not stop boot

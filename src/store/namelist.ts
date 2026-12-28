@@ -8,6 +8,7 @@ export type Entry = {
   photoAt: number | null;
   photoFileId: string | null;
   claimFlags: ClaimFlag[];
+  portalKey?: string | null; // the secret in the entry's personal link; missing means none
 };
 // A refused claim of an already claimed entry, shown on its row until a GM dismisses it.
 export type ClaimFlag = { at: number; telegramName: string; username: string | null };
@@ -23,6 +24,8 @@ export type Namelist = {
   editName(entryId: string, typed: string): Promise<NameCheck | { result: 'unknown' }>;
   // Removes the flag made at `at`; false when no entry has that id.
   dismissFlag(entryId: string, at: number): Promise<boolean>;
+  // The entry's portalKey: newKey, stored, if it has none. 'held' when a Telegram account holds the entry.
+  portalKey(entryId: string, newKey: string): Promise<{ result: 'unknown' } | { result: 'held' } | { result: 'key'; key: string }>;
 };
 
 export const MAX_NAME = 60;
@@ -30,6 +33,9 @@ export const MAX_ROWS = 400; // Firestore allows 500 writes in one transaction; 
 
 export const nameKey = (name: string) => name.replace(/\s/g, '').toLowerCase();
 export const newEntry = (name: string): Entry => ({ name, nameKey: nameKey(name), claimedBy: null, photoAt: null, photoFileId: null, claimFlags: [] });
+
+export const portalPlayerId = (entryId: string) => `web-${entryId}`;
+export const heldOnTelegram = (entryId: string, entry: Pick<Entry, 'claimedBy'>) => !!entry.claimedBy && entry.claimedBy !== portalPlayerId(entryId);
 
 // The name rule for Import, Add entry and Edit name: trimmed, not empty, at most 60 characters, no other entry's nameKey.
 // ownId: the entry being edited, which may keep its own name in a new case or spacing.
@@ -178,6 +184,16 @@ export function namelistStore(db: Firestore): Namelist {
         if (!entry) return false;
         t.update(ref, { claimFlags: entry.claimFlags.filter((f) => f.at !== at) });
         return true;
+      }),
+
+    portalKey: (entryId, newKey) =>
+      db.runTransaction(async (t) => {
+        const ref = namelist.doc(entryId);
+        const entry = (await t.get(ref)).data() as Entry | undefined;
+        if (!entry) return { result: 'unknown' as const };
+        if (heldOnTelegram(entryId, entry)) return { result: 'held' as const };
+        if (!entry.portalKey) t.update(ref, { portalKey: newKey });
+        return { result: 'key' as const, key: entry.portalKey || newKey };
       }),
   };
 }

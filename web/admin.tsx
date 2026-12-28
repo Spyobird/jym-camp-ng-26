@@ -31,9 +31,9 @@ type PanelData = State & {
   lastResult?: ResultLine[] | { winner: string | null }; // Battle Royale: the winner's name, null for no winner
   namelist: Entry[];
 };
-// account: the claiming Telegram account, null for not joined. flags: refused claims of this entry, until a GM dismisses them.
+// account: the claiming Telegram account, null for not joined; portal: true when that is a Portal player. flags: refused claims of this entry, until a GM dismisses them.
 type Account = { telegramName: string; username: string | null };
-type Entry = { id: string; name: string; photoAt: number | null; account: Account | null; flags: (Account & { at: number })[] };
+type Entry = { id: string; name: string; photoAt: number | null; account: Account | null; portal?: true; flags: (Account & { at: number })[] };
 const accountText = (a: Account) => `${a.telegramName}${a.username ? ` @${a.username}` : ''}`;
 type Skipped = { row: number; name: string; reason: string };
 
@@ -306,6 +306,7 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
   const [notice, setNotice] = useState('');
   const [shrunk, setShrunk] = useState<Blob>(); // the picked picture, shrunk, until saved
   const [showJoinLink, setShowJoinLink] = useState(false);
+  const [portalQr, setPortalQr] = useState<string>(); // the personal link's QR code, by a URL new on each press
   const preview = useMemo(() => shrunk && URL.createObjectURL(shrunk), [shrunk]);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview);
@@ -316,6 +317,9 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
     setNotice('');
     setShowJoinLink(entry?.photoAt === null); // an entry with no photo shows its join link straight away
   }, [entryId]);
+  // A join, or an Ask again, puts the personal link away: Ask again has cancelled it.
+  const joined = !!entry?.account;
+  useEffect(() => setPortalQr(undefined), [entryId, joined]);
   const matches = entries.filter((e) => e.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
 
   // A desk action; a refusal is shown to the GM. True on success.
@@ -324,6 +328,20 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
     refresh();
     if (!res?.ok) setNotice(!res ? 'No connection. Try again.' : ((await res.json().catch(() => ({}))).error ?? 'Something went wrong.'));
     return !!res?.ok;
+  }
+
+  function showPortalQr(e: Entry) {
+    setNotice('');
+    setPortalQr(`/api/admin/namelist/${e.id}/portal-qr?t=${Date.now()}`);
+  }
+
+  // An image cannot say why it failed: ask the route again for its reason.
+  async function portalQrFailed(url: string) {
+    setPortalQr(undefined);
+    const opened = location.hash; // names the entry
+    const res = await fetch(url).catch(() => undefined);
+    const reason = !res ? 'No connection. Try again.' : ((await res.json().catch(() => ({}))).error ?? 'Something went wrong. Try again.');
+    if (location.hash === opened) setNotice(reason);
   }
 
   async function pick(input: HTMLInputElement) {
@@ -375,10 +393,25 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
           )}
           {notice && <p className="notice" role="status">{notice}</p>}
           {/* The join link, until the claim lands (the panel's polling); then, or for an entry already claimed, the holder. */}
-          {entry.account ? (
-            <p className="joined">Joined as {accountText(entry.account)}</p>
-          ) : showJoinLink ? (
-            <img className="join-qr" src={`/api/admin/namelist/${entry.id}/join-qr`} alt={`Join link for ${entry.name}: scan with the phone camera`} />
+          {entry.account && <p className="joined">{entry.portal ? 'Joined on the Portal' : `Joined as ${accountText(entry.account)}`}</p>}
+          {portalQr ? (
+            <>
+              <img className="join-qr" src={portalQr} onError={() => portalQrFailed(portalQr)} alt={`Portal link for ${entry.name}: scan with the phone camera`} />
+              <button type="button" className="take" onClick={() => setPortalQr(undefined)}>
+                {entry.portal ? 'Hide sign-in link' : 'Back to the Telegram link'}
+              </button>
+            </>
+          ) : entry.portal ? (
+            <button type="button" className="take" onClick={() => showPortalQr(entry)}>
+              Show sign-in link
+            </button>
+          ) : entry.account ? null : showJoinLink ? (
+            <>
+              <img className="join-qr" src={`/api/admin/namelist/${entry.id}/join-qr`} alt={`Join link for ${entry.name}: scan with the phone camera`} />
+              <button type="button" className="take" onClick={() => showPortalQr(entry)}>
+                No Telegram?
+              </button>
+            </>
           ) : (
             <button type="button" className="take" onClick={() => setShowJoinLink(true)}>
               Show join link

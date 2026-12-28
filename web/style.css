@@ -607,3 +607,66 @@ body.tv {
   background: var(--accent);
   color: #fff;
 }
+
+/* The Portal (a phone page, read in the dark) */
+
+:root:has(body.play) {
+  background: #0d0d10; /* below a short page too */
+}
+
+body.play {
+  --bg: #0d0d10;
+  --ink: #f2f0ea;
+  --muted: #8d8a94;
+  --line: #3a3842;
+  --gold: #f2c14e;
+  color: var(--ink);
+}
+
+.play #root {
+  display: grid;
+  gap: 1rem;
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+  font-size: 1.3rem;
+  text-align: center;
+}
+
+.play p {
+  margin: 0;
+}
+
+.play h1 {
+  overflow-wrap: anywhere;
+}
+
+.play div.no-photo {
+  display: grid;
+  place-items: center;
+  height: 12rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: inherit;
+}
+
+.play button {
+  font: inherit;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.play button.yes {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.play button:disabled {
+  opacity: 0.5;
+}

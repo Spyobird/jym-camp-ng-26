@@ -109,3 +109,19 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two imports of the same file at
   await Promise.all([namelist.importCsv('name\nAna L\nBen K\n'), namelist.importCsv('name\nAna L\nBen K\n')]);
   expect((await db.collection('namelist').get()).docs.map((d) => d.data().name).sort()).toEqual(['Ana L', 'Ben K']);
 });
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two portalKey calls at once on one entry return the same key; an unknown entry and one held on Telegram get none', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const namelist = namelistStore(db);
+  await db.doc('namelist/e1').set(newEntry('Ana L'));
+  await db.doc('namelist/e2').set({ ...newEntry('Ben K'), claimedBy: '7' });
+  const [a, b] = await Promise.all([namelist.portalKey('e1', 'k1'), namelist.portalKey('e1', 'k2')]);
+  expect(a).toEqual(b);
+  const stored = (await db.doc('namelist/e1').get()).get('portalKey');
+  expect(a).toEqual({ result: 'key', key: stored });
+  await db.doc('namelist/e1').update({ claimedBy: 'web-e1' }); // the Portal player's own entry still gives it
+  expect(await namelist.portalKey('e1', 'k3')).toEqual({ result: 'key', key: stored });
+  expect(await namelist.portalKey('e2', 'k1')).toEqual({ result: 'held' });
+  expect((await db.doc('namelist/e2').get()).data()).not.toHaveProperty('portalKey');
+  expect(await namelist.portalKey('nope', 'k1')).toEqual({ result: 'unknown' });
+});

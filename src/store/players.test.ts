@@ -48,3 +48,35 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('one account claiming two entrie
   expect(claimed).toHaveLength(1);
   expect((await db.doc('players/1').get()).data()).toMatchObject({ entryId: claimed[0], onRoster: true });
 });
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Portal claim leaves only its reply in the stored messages; a second claim changes nothing; a Telegram claim stores none', async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  await db.doc('namelist/e1').set({ ...newEntry('John Doe'), portalKey: 'k1' });
+  await db.doc('namelist/e2').set(newEntry('Jane Doe'));
+  await db.doc('portalMessages/web-e1').set({ messages: [{ at: 1, text: 'for the previous holder' }] });
+  const players = playerStore(db);
+  const portal = { userId: 'web-e1', chatId: null, telegramName: 'Portal', username: null };
+  const messages = async () => (await db.doc('portalMessages/web-e1').get()).data();
+
+  expect(await players.claim(portal, 'e1', 'k1')).toMatchObject({ result: 'joined' });
+  const first = await messages();
+  expect(first).toEqual({ messages: [{ at: expect.any(Number), text: JOINED }] });
+  expect(await players.claim(portal, 'e1', 'k1')).toMatchObject({ result: 'onRoster' });
+  expect(await messages()).toEqual(first);
+  await players.claim(account('1'), 'e2');
+  expect((await db.collection('portalMessages').get()).docs.map((d) => d.id)).toEqual(['web-e1']);
+});
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a Portal claim whose key is no longer the entry's is a Bad entry with nothing written", async () => {
+  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const players = playerStore(db);
+  const portal = { userId: 'web-e1', chatId: null, telegramName: 'Portal', username: null };
+  // Cleared by Ask again, never made, empty, and replaced by a new link; each with the key an old session holds.
+  for (const [portalKey, held] of [[null, 'k1'], [undefined, undefined], ['', ''], ['k2', 'k1']] as const) {
+    const entry = { ...newEntry('John Doe'), ...(portalKey !== undefined && { portalKey }) };
+    await db.doc('namelist/e1').set(entry);
+    expect(await players.claim(portal, 'e1', held)).toEqual({ result: 'badEntry' });
+    expect((await db.doc('namelist/e1').get()).data()).toEqual(entry);
+  }
+  for (const written of ['players', 'portalMessages']) expect((await db.collection(written).get()).size).toBe(0);
+});

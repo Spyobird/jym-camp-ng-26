@@ -1,13 +1,15 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
-import { getSignedCookie, setSignedCookie } from 'hono/cookie';
+import type { Context } from 'hono';
+import { getCookie, getSignedCookie, setCookie, setSignedCookie } from 'hono/cookie';
 import { bodyLimit } from 'hono/body-limit';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Firestore } from '@google-cloud/firestore';
 import { readConfigCurrent } from '../store/config.ts';
-import { MAX_NAME } from '../store/namelist.ts';
+import { heldOnTelegram, MAX_NAME, portalPlayerId } from '../store/namelist.ts';
 import type { NameCheck, Namelist } from '../store/namelist.ts';
 import type { Photos } from '../store/photos.ts';
+import type { Account, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { boardView } from '../engine/board.ts';
@@ -28,10 +30,14 @@ import { countdownEnd } from '../engine/clock.ts';
 import { availableControls } from '../engine/controls.ts';
 import { countTriggerHolds } from '../engine/living.ts';
 import { panelState } from '../engine/phase.ts';
+import { newToken } from '../bot/bot.ts';
+import { alreadyClaimed } from '../bot/messages.ts';
 import { qrPng } from '../bot/qr.ts';
 
 const SESSION_SECONDS = 24 * 60 * 60;
 const MAX_PHOTO_BYTES = 700 * 1024; // the desk page sends 800 px at quality 0.8, typically under 150 KB
+const PLAYER_SESSION_SECONDS = 30 * 24 * 60 * 60;
+const MAX_PLAY_BYTES = 1024; // a sign-in body is about 60 bytes
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
 // A death as the HQ desk shows it; puller is null for "no Kill".
@@ -42,6 +48,9 @@ const deathView = (names: Record<string, string>, d: Death) => ({
   source: d.source,
   recordedAt: d.recordedAt,
 });
+
+// Who claims an entry on the Portal.
+const portalAccount = (entryId: string): Account => ({ userId: portalPlayerId(entryId), chatId: null, telegramName: 'Portal', username: null });
 
 // A Namelist name check as an answer: 400 empty or too long, 409 another entry's name.
 const nameAnswer = (check: NameCheck) =>
@@ -57,18 +66,22 @@ export function createApp({
   adminPasscode,
   db,
   namelist,
+  players,
   photos,
   rounds,
   cache,
   botUsername,
+  publicBaseUrl,
 }: {
   adminPasscode: string;
   db: Firestore;
   namelist: Namelist;
+  players: Players;
   photos: Photos;
   rounds: Rounds;
   cache: Live;
   botUsername: () => string | undefined; // undefined until the boot's getMe succeeds
+  publicBaseUrl: string | undefined; // for the Portal's links
 }) {
   const app = new Hono();
 
@@ -138,12 +151,14 @@ export function createApp({
       lastSettings: config?.lastSettings ?? {},
       // until the next Start: the Deathmatch ranking, or the Battle Royale winner's name (null: no winner)
       lastResult: round?.state !== 'Ended' || !round.result ? undefined : Array.isArray(round.result) ? round.result : { winner: round.result.winnerId && (names[round.result.winnerId] ?? '') },
-      // account: the claiming Telegram account, null for not joined; flags: refused claims not yet dismissed.
+      // account: the claiming Telegram account, null for not joined; portal: true when that is a Portal player.
+      // flags: refused claims not yet dismissed. Never the portalKey, which is a credential.
       namelist: Object.entries(entries).map(([id, e]) => ({
         id,
         name: e.name,
         photoAt: e.photoAt ?? null,
         account: e.claimedBy ? { telegramName: players[e.claimedBy]?.telegramName ?? '', username: players[e.claimedBy]?.username ?? null } : null,
+        portal: (e.claimedBy && players[e.claimedBy]?.chatId === null) || undefined,
         flags: e.claimFlags ?? [],
       })),
     });
@@ -203,6 +218,17 @@ export function createApp({
     const username = botUsername();
     if (!username) return c.json({ error: 'The bot is not connected yet. Try again in a minute.' }, 503);
     return c.body(new Uint8Array(qrPng(`https://t.me/${username}?start=join_${id}`)), 200, { 'content-type': 'image/png' });
+  });
+
+  // The entry's personal link as a QR code: a credential that signs in as this player, so never cached. Makes the key if there is none.
+  app.get('/api/admin/namelist/:id/portal-qr', async (c) => {
+    c.header('cache-control', 'no-store');
+    if (!publicBaseUrl) return c.json({ error: 'Portal links are off: PUBLIC_BASE_URL is not set on the service.' }, 503);
+    const id = c.req.param('id');
+    const answer = await namelist.portalKey(id, newToken());
+    if (answer.result === 'unknown') return c.json({ error: 'No such Namelist entry.' }, 404);
+    if (answer.result === 'held') return c.json({ error: 'Already joined on Telegram. Ask again first, then show the Portal link.' }, 409);
+    return c.body(new Uint8Array(qrPng(`${publicBaseUrl}/play#join=${id}.${answer.key}`)), 200, { 'content-type': 'image/png' });
   });
 
   app.post('/api/admin/start-round', async (c) => {
@@ -330,6 +356,73 @@ export function createApp({
     return 'refusal' in outcome ? c.json({ error: outcome.refusal }, 409) : c.json({ ok: true, sent: outcome.messages.length });
   });
 
+  // The Portal, open to anyone: no answer is cached, and a body is limited before it is read.
+  app.use('/api/play/*', async (c, next) => {
+    await next();
+    c.header('cache-control', 'no-store');
+  });
+  app.use('/api/play/*', bodyLimit({ maxSize: MAX_PLAY_BYTES, onError: (c) => c.json({ error: 'That is too much to read.' }, 413) }));
+
+  // Whether key is the entry's current portalKey, once the live cache has loaded. An entry without one matches nothing.
+  async function keyMatches(entryId: unknown, key: unknown): Promise<boolean> {
+    await cache.ready;
+    if (typeof entryId !== 'string' || typeof key !== 'string') return false;
+    const portalKey = cache.state().namelist[entryId]?.portalKey;
+    return !!portalKey && timingSafeEqual(sha256(key), sha256(portalKey));
+  }
+
+  // Opening a personal link. Claims nothing: that is /api/play/join.
+  app.post('/api/play/sign-in', async (c) => {
+    const { entryId, key } = (await c.req.json().catch(() => null)) ?? {};
+    if (!(await keyMatches(entryId, key))) return c.json({ error: 'This link no longer works. See HQ.' }, 401);
+    if (heldOnTelegram(entryId, cache.state().namelist[entryId])) {
+      await players.flag(portalAccount(entryId), [entryId]);
+      return c.json({ error: alreadyClaimed() }, 409);
+    }
+    setCookie(c, 'player', `${entryId}.${key}`, {
+      httpOnly: true,
+      sameSite: 'Strict',
+      path: '/',
+      maxAge: PLAYER_SESSION_SECONDS,
+      secure: c.req.header('x-forwarded-proto') === 'https',
+    });
+    return c.json({ ok: true });
+  });
+
+  // The cookie's entry ID and key.
+  const playerSession = (c: Context) => (getCookie(c, 'player') ?? '').split('.');
+  // Every route below needs the session: a cookie holding the entry's current key, so Ask again and Remove end it.
+  app.use('/api/play/*', async (c, next) => {
+    const [entryId, key] = playerSession(c);
+    if (!(await keyMatches(entryId, key))) return c.json({ error: "You're signed out. See HQ for a new link." }, 401);
+    await next();
+  });
+
+  // "Yes, that's me". A second tap is onRoster, and an Already claimed refusal is flagged by the claim itself.
+  app.post('/api/play/join', async (c) => {
+    const [entryId, key] = playerSession(c);
+    const { result } = await players.claim(portalAccount(entryId), entryId, key);
+    if (result === 'alreadyClaimed') return c.json({ error: alreadyClaimed() }, 409);
+    if (result === 'badEntry') return c.json({ error: 'This link no longer works. See HQ.' }, 401);
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/play/state', (c) => {
+    const [entryId] = playerSession(c);
+    const { namelist: entries, roster } = cache.state();
+    const entry = entries[entryId];
+    if (heldOnTelegram(entryId, entry)) return c.json({ error: alreadyClaimed() }, 409);
+    return c.json({ joined: roster.some((p) => p.id === portalPlayerId(entryId)), entryId, name: entry.name, photoAt: entry.photoAt ?? null });
+  });
+
+  app.get('/api/play/photo/:entryId', async (c) => {
+    const [entryId] = playerSession(c);
+    const own = c.req.param('entryId') === entryId && !heldOnTelegram(entryId, cache.state().namelist[entryId]);
+    const photo = own ? await photos.get(entryId) : undefined;
+    if (!photo) return c.json({ error: 'No photo.' }, 404);
+    return c.body(new Uint8Array(photo.jpeg), 200, { 'content-type': 'image/jpeg' });
+  });
+
   // The TV board, open to anyone (no passcode), from the listener cache.
   app.get('/api/board', (c) => c.json(boardView(cache.state(), Date.now())));
 
@@ -340,6 +433,7 @@ export function createApp({
 
   app.get('/admin', serveStatic({ path: 'dist/web/admin.html' }));
   app.get('/board', serveStatic({ path: 'dist/web/board.html' }));
+  app.get('/play', serveStatic({ path: 'dist/web/play.html' }));
   app.use('/assets/*', serveStatic({ root: 'dist/web' }));
 
   return app;

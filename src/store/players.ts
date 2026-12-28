@@ -3,6 +3,7 @@ import type { Firestore } from '@google-cloud/firestore';
 import { joinRound } from '../engine/roster.ts';
 import type { Config, Participant, Round } from '../engine/round.ts';
 import type { ClaimFlag, Entry } from './namelist.ts';
+import type { PortalMessage } from './portalMessages.ts';
 
 // players/{playerId} (spec, Proposed data model): the Telegram user ID, or web-<entryId> for a Portal player.
 // name is a copy of the claimed entry's, kept after a Remove for result lines.
@@ -28,7 +29,8 @@ export type ClaimDecision =
 
 export type Players = {
   // One transaction: an entry has at most one claim, an account at most one entry. An Already claimed refusal flags the entry.
-  claim(account: Account, entryId: string): Promise<ClaimDecision>;
+  // portalKey: a Portal player's session key, a badEntry unless it is still the entry's: the live cache may trail an Ask again.
+  claim(account: Account, entryId: string, portalKey?: string): Promise<ClaimDecision>;
   // A name search whose only matches are claimed: a flag on each.
   flag(account: Account, entryIds: string[]): Promise<void>;
 };
@@ -53,11 +55,12 @@ export function playerStore(db: Firestore): Players {
   return {
     // Reads the entry, the account's player document and the Round state, so two accounts cannot claim one entry
     // and one account cannot claim two: a concurrent claim conflicts on a read document and retries.
-    claim: (account, entryId) =>
+    claim: (account, entryId, portalKey) =>
       db.runTransaction(async (t) => {
         const entryRef = db.doc(`namelist/${entryId}`);
         const playerRef = db.doc(`players/${account.userId}`);
         const entry = (await t.get(entryRef)).data() as Entry | undefined;
+        if (account.chatId === null && (!entry?.portalKey || entry.portalKey !== portalKey)) return { result: 'badEntry' };
         const player = (await t.get(playerRef)).data() as Player | undefined;
         const roundId = ((await t.get(db.doc('config/current'))).data() as Config | undefined)?.currentRoundId;
         const round = roundId ? ((await t.get(db.doc(`rounds/${roundId}`))).data() as Round | undefined) : undefined;
@@ -70,6 +73,8 @@ export function playerStore(db: Firestore): Players {
         const { chatId, telegramName, username } = account;
         t.set(playerRef, { chatId, entryId, name: entry!.name, telegramName, username, onRoster: true, joinedAt: Timestamp.now() } satisfies Player);
         if (decision.participant) t.set(participantRef!, decision.participant);
+        // A Portal player's reply, in place of any messages of the entry's previous holder.
+        if (chatId === null) t.set(db.doc(`portalMessages/${account.userId}`), { messages: [{ at: Date.now(), text: decision.reply } satisfies PortalMessage] });
         return decision;
       }),
 

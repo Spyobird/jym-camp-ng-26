@@ -14,8 +14,8 @@ export function joinRound(round: Round | undefined, participant: Participant | u
   return { reply: lateJoinerDeathmatch(name), participant: { kills: 0, recentHitmen: [], ...participant, state: 'waiting', returnedAt: null } };
 }
 
-// Remove, any time and in any player state: off the Roster with the claim on their Namelist entry released, the participant
-// (if any) removed, and an In-ring player's ring repaired as at a death, with no death record and no Kill.
+// Remove, any time and in any player state: off the Roster with the claim on their Namelist entry released and its personal
+// link cancelled, the participant (if any) removed, and an In-ring player's ring repaired as at a death, with no death record and no Kill.
 // Ask again is the same Remove with the Ask again message. A Portal player gets neither: their session has ended and the page says so.
 export function removePlayer(game: Game, playerId: string, now: number, asked = false): Outcome {
   const player = game.roster.find((p) => p.id === playerId);
@@ -24,7 +24,7 @@ export function removePlayer(game: Game, playerId: string, now: number, asked = 
   const round = game.round;
   const participants: Record<string, Partial<Participant>> = game.participants[playerId] ? { [playerId]: { state: 'removed' } } : {};
   const messages: Outbound[] = player.chatId === null ? [] : [{ playerId, roundId, chatId: player.chatId, text: asked ? askAgain() : removedFromRoster() }];
-  const namelist = player.entryId ? { [player.entryId]: { claimedBy: null } } : {};
+  const namelist = player.entryId ? { [player.entryId]: { claimedBy: null, portalKey: null } } : {};
   const outcome = { roundId, players: { [playerId]: { onRoster: false, entryId: null } }, namelist, participants, messages };
   if (!round?.ring.includes(playerId)) return stopAtLastAlive(game, outcome, now); // a Waiting player was living too
 

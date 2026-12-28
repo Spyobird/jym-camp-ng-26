@@ -1,10 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { Timestamp } from '@google-cloud/firestore';
 import type { Firestore } from '@google-cloud/firestore';
 import { createApp } from './app.ts';
-import { checkEntryName, newEntry, planImport } from '../store/namelist.ts';
+import { decideClaim } from '../store/players.ts';
+import { checkEntryName, heldOnTelegram, newEntry, planImport } from '../store/namelist.ts';
 import type { Entry, Namelist } from '../store/namelist.ts';
 import type { Photo, Photos } from '../store/photos.ts';
-import type { Player } from '../store/players.ts';
+import type { Account, Player, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Game, Round } from '../engine/round.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
@@ -64,6 +66,12 @@ const namelist: Namelist = {
     entries[id] = { ...entries[id], claimFlags: entries[id].claimFlags.filter((f) => f.at !== at) };
     return true;
   },
+  portalKey: async (id, newKey) => {
+    if (!entries[id]) return { result: 'unknown' };
+    if (heldOnTelegram(id, entries[id])) return { result: 'held' };
+    entries[id] = { ...entries[id], portalKey: entries[id].portalKey || newKey };
+    return { result: 'key', key: entries[id].portalKey! };
+  },
 };
 // In-memory stand-in for the photo store: a save sets the entry's photoAt and clears its file_id, as the transaction does.
 const stored: Record<string, Photo> = {};
@@ -80,9 +88,30 @@ const photos: Photos = {
 };
 // The listener cache stand-in serves the same Game and Namelist, and the claiming accounts.
 const accounts: Record<string, Player> = {};
-const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), players: accounts, deaths: game.deaths ?? {}, namelist: entries, portalMessages: {} }) };
+// In-memory stand-in for the player store, with the claim on the same pure rule; claims records what each was asked with.
+const claims: [Account, string, string?][] = [];
+const players: Players = {
+  claim: async (account, id, key) => {
+    claims.push([account, id, key]);
+    const decision = decideClaim(account.userId, entries[id], accounts[account.userId], undefined, undefined);
+    if (decision.result === 'alreadyClaimed') await players.flag(account, [id]);
+    if (decision.result === 'joined') {
+      const { chatId, telegramName, username, userId } = account;
+      entries[id] = { ...entries[id], claimedBy: userId };
+      accounts[userId] = { chatId, entryId: id, name: entries[id].name, telegramName, username, onRoster: true, joinedAt: Timestamp.now() };
+      game = { ...game, roster: [...game.roster, { id: userId, name: entries[id].name, chatId, entryId: id }] };
+    }
+    return decision;
+  },
+  flag: async ({ telegramName, username }, ids) => {
+    for (const id of ids) entries[id] = { ...entries[id], claimFlags: [...entries[id].claimFlags, { at: 1, telegramName, username }] };
+  },
+};
+let ready: Promise<unknown> | undefined;
+const cache = { get ready() { return ready; }, state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), players: accounts, deaths: game.deaths ?? {}, namelist: entries, portalMessages: {} }) };
 let botUsername: string | undefined = 'night_game_bot';
-const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, namelist, photos, rounds, cache, botUsername: () => botUsername });
+const deps = { adminPasscode: 'letmein', db: {} as Firestore, namelist, players, photos, rounds, cache, botUsername: () => botUsername, publicBaseUrl: 'https://game.example' };
+const app = createApp(deps);
 
 const login = (passcode: unknown) =>
   app.request('/api/login', {
@@ -483,4 +512,187 @@ it('Battle Royale from the panel: refused with the reason on a bad setting, star
   expect(await state()).toMatchObject({ round: { state: 'Wrap-up' } });
   expect(await post('/api/admin/confirm-result')).toEqual({ status: 200, body: { ok: true } });
   expect((await state()).lastResult).toEqual({ winner: 'Ana L' });
+});
+
+// The Portal: entry w1 with a personal link, nobody on the Roster.
+const KEY = 'k'.repeat(22);
+const ALREADY = "🕶 Someone already holds that file. See HQ and they'll sort it out.";
+const DEAD_LINK = { error: 'This link no longer works. See HQ.' };
+const SIGNED_OUT = { error: "You're signed out. See HQ for a new link." };
+function portalEntry(over: Partial<Entry> = {}) {
+  for (const store of [entries, accounts, stored]) for (const id of Object.keys(store)) delete store[id];
+  entries.w1 = { ...newEntry('Wes P'), portalKey: KEY, ...over };
+  entries.w2 = newEntry('Zoe Q');
+  game = { participants: {}, roster: [] };
+  claims.length = 0;
+}
+// Every answer is checked: never cached, and never carrying the key.
+const play = async (path: string, init: { cookie?: string; body?: unknown; raw?: string; headers?: Record<string, string> } = {}) => {
+  const body = init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body));
+  const res = await app.request(`/api/play/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { ...(init.cookie && { cookie: init.cookie }), ...init.headers }, body });
+  expect(res.headers.get('cache-control')).toBe('no-store');
+  const text = await res.clone().text();
+  expect(text).not.toContain(KEY);
+  return { status: res.status, body: res.headers.get('content-type')?.startsWith('application/json') ? JSON.parse(text) : text, res };
+};
+const signIn = (entryId: unknown = 'w1', key: unknown = KEY, headers = {}) => play('sign-in', { body: { entryId, key }, headers });
+const COOKIE = `player=w1.${KEY}`;
+
+it('portal-qr: a PNG of the personal link, the same key until Ask again; refusals make no key', async () => {
+  portalEntry({ portalKey: null });
+  const cookie = sessionCookie(await login('letmein'));
+  const qr = async (id: string, on = app) => {
+    const res = await on.request(`/api/admin/namelist/${id}/portal-qr`, { headers: { cookie } });
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    return res;
+  };
+  expect((await app.request('/api/admin/namelist/w1/portal-qr')).status).toBe(401);
+  const unset = await qr('w1', createApp({ ...deps, publicBaseUrl: undefined }));
+  expect([unset.status, await unset.json()]).toEqual([503, { error: expect.stringContaining('PUBLIC_BASE_URL') }]);
+  expect(entries.w1.portalKey).toBeNull();
+  expect((await qr('nope')).status).toBe(404);
+
+  const png = async () => {
+    const res = await qr('w1');
+    expect([res.status, res.headers.get('content-type')]).toEqual([200, 'image/png']);
+    return Buffer.from(await res.arrayBuffer());
+  };
+  const first = await png();
+  const key = entries.w1.portalKey!;
+  expect(key).toMatch(/^[\w-]{22}$/);
+  expect(first).toEqual(qrPng(`https://game.example/play#join=w1.${key}`));
+  expect(await png()).toEqual(first);
+  await play('join', { cookie: `player=w1.${key}`, body: {} });
+  expect(await png()).toEqual(first); // Show sign-in link, for the Portal player's own entry
+  expect((await post('/api/admin/players/web-w1/ask-again')).status).toBe(200);
+  expect(await png()).not.toEqual(first);
+
+  portalEntry({ portalKey: null, claimedBy: '7' });
+  const held = await qr('w1');
+  expect([held.status, await held.json()]).toEqual([409, { error: expect.any(String) }]);
+  expect(entries.w1.portalKey).toBeNull();
+});
+
+it('sign-in: the right key sets the session cookie, Secure only behind https, and claims nothing', async () => {
+  portalEntry();
+  game.roster.push({ id: '42', name: 'Ana L', chatId: 42 }); // someone else has joined
+  const plain = await signIn();
+  expect([plain.status, plain.body]).toEqual([200, { ok: true }]);
+  expect(plain.res.headers.get('set-cookie')).toBe(`${COOKIE}; Max-Age=2592000; Path=/; HttpOnly; SameSite=Strict`);
+  expect((await signIn('w1', KEY, { 'x-forwarded-proto': 'https' })).res.headers.get('set-cookie')).toContain('; Secure');
+  expect(entries.w1.claimedBy).toBeNull();
+  expect(claims).toEqual([]);
+  expect((await play('state', { cookie: COOKIE })).body).toEqual({ joined: false, entryId: 'w1', name: 'Wes P', photoAt: null });
+});
+
+it('sign-in: a wrong key, an entry with no key, an unknown entry and a malformed body are a 401 with no cookie and no flag', async () => {
+  const refused = async (answer: ReturnType<typeof play>) => {
+    const { status, body, res } = await answer;
+    expect([status, body, res.headers.get('set-cookie')]).toEqual([401, DEAD_LINK, null]);
+    expect(entries.w1.claimFlags).toEqual([]);
+  };
+  portalEntry({ claimedBy: '7' }); // held on Telegram: a wrong key still never flags
+  for (const key of ['wrong', '', null, 42]) await refused(signIn('w1', key));
+  await refused(signIn('nope'));
+  for (const raw of ['not json', 'null', '[]', '']) await refused(play('sign-in', { raw }));
+  for (const portalKey of [undefined, null, '']) {
+    portalEntry({ portalKey });
+    await refused(signIn('w1', ''));
+    expect((await play('state', { cookie: 'player=w1.' })).status).toBe(401);
+  }
+});
+
+it('a body over 1 KB is a 413 on every Portal route, before the session check', async () => {
+  portalEntry();
+  const raw = JSON.stringify({ entryId: 'w1', key: KEY, more: 'x'.repeat(1024) });
+  for (const path of ['sign-in', 'join']) {
+    expect(await play(path, { raw })).toMatchObject({ status: 413, body: { error: expect.any(String) } });
+    expect((await play(path, { raw, headers: { 'content-length': String(raw.length) } })).status).toBe(413);
+  }
+});
+
+it("join claims the session's own entry whatever the body says; a second tap is a 200; signing in again neither claims nor flags", async () => {
+  portalEntry();
+  expect((await play('join', { cookie: COOKIE, body: { entryId: 'w2', userId: '7' } })).body).toEqual({ ok: true });
+  expect(claims).toEqual([[{ userId: 'web-w1', chatId: null, telegramName: 'Portal', username: null }, 'w1', KEY]]);
+  expect(entries.w1.claimedBy).toBe('web-w1');
+  expect((await play('state', { cookie: COOKIE })).body).toMatchObject({ joined: true, name: 'Wes P' });
+  expect((await play('join', { cookie: COOKIE, body: {} })).status).toBe(200);
+  expect(claims).toHaveLength(2);
+  expect((await signIn()).status).toBe(200);
+  expect(claims).toHaveLength(2);
+  vi.spyOn(players, 'claim').mockResolvedValueOnce({ result: 'badEntry' }); // the key was cleared, and the live cache trails
+  expect(await play('join', { cookie: COOKIE, body: {} })).toMatchObject({ status: 401, body: DEAD_LINK });
+  expect(entries.w1.claimFlags).toEqual([]);
+});
+
+it('an entry held by a Telegram account: sign-in is a 409 with one flag and no cookie; an older session gets no name and no photo', async () => {
+  portalEntry({ claimedBy: '7' });
+  stored.w1 = { jpeg: new Uint8Array([1]), takenAt: 1 };
+  const { status, body, res } = await signIn();
+  expect([status, body, res.headers.get('set-cookie')]).toEqual([409, { error: ALREADY }, null]);
+  expect(entries.w1.claimFlags).toEqual([{ at: 1, telegramName: 'Portal', username: null }]);
+  expect(await play('state', { cookie: COOKIE })).toMatchObject({ status: 409, body: { error: ALREADY } });
+  expect((await play('photo/w1', { cookie: COOKIE })).status).toBe(404);
+  expect(entries.w1.claimFlags).toHaveLength(1);
+  expect(await play('join', { cookie: COOKIE, body: {} })).toMatchObject({ status: 409, body: { error: ALREADY } });
+  expect(entries.w1.claimFlags).toHaveLength(2); // by the claim
+});
+
+it('Ask again ends the session: the old cookie is a 401 from state, join and photo', async () => {
+  portalEntry();
+  await play('join', { cookie: COOKIE, body: {} });
+  expect((await post('/api/admin/players/web-w1/ask-again')).status).toBe(200);
+  expect(await play('state', { cookie: COOKIE })).toMatchObject({ status: 401, body: SIGNED_OUT });
+  expect((await play('join', { cookie: COOKIE, body: {} })).status).toBe(401);
+  expect((await play('photo/w1', { cookie: COOKIE })).status).toBe(401);
+  expect((await play('state')).status).toBe(401);
+  expect((await signIn()).status).toBe(401);
+});
+
+it('a state request and a sign-in made before the live cache has loaded wait for it', async () => {
+  portalEntry();
+  const { w1 } = entries;
+  delete entries.w1;
+  const loaded = Promise.withResolvers<void>();
+  ready = loaded.promise;
+  const answers = Promise.all([play('state', { cookie: COOKIE }), signIn()]);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  entries.w1 = w1;
+  loaded.resolve();
+  expect((await answers).map((a) => a.status)).toEqual([200, 200]);
+  ready = undefined;
+});
+
+it("photo: the player's own as a JPEG; another entry's, and an entry with none, are a 404", async () => {
+  portalEntry();
+  expect((await play('photo/w1', { cookie: COOKIE })).status).toBe(404);
+  stored.w1 = { jpeg: new Uint8Array([0xff, 0xd8, 0xff]), takenAt: 1 };
+  stored.w2 = stored.w1;
+  const { status, res } = await play('photo/w1', { cookie: COOKIE });
+  expect([status, res.headers.get('content-type')]).toEqual([200, 'image/jpeg']);
+  expect(new Uint8Array(await res.arrayBuffer())).toEqual(stored.w1.jpeg);
+  expect((await play('photo/w2', { cookie: COOKIE })).status).toBe(404);
+});
+
+it('no answer carries a portalKey; portal: true is on a Portal player\'s entry only', async () => {
+  portalEntry();
+  await play('join', { cookie: COOKIE, body: {} }); // play checks each Portal answer
+  await play('state', { cookie: COOKIE });
+  entries.w2 = { ...entries.w2, portalKey: 'z'.repeat(22) };
+  entries.e7 = { ...newEntry('Sarah T'), claimedBy: '7', portalKey: 's'.repeat(22) };
+  accounts['7'] = { ...accounts['web-w1'], chatId: 7, entryId: 'e7', name: 'Sarah T', telegramName: 'Sarah Tan' };
+  const headers = { cookie: sessionCookie(await login('letmein')), 'content-type': 'application/json' };
+  const raw = async (path: string, body?: unknown) => {
+    const text = await (await app.request(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })).text();
+    for (const key of [KEY, 'z'.repeat(22), 's'.repeat(22), 'portalKey']) expect(text).not.toContain(key);
+    return text;
+  };
+  const listed = JSON.parse(await raw('/api/admin/state')).namelist as { id: string; portal?: boolean }[];
+  expect(listed.map((e) => [e.id, e.portal])).toEqual([['w1', true], ['w2', undefined], ['e7', undefined]]);
+  await raw('/api/board');
+  await raw('/api/admin/namelist', { name: 'New One' });
+  await raw('/api/admin/namelist/w1/name', { name: 'Wes Q' });
+  await raw('/api/admin/namelist/w1/flags/dismiss', { at: 1 });
+  await raw('/api/admin/players/web-w1/ask-again', {});
 });
