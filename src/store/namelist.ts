@@ -1,6 +1,6 @@
 import type { Firestore, QuerySnapshot } from '@google-cloud/firestore';
 
-// namelist/{entryId}, a Firestore auto-ID (spec, Proposed data model). claimedBy is the claiming Telegram user ID.
+// namelist/{entryId}, a Firestore auto-ID (spec, Proposed data model). claimedBy is the claiming player's ID: a Telegram user's, or web-<entryId>.
 export type Entry = {
   name: string;
   nameKey: string;

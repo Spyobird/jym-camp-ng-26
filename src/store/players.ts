@@ -4,9 +4,10 @@ import { joinRound } from '../engine/roster.ts';
 import type { Config, Participant, Round } from '../engine/round.ts';
 import type { ClaimFlag, Entry } from './namelist.ts';
 
-// players/{telegramUserId} (spec, Proposed data model). name is a copy of the claimed entry's, kept after a Remove for result lines.
+// players/{playerId} (spec, Proposed data model): the Telegram user ID, or web-<entryId> for a Portal player.
+// name is a copy of the claimed entry's, kept after a Remove for result lines.
 export type Player = {
-  chatId: number;
+  chatId: number | null; // null marks a Portal player
   entryId: string | null; // null after Remove or Ask again
   name: string;
   telegramName: string; // first and last name at claim time
@@ -15,8 +16,8 @@ export type Player = {
   joinedAt: Timestamp;
 };
 
-// The Telegram account behind a claim or a search, from the update.
-export type Account = { userId: string; chatId: number; telegramName: string; username: string | null };
+// Who is behind a claim or a search: a Telegram account, from the update, or a Portal player (chatId null).
+export type Account = { userId: string; chatId: number | null; telegramName: string; username: string | null };
 
 // joined: reply is joinRound's (Joined, or a late joiner's); participant, any it gives for the current Round.
 export type ClaimDecision =

@@ -1,7 +1,7 @@
 # Portal players in the engine, store and message delivery
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -61,14 +61,26 @@ In [spec.md](../spec.md): Identity and data; Messages; Testing (first case).
 
 ## Acceptance
 
-- [ ] Split test: with stand-ins, an outcome holding messages for a Telegram and a Portal player gives the Telegram side exactly its own messages, in order and unchanged, and the Portal side only those with `chatId: null`.
-- [ ] Queue test: a mixed outcome sent through `splitSend` into a real `createSendQueue` with a stubbed `Api` makes no API call for the Portal player. A Portal `send` that never settles does not hold up the Telegram sends.
-- [ ] `addMessages` test: order within one call kept; a later-arriving message with an earlier `at` is put in its place; the 21st message drops the oldest.
-- [ ] `resendTargets` test: a ring player with `chatId: null` who is owed a Target is not returned, while the Telegram players owed one still are.
-- [ ] `removePlayer` tests: removing an In-ring Portal player sends them nothing, for Remove and Ask again, and their Telegram Hitman still gets the inherited Target; removing a Telegram player sends what it sends today.
-- [ ] Engine test: a Deathmatch started with a `web-e1` player with `chatId: null` puts them in the ring, and their Target message carries `chatId: null`.
-- [ ] Scan test: with a Portal owner and a Portal scanner the Kill is recorded as for Telegram players, and both messages carry `chatId: null`.
-- [ ] Emulator test: two `send` calls at once for one player lose no message; a message with a `qr` is not stored; the live cache then holds the document.
-- [ ] Failure test: a write that fails for one player is logged, `send` still resolves, and the other player's messages are written.
-- [ ] CHANGELOG line under Unreleased, Added.
-- [ ] Existing tests still pass (`npm run build` and `npm test`), with no expected Telegram text or recipient changed.
+- [x] Split test: with stand-ins, an outcome holding messages for a Telegram and a Portal player gives the Telegram side exactly its own messages, in order and unchanged, and the Portal side only those with `chatId: null`.
+- [x] Queue test: a mixed outcome sent through `splitSend` into a real `createSendQueue` with a stubbed `Api` makes no API call for the Portal player. A Portal `send` that never settles does not hold up the Telegram sends.
+- [x] `addMessages` test: order within one call kept; a later-arriving message with an earlier `at` is put in its place; the 21st message drops the oldest.
+- [x] `resendTargets` test: a ring player with `chatId: null` who is owed a Target is not returned, while the Telegram players owed one still are.
+- [x] `removePlayer` tests: removing an In-ring Portal player sends them nothing, for Remove and Ask again, and their Telegram Hitman still gets the inherited Target; removing a Telegram player sends what it sends today.
+- [x] Engine test: a Deathmatch started with a `web-e1` player with `chatId: null` puts them in the ring, and their Target message carries `chatId: null`.
+- [x] Scan test: with a Portal owner and a Portal scanner the Kill is recorded as for Telegram players, and both messages carry `chatId: null`.
+- [x] Emulator test: two `send` calls at once for one player lose no message; a message with a `qr` is not stored; the live cache then holds the document.
+- [x] Failure test: a write that fails for one player is logged, `send` still resolves, and the other player's messages are written.
+- [x] CHANGELOG line under Unreleased, Added.
+- [x] Existing tests still pass (`npm run build` and `npm test`), with no expected Telegram text or recipient changed.
+
+## Comments
+
+- 2026-12-29, built:
+  - `src/store/portalMessages.ts` (new): `PortalMessage`, `addMessages`, `portalMessageStore(db)` and `splitSend`.
+  - `src/main.ts`: `roundStore`'s callback is `splitSend((m) => queue.send(m), portalMessages.send)`.
+  - `src/bot/sendQueue.ts`: `Outbound.chatId` is `number | null`; the queue takes only `TelegramMessage`. No runtime change.
+  - `src/engine/resend.ts` skips a player with no chat; `src/engine/roster.ts` leaves out the Removed or Ask again message for one. `src/engine/round.ts` and `scan.ts`: types only.
+  - `src/store/live.ts`: `portalMessages` in `LiveState`, from its own listener, which `ready` does not wait for.
+  - `src/store/players.ts` and `namelist.ts`: types and comments.
+  - Tests: `src/store/portalMessages.test.ts` (new) and one case each in the resend, roster, round and scan tests. `src/restart.test.ts` also needed a cast to compile, which the ticket does not list: its stand-in hands every message to the queue.
+  - `npm run build` and `npm test` pass, with the Firestore emulator and without it (emulator tests then skip).

@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { Api } from 'grammy';
 import { driverPass } from './driver.ts';
 import { createSendQueue } from './bot/sendQueue.ts';
-import type { Outbound } from './bot/sendQueue.ts';
+import type { Outbound, TelegramMessage } from './bot/sendQueue.ts';
 import { newTargetAlone } from './bot/messages.ts';
 import { ROTATION_MS } from './engine/clock.ts';
 import { targetOf } from './engine/ring.ts';
@@ -45,7 +45,7 @@ function world() {
     const recordTargetSent = async (m: Outbound) => (game.participants[m.playerId].targetSentRotation = m.targetRotation);
     const targetsHeld = async (m: Outbound) => game.round!.state !== 'In play' || game.round!.currentRotation > m.targetRotation!;
     const queue = createSendQueue(api, recordTargetSent, targetsHeld, rounds.current);
-    toQueue = queue.send;
+    toQueue = (messages) => queue.send(messages as TelegramMessage[]); // everyone here is on Telegram
     return { queue, pass: (now: number) => driverPass(async () => game.round, rounds, now, Math.random) };
   }
 

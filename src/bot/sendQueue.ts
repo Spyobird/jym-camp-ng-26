@@ -13,14 +13,15 @@ export const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code'
 export const showMyCodeLabel = '💀 Show my code';
 export const showMyCodeKeyboard = new Keyboard().text(showMyCodeLabel).persistent().resized();
 
-// One message to one player in a Round. targetRotation: the Rotation of the Target it carries, if it carries one.
+// One message to one player in a Round. chatId: null for a Portal player, whose messages never enter this queue.
+// targetRotation: the Rotation of the Target it carries, if it carries one.
 // qr: text to send as a QR code photo, with text as its caption. showMyCode: add the [Show my code] button (else the keyboard).
 // textIfHeld: sent, without the Target, instead of a held Target message (a Rotation message keeps its Zone lines).
 // photoEntryId: the Namelist entry whose registration photo it carries, if it has one (the Target's).
 export type Outbound = {
   playerId: string;
   roundId: string;
-  chatId: number;
+  chatId: number | null;
   text: string;
   targetRotation?: number;
   qr?: string;
@@ -28,6 +29,8 @@ export type Outbound = {
   textIfHeld?: string;
   photoEntryId?: string;
 };
+// What this queue takes: a message with a chat.
+export type TelegramMessage = Outbound & { chatId: number };
 
 // Default, not in the spec (Open questions, bot 20): about 25 messages a second overall, so 50 go out in about 2 seconds.
 const GAP_MS = 1000 / 25;
@@ -95,7 +98,7 @@ export function photoSender(photos?: PhotoPath) {
   };
 }
 
-type Item = { m: Outbound; tries: number };
+type Item = { m: TelegramMessage; tries: number };
 
 // The one in-process send queue. recordTargetSent is called once a Target-carrying message is delivered.
 // targetsHeld: read just before a Target-carrying message goes out; true drops it (a Pause, or a later Rotation applied).
@@ -113,7 +116,7 @@ export function createSendQueue(
   const pending = new Set<Item>(); // queued, being sent, or waiting to retry
   const done = new Map<string, number>(); // roundId/playerId -> last Rotation whose Target this process delivered or got a 4xx for
   const failed = new Map<string, number>(); // roundId/playerId whose last Target message failed (owed, whatever the Game read says) -> which failure
-  const fresh = (m: Outbound): Item => ({ m, tries: 0 });
+  const fresh = (m: TelegramMessage): Item => ({ m, tries: 0 });
   let draining = false;
   let resends = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -208,7 +211,7 @@ export function createSendQueue(
   }
 
   return {
-    send(messages: Outbound[]) {
+    send(messages: TelegramMessage[]) {
       push(messages.map(fresh));
     },
     resend,

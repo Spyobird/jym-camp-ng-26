@@ -44,7 +44,7 @@ export type Round = Phase & {
 // One player's place in a Deathmatch result: most Kills first; equal Kills share a position, the next skips (1, 2, 2, 4).
 export type ResultLine = { playerId: string; name: string; kills: number; position: number };
 
-// rounds/{roundId}/participants/{telegramUserId}. In ring exactly when the id is in round.ring.
+// rounds/{roundId}/participants/{playerId}. In ring exactly when the id is in round.ring.
 export type Participant = {
   state: 'alive' | 'dead' | 'waiting' | 'removed';
   kills: number;
@@ -66,7 +66,7 @@ export type Game = {
   config?: Config;
   round?: Round;
   participants: Record<string, Participant>;
-  roster: { id: string; name: string; chatId: number; entryId?: string }[]; // entryId: the claimed Namelist entry
+  roster: { id: string; name: string; chatId: number | null; entryId?: string }[]; // chatId: null for a Portal player; entryId: the claimed Namelist entry
   names?: Record<string, string>;
   deaths?: Record<string, Death>; // the Round's death records by id
   code?: Code; // the code looked up by the token passed to runCommand, if it exists
@@ -80,7 +80,7 @@ export type Death = { playerId: string; pullerId: string | null; source: 'scan' 
 
 // A refusal writes nothing, but may still send messages (a scan refusal tells both phones). Otherwise the writes are
 // merged into rounds/{roundId}, its participants, deaths and config/current, the code is written (a new live code
-// cancels the owner's earlier live codes), and the messages go to the send queue after the commit.
+// cancels the owner's earlier live codes), and the messages go out after the commit.
 export type Outcome =
   | { refusal: string; messages?: Outbound[] }
   | {

@@ -6,6 +6,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- Portal players in the engine, the stores and message delivery: a player without Telegram is in the same ring, with their messages stored for the Portal, with ADR 0007 (web-portal ticket 01).
 - Bonus Kills: a GM awards a player Kills from their row on the admin panel, counted everywhere Kills count, with ADR 0006 (ticket 52).
 - Broadcast: a GM's message from the admin panel to every player on the Roster, in any state (ticket 51).
 - Rotation length as a Round setting on the setup form, in both modes: 1 to 15 minutes, 5 by default, remembered per mode and fixed for the Round (ticket 49).

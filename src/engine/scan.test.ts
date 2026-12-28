@@ -119,3 +119,25 @@ it('a replay after a Kill gets "Code expired or used"', () => {
   const after = game({ code: kill.code, participants: { ...game().participants, '2': dead }, round: round({ ring: ['1', '3', '4'] }) });
   expect(tap(after, '1', TAP + 2000)).toEqual(EXPIRED());
 });
+
+it('a Portal scanner and a Portal owner: the Kill is recorded as for Telegram players, both messages with chatId null', () => {
+  const g = game({
+    round: round({ ring: ['web-e1', 'web-e2'] }),
+    participants: { 'web-e1': alive, 'web-e2': alive },
+    roster: [
+      { id: 'web-e1', name: 'Ana L', chatId: null, entryId: 'e1' },
+      { id: 'web-e2', name: 'Ben K', chatId: null, entryId: 'e2' },
+    ],
+    code: code({ owner: 'web-e2', hitman: 'web-e1' }),
+  });
+  expect(scan(g, { scannerId: 'web-e1', scannerChatId: null, tapAt: TAP, now: TAP })).toMatchObject({
+    round: { ring: ['web-e1'] },
+    participants: { 'web-e2': { state: 'dead' }, 'web-e1': { kills: 3 } },
+    deaths: { [`web-e2-${TAP}`]: { playerId: 'web-e2', pullerId: 'web-e1', source: 'scan' } },
+    code: { state: 'used' },
+    messages: [
+      { playerId: 'web-e2', chatId: null, text: "💀 You're down, 47.\nReport back to HQ now. Hands off every sash until you're back." },
+      { playerId: 'web-e1', chatId: null, text: "✅ Ben K is down. Well done, 47. That's 3." },
+    ],
+  });
+});

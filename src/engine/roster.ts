@@ -16,14 +16,14 @@ export function joinRound(round: Round | undefined, participant: Participant | u
 
 // Remove, any time and in any player state: off the Roster with the claim on their Namelist entry released, the participant
 // (if any) removed, and an In-ring player's ring repaired as at a death, with no death record and no Kill.
-// Ask again is the same Remove with the Ask again message.
+// Ask again is the same Remove with the Ask again message. A Portal player gets neither: their session has ended and the page says so.
 export function removePlayer(game: Game, playerId: string, now: number, asked = false): Outcome {
   const player = game.roster.find((p) => p.id === playerId);
   if (!player) return { refusal: 'Not on the Roster.' };
   const roundId = game.config?.currentRoundId ?? '';
   const round = game.round;
   const participants: Record<string, Partial<Participant>> = game.participants[playerId] ? { [playerId]: { state: 'removed' } } : {};
-  const messages: Outbound[] = [{ playerId, roundId, chatId: player.chatId, text: asked ? askAgain() : removedFromRoster() }];
+  const messages: Outbound[] = player.chatId === null ? [] : [{ playerId, roundId, chatId: player.chatId, text: asked ? askAgain() : removedFromRoster() }];
   const namelist = player.entryId ? { [player.entryId]: { claimedBy: null } } : {};
   const outcome = { roundId, players: { [playerId]: { onRoster: false, entryId: null } }, namelist, participants, messages };
   if (!round?.ring.includes(playerId)) return stopAtLastAlive(game, outcome, now); // a Waiting player was living too

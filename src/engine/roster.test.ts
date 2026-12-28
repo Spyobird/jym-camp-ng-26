@@ -104,3 +104,13 @@ it('Remove with no Round takes the player off the Roster; a second press is refu
   expect(removePlayer(g, '2', NOW)).toEqual({ roundId: '', ...released('2'), participants: {}, messages: [{ ...removedMessage('2', 102), roundId: '' }] });
   expect(removePlayer({ ...g, roster: g.roster.filter((p) => p.id !== '2') }, '2', NOW)).toEqual({ refusal: 'Not on the Roster.' });
 });
+
+it('Remove and Ask again send a Portal player nothing; their Telegram Hitman still inherits, and the writes are the same', () => {
+  const portal = game({ roster: game().roster.map((p) => (p.id === '2' ? { ...p, chatId: null } : p)) });
+  for (const asked of [false, true]) {
+    const telegram = removePlayer(game(), '2', NOW, asked);
+    if ('refusal' in telegram) throw new Error(telegram.refusal);
+    const inherited = { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 New Target. Your last one is already down.\nCal M', targetRotation: 4, photoEntryId: 'e3' };
+    expect(removePlayer(portal, '2', NOW, asked)).toEqual({ ...telegram, messages: [inherited] });
+  }
+});

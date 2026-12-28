@@ -80,7 +80,7 @@ const photos: Photos = {
 };
 // The listener cache stand-in serves the same Game and Namelist, and the claiming accounts.
 const accounts: Record<string, Player> = {};
-const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), players: accounts, deaths: game.deaths ?? {}, namelist: entries }) };
+const cache = { state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), players: accounts, deaths: game.deaths ?? {}, namelist: entries, portalMessages: {} }) };
 let botUsername: string | undefined = 'night_game_bot';
 const app = createApp({ adminPasscode: 'letmein', db: {} as Firestore, namelist, photos, rounds, cache, botUsername: () => botUsername });
 

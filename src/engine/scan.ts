@@ -11,7 +11,7 @@ const CODE_LIFETIME_MS = 2 * 60_000;
 // looked up by the token, read in the same transaction. The checks run in the spec's order; the first refusal wins.
 export function scan(
   game: Game,
-  { scannerId, scannerChatId, tapAt, now }: { scannerId: string; scannerChatId: number; tapAt: number; now: number },
+  { scannerId, scannerChatId, tapAt, now }: { scannerId: string; scannerChatId: number | null; tapAt: number; now: number },
 ): Outcome {
   const code = game.code;
   const roundId = game.config?.currentRoundId ?? '';

@@ -5,6 +5,7 @@ import { createBot } from './bot/bot.ts';
 import { playerStore } from './store/players.ts';
 import { namelistStore } from './store/namelist.ts';
 import { photoStore } from './store/photos.ts';
+import { portalMessageStore, splitSend } from './store/portalMessages.ts';
 import { recordTargetSent, roundStore, targetsHeld } from './store/rounds.ts';
 import { createSendQueue, photoSender } from './bot/sendQueue.ts';
 import { startDriver } from './driver.ts';
@@ -20,7 +21,8 @@ function setting(name: string) {
 // With FIRESTORE_EMULATOR_HOST set, the client talks to the emulator.
 const db = new Firestore({ projectId: setting('FIRESTORE_PROJECT_ID') });
 const cache = liveCache(db); // before the bot, which searches its Namelist
-const rounds = roundStore(db, (messages) => queue.send(messages)); // the queue needs the bot, which needs rounds
+const portalMessages = portalMessageStore(db);
+const rounds = roundStore(db, splitSend((m) => queue.send(m), portalMessages.send)); // the queue needs the bot, which needs rounds
 const photos = photoStore(db);
 const sendText = photoSender({ ...photos, ready: cache.ready, entry: (entryId) => cache.state().namelist[entryId] }); // one, so a photo uploads once
 const bot = createBot(setting('BOT_TOKEN'), playerStore(db), rounds, cache, sendText);

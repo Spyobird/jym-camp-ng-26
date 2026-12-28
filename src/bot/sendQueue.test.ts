@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Api, InputFile } from 'grammy';
 import { createSendQueue, photoSender } from './sendQueue.ts';
-import type { Outbound, PhotoPath } from './sendQueue.ts';
+import type { Outbound, PhotoPath, TelegramMessage } from './sendQueue.ts';
 import type { Entry } from '../store/namelist.ts';
 import { qrPng } from './qr.ts';
 import { newTarget, newTargetAlone } from './messages.ts';
@@ -118,7 +118,7 @@ const twoPlayers = (currentRotation: number, targetSent: Record<string, number>)
     { id: '2', name: 'Ben K', chatId: 102 },
   ],
 });
-const targetFor1 = (rotation: number): Outbound => ({ playerId: '1', roundId: 'r1', chatId: 101, text: newTarget('Ben K'), targetRotation: rotation });
+const targetFor1 = (rotation: number): TelegramMessage => ({ playerId: '1', roundId: 'r1', chatId: 101, text: newTarget('Ben K'), targetRotation: rotation });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 it('drops a queued Target message for an older Rotation; the later Rotation message goes', async () => {
