@@ -136,3 +136,7 @@ Route tests go in `src/web/app.test.ts`, whose stand-ins gain the new `Namelist`
   - `players.claim` takes the session's key and checks it against the entry in its transaction, so an old session cannot rejoin just after Ask again or Remove, while the live cache trails. A cleared or replaced key is `badEntry`, a 401, with nothing written.
   - Page: "This isn't me" has a **Go back** button (draft wording), and a photo that fails to load on "Is this you?" gives way to the "no photo" box. Desk: a slow Portal QR code failure no longer shows on the next entry opened.
   - Tests: `joined: false` with someone else on the Roster, and a `badEntry` join is a 401.
+- 2026-12-29, after the final security review:
+  - A phone that had opened another camper's link stayed signed in as them after they joined. Now the claim replaces `portalKey` in its transaction and the join's answer sets the cookie to the new key. Every other browser and the old QR code stop working, and the desk's Show sign-in link shows the new key. This changes "The same link signs them back in later" in the Goal. A second Yes (`onRoster`) changes nothing.
+  - The page polls on through a 401 for 10 seconds after its own join, while the live cache catches up. If the join's answer is lost it says (draft): "You may be in, 47, but this phone missed the reply and is signed out. Ask the GM to show your sign-in link."
+  - `/api/play/code` and `/api/play/scan` run one at a time for each player: a 429 meanwhile (draft: "One at a time, 47. Try again."), cleared when the request ends, failed or not.

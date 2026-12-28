@@ -20,7 +20,7 @@ From the user, 2026-12-29:
 2. A code's link matches the mint-time Hitman: a Telegram link for a Telegram Hitman, a Portal link for a Portal Hitman. Kills between two Telegram players do not change.
 3. No push notifications. A Portal player opens the page to see what is new.
 4. Joining is only by a private link shown by a GM. There is no name search on the web.
-5. The same link signs the player back in, as the same player with the same Kills.
+5. A GM's link signs the player back in, as the same player with the same Kills. (Changed after a security review: joining replaces the link, so it is the desk's Show sign-in link, not the one they joined with.)
 6. A game screen, with the bot's messages listed under it in the same wording.
 7. GMs give a physical signal (a whistle) for a Pause, a Zone closing, the Safe period and the end of play.
 8. The game screen shows the Rotation countdown.
@@ -59,13 +59,16 @@ A Portal player is an ordinary player to the engine.
 - Format: `<PUBLIC_BASE_URL>/play#join=<entryId>.<portalKey>`. `portalKey` is `newToken()` (16 random bytes, base64url).
 - It is a credential: whoever holds it plays as that person. The secret is in the URL fragment, so it never reaches a request log. The page removes it from the address bar once the server has answered, so a sign-in that never got through can be tried again.
 - The key leaves the service only in the QR code and the player's own cookie. It is never logged and is in no answer's body.
-- It never expires. **Ask again** and **Remove** clear `portalKey`, which kills the link and every browser signed in with it. The next time a GM shows the link, a new key is made.
+- **Joining replaces it.** The claim that puts the player on the Roster writes a new `portalKey`, which only the browser that joined gets. So the QR code they joined with stops working, and anyone else who opened it, by mistake or not, is signed out. **Show sign-in link** on the desk shows the new one.
+- Otherwise it never expires. **Ask again** and **Remove** clear `portalKey`, which kills the link and every browser signed in with it. The next time a GM shows the link, a new key is made.
 - It needs `PUBLIC_BASE_URL`. Without it the route that shows the link answers 503 with a reason, so nobody can become a Portal player on a service that cannot make Portal links. On localhost, set it to the computer's LAN address so phones can open it; polling ignores it otherwise.
 
 ### Session
 
 - Opening the link posts `{ entryId, key }` to `POST /api/play/sign-in`. If the key matches the entry's `portalKey` (in the live cache, compared in constant time) the response sets the cookie `player` to `<entryId>.<key>`: `HttpOnly`, `SameSite=Strict`, `Path=/`, 30 days, `Secure` when `x-forwarded-proto` is `https` (as the admin cookie does).
-- Every other `/api/play/*` route checks the cookie against the entry's current `portalKey` in the live cache, and answers 401 if it does not match. There is no signing key and no session store: clearing `portalKey` ends every session.
+- Every other `/api/play/*` route checks the cookie against the entry's current `portalKey` in the live cache, and answers 401 if it does not match. There is no signing key and no session store: clearing or replacing `portalKey` ends every session that holds the old one.
+- A join that claims the entry sets the cookie again, with the new key and the same attributes.
+- One `/api/play/code` or `/api/play/scan` request at a time for each player: while one is running, another is answered 429, which the page shows as a failed request. All commands share one queue, so a burst from one player would hold up Pause and the Rotations for everyone.
 - Both checks wait until the live cache has loaded (`cache.ready`), so a restart signs nobody out. A missing or empty `portalKey` never matches anything, an empty key included.
 - All `/api/play/*` responses are `Cache-Control: no-store`.
 - One browser is one player. Opening another entry's link replaces the session.
@@ -75,19 +78,21 @@ A Portal player is an ordinary player to the engine.
 1. At the desk, the page shows the Telegram join link as today, with a **No Telegram?** button that shows the personal link as a QR code instead, and a button back.
 2. The player scans it **with the phone's camera app**, so the sign-in lands in the browser that later scans will open.
 3. The page signs in, then shows "Is this you?" with the entry's name and registration photo, and **Yes, that's me**. Opening a link never claims by itself.
-4. Yes calls the existing `players.claim` with `{ userId: 'web-<entryId>', chatId: null, telegramName: 'Portal', username: null }`. The same rules decide: joined, late joiner, or closed for this Round. A claim that is written also replaces the player's stored messages with just the reply, in the same transaction, so a new holder of the entry never sees the previous one's.
+4. Yes calls the existing `players.claim` with `{ userId: 'web-<entryId>', chatId: null, telegramName: 'Portal', username: null }`. The same rules decide: joined, late joiner, or closed for this Round. A claim that is written also replaces the player's stored messages with just the reply, in the same transaction, so a new holder of the entry never sees the previous one's. It also replaces the entry's key, and the answer sets the cookie to the new one. The key the browser holds is checked in that transaction, so of two browsers on one link only one can join.
+   - The live cache may be a moment behind the new key, so for 10 seconds after its own join the page takes a 401 as "not yet" and polls on.
+   - If the join's answer is lost, the player has joined but is signed out. The page says they may be in and to ask the GM for the sign-in link.
 5. The desk page shows "Joined on the Portal" through its polling.
 
 Other cases:
 
 | Case | Result |
 | --- | --- |
-| The entry is already claimed by this Portal player | Signed in, straight to the game screen, nothing written, the messages kept. This is how a player gets back in on a new browser or phone |
+| The entry is already claimed by this Portal player, and the link is the desk's sign-in link | Signed in, straight to the game screen, nothing written, the messages kept. This is how a player gets back in on a new browser or phone |
 | The entry is claimed by a Telegram account | Refused with the existing `alreadyClaimed` text and a flag on the entry. No name or photo is shown |
 | "This isn't me" | A line telling them to show the GM. Nothing is written |
-| The key is wrong or cleared | "This link no longer works. See HQ." |
+| The key is wrong, cleared or replaced by a join | "This link no longer works. See HQ." |
 
-`GET /api/admin/namelist/:id/portal-qr` (passcode) returns the PNG: it makes the key in a transaction if there is none. 404 unknown entry, 409 when a Telegram account holds the entry, 503 without `PUBLIC_BASE_URL`. It is `no-store`, and the page asks with a changing query value, so a QR from before an Ask again is never shown. For an entry held by its Portal player, the desk offers **Show sign-in link**, the same QR.
+`GET /api/admin/namelist/:id/portal-qr` (passcode) returns the PNG: it makes the key in a transaction if there is none. 404 unknown entry, 409 when a Telegram account holds the entry, 503 without `PUBLIC_BASE_URL`. It is `no-store`, and the page asks with a changing query value, so a QR from before an Ask again is never shown. For an entry held by its Portal player, the desk offers **Show sign-in link**, a QR of the key made when they joined.
 
 ## Messages
 

@@ -95,7 +95,7 @@ A player who joined on the Portal instead of Telegram, with the same Hitmen, Tar
 _Avoid_: Web user, guest
 
 **Personal link**:
-The secret link, shown by a GM as a QR code, with which a Portal player joins and later signs back in.
+The secret link, shown by a GM as a QR code, with which a Portal player joins and later signs back in; joining replaces it with a new one.
 _Avoid_: Join link (the join link is Telegram's, and is not secret)
 
 **Broadcast**:

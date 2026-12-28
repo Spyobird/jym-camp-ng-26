@@ -6,6 +6,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- Portal security: joining replaces the personal link, so another phone that opened it is signed out; one code or scan request at a time for each player, so a burst cannot hold up the game (web-portal ticket 02).
 - Portal players on the admin panel: an Account column, their own Ask again question, and a reminder to whistle beside Pause and in the Broadcast confirm step (web-portal ticket 06).
 - Runbook, night-game spec and test checklist for the Portal, with the runbook corrected after the deploy review: whole-database deletion after camp, service-level scaling, deploys from a clean checkout, and changing the passcode (web-portal ticket 07).
 - Scanning on the Portal: a Portal Hitman's scan records the Kill as the page opens, with Try again when it does not get through and Open in Telegram when the browser is not signed in (web-portal ticket 05).

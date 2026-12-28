@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
-import type { Context } from 'hono';
+import type { Context, Next } from 'hono';
 import { getCookie, getSignedCookie, setCookie, setSignedCookie } from 'hono/cookie';
 import { bodyLimit } from 'hono/body-limit';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -375,6 +375,15 @@ export function createApp({
     return !!portalKey && timingSafeEqual(sha256(key), sha256(portalKey));
   }
 
+  const startPlayerSession = (c: Context, entryId: string, key: string) =>
+    setCookie(c, 'player', `${entryId}.${key}`, {
+      httpOnly: true,
+      sameSite: 'Strict',
+      path: '/',
+      maxAge: PLAYER_SESSION_SECONDS,
+      secure: c.req.header('x-forwarded-proto') === 'https',
+    });
+
   // Opening a personal link. Claims nothing: that is /api/play/join.
   app.post('/api/play/sign-in', async (c) => {
     const { entryId, key } = (await c.req.json().catch(() => null)) ?? {};
@@ -383,13 +392,7 @@ export function createApp({
       await players.flag(portalAccount(entryId), [entryId]);
       return c.json({ error: alreadyClaimed() }, 409);
     }
-    setCookie(c, 'player', `${entryId}.${key}`, {
-      httpOnly: true,
-      sameSite: 'Strict',
-      path: '/',
-      maxAge: PLAYER_SESSION_SECONDS,
-      secure: c.req.header('x-forwarded-proto') === 'https',
-    });
+    startPlayerSession(c, entryId, key);
     return c.json({ ok: true });
   });
 
@@ -403,12 +406,28 @@ export function createApp({
     await next();
   });
 
-  // "Yes, that's me". A second tap is onRoster, and an Already claimed refusal is flagged by the claim itself.
+  // One code or scan at a time for each player: every command waits in one queue, which a burst would hold up for everyone.
+  const busy = new Set<string>(); // entry IDs
+  const oneAtATime = async (c: Context, next: Next) => {
+    const [entryId] = playerSession(c);
+    if (busy.has(entryId)) return c.json({ error: 'One at a time, 47. Try again.' }, 429);
+    busy.add(entryId);
+    try {
+      await next();
+    } finally {
+      busy.delete(entryId);
+    }
+  };
+
+  // "Yes, that's me". A claim that is written replaces the key, so this browser gets the new one and every other is signed out.
+  // A second tap is onRoster, and an Already claimed refusal is flagged by the claim itself.
   app.post('/api/play/join', async (c) => {
     const [entryId, key] = playerSession(c);
-    const { result } = await players.claim(portalAccount(entryId), entryId, key);
+    const newKey = newToken();
+    const { result } = await players.claim(portalAccount(entryId), entryId, { key, newKey });
     if (result === 'alreadyClaimed') return c.json({ error: alreadyClaimed() }, 409);
     if (result === 'badEntry') return c.json({ error: 'This link no longer works. See HQ.' }, 401);
+    if (result === 'joined') startPlayerSession(c, entryId, newKey);
     return c.json({ ok: true });
   });
 
@@ -424,7 +443,7 @@ export function createApp({
   });
 
   // Show my code. An empty refusal is a player not on the Roster. The code is only in this answer: it is not stored as a message.
-  app.post('/api/play/code', async (c) => {
+  app.post('/api/play/code', oneAtATime, async (c) => {
     const [entryId] = playerSession(c);
     const outcome = await rounds.runCommand((game) => showMyCode(game, portalPlayerId(entryId), newToken(), Date.now(), botUsername(), publicBaseUrl));
     if ('refusal' in outcome) return c.json({ refusal: outcome.refusal });
@@ -433,7 +452,7 @@ export function createApp({
   });
 
   // A scan opened on the Portal. The answer has the scanner's own lines only, for a Kill and a refusal alike.
-  app.post('/api/play/scan', async (c) => {
+  app.post('/api/play/scan', oneAtATime, async (c) => {
     const { token } = (await c.req.json().catch(() => null)) ?? {};
     if (typeof token !== 'string') return c.json({ error: 'No code in that scan.' }, 400);
     const playerId = portalPlayerId(playerSession(c)[0]);

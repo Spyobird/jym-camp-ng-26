@@ -1055,7 +1055,7 @@ A phone page in the admin panel, behind the same passcode, used on registration 
 1. **Find**: a name search on the Namelist, matching as the GM types on any part of the name, ignoring case, accents, punctuation and spaces at the ends. Each match shows its photo (if any) and whether it is claimed. "Add entry" is offered here too.
 2. **Take photo**: a file input for images, which on a phone offers the camera or the photo library. The page shrinks the picture in the browser to at most 800 pixels on its longest side, as a JPEG at quality 0.8 (typically under 150 KB), shows it, and saves it on a tap. The service refuses a file over 700 KB or not a JPEG. Picking from the library is how photos taken while the service was down are uploaded later.
 3. **Join link**: once the photo is saved (or straight away, for an entry with no photo), the page shows the entry's join link as a large QR code. The player scans it with their phone camera and taps Start. The page shows "Joined as <Telegram name>" once the claim lands (it polls like the rest of the panel). For an entry already claimed it shows the holder instead of the QR code.
-4. **No Telegram?** swaps the join link for the entry's personal link, with a button back. Once they join, the page shows "Joined on the Portal", and offers **Show sign-in link**: the same personal link, for a player who lost the page or changed phone.
+4. **No Telegram?** swaps the join link for the entry's personal link, with a button back. Once they join, the page shows "Joined on the Portal", and offers **Show sign-in link**: their new personal link (joining replaced the one they joined with), for a player who lost the page or changed phone.
 
 There is no step that forces a photo: a GM can show the join link for an entry with no photo, and a player can claim one by name search.
 
@@ -1320,7 +1320,7 @@ Proposed, minimal. It stores what the decided behaviour needs; the rules themsel
 | `photoAt` | when the current photo was saved, or null for no photo |
 | `photoFileId` | Telegram's `file_id` for the current photo once sent, or null. Cleared by a retake |
 | `claimFlags` | refused claims not yet dismissed: `{at, telegramName, username}` each |
-| `portalKey` | the secret in the entry's personal link, or null; missing means null. Cleared by Ask again and Remove. Never logged or shown on the panel |
+| `portalKey` | the secret in the entry's personal link, or null; missing means null. Replaced when the player joins, cleared by Ask again and Remove. Never logged or shown on the panel |
 
 `photos/{entryId}`: the registration photo of one entry, written by Take photo, replaced by a retake.
 

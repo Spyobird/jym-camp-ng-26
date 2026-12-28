@@ -19,7 +19,7 @@ This amends ADR 0003, which says the engine knows a player by their Telegram acc
 ## Consequences
 
 - A Portal player with a locked phone is told nothing. GMs whistle for the moments that matter.
-- The personal link is a credential. Ask again or Remove cancels it.
+- The personal link is a credential. Joining replaces it, so only the browser that joined stays signed in, and a GM shows the new link to sign the player back in. Ask again or Remove cancels it.
 - A scan only counts in the browser the player signed in with, so joining is done with the phone's camera app. Otherwise it goes to HQ entry.
 - A Target's photo on a web page can be saved, which Telegram blocks.
 - A player who changes between Telegram and the Portal is a new player to the engine. It is done between Rounds.

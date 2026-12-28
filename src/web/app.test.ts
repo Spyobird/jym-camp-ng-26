@@ -6,7 +6,7 @@ import { decideClaim } from '../store/players.ts';
 import { checkEntryName, heldOnTelegram, newEntry, planImport } from '../store/namelist.ts';
 import type { Entry, Namelist } from '../store/namelist.ts';
 import type { Photo, Photos } from '../store/photos.ts';
-import type { Account, Player, Players } from '../store/players.ts';
+import type { Player, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Code, Game, Round } from '../engine/round.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
@@ -94,15 +94,16 @@ const photos: Photos = {
 // The listener cache stand-in serves the same Game and Namelist, and the claiming accounts.
 const accounts: Record<string, Player> = {};
 // In-memory stand-in for the player store, with the claim on the same pure rule; claims records what each was asked with.
-const claims: [Account, string, string?][] = [];
+const claims: Parameters<Players['claim']>[] = [];
 const players: Players = {
-  claim: async (account, id, key) => {
-    claims.push([account, id, key]);
+  claim: async (account, id, link) => {
+    claims.push([account, id, link]);
+    if (account.chatId === null && (!entries[id]?.portalKey || entries[id].portalKey !== link?.key)) return { result: 'badEntry' };
     const decision = decideClaim(account.userId, entries[id], accounts[account.userId], undefined, undefined);
     if (decision.result === 'alreadyClaimed') await players.flag(account, [id]);
     if (decision.result === 'joined') {
       const { chatId, telegramName, username, userId } = account;
-      entries[id] = { ...entries[id], claimedBy: userId };
+      entries[id] = { ...entries[id], claimedBy: userId, ...(chatId === null && { portalKey: link!.newKey }) };
       accounts[userId] = { chatId, entryId: id, name: entries[id].name, telegramName, username, onRoster: true, joinedAt: Timestamp.now() };
       game = { ...game, roster: [...game.roster, { id: userId, name: entries[id].name, chatId, entryId: id }] };
     }
@@ -574,8 +575,10 @@ const play = async (path: string, init: { cookie?: string; body?: unknown; raw?:
 };
 const signIn = (entryId: unknown = 'w1', key: unknown = KEY, headers = {}) => play('sign-in', { body: { entryId, key }, headers });
 const COOKIE = `player=w1.${KEY}`;
+// Joins with COOKIE; the cookie of the browser that joined, which holds the new key.
+const joinWes = async () => sessionCookie((await play('join', { cookie: COOKIE, body: {} })).res);
 
-it('portal-qr: a PNG of the personal link, the same key until Ask again; refusals make no key', async () => {
+it('portal-qr: a PNG of the personal link, the same key until a join or Ask again; refusals make no key', async () => {
   portalEntry({ portalKey: null });
   const cookie = sessionCookie(await login('letmein'));
   const qr = async (id: string, on = app) => {
@@ -600,9 +603,11 @@ it('portal-qr: a PNG of the personal link, the same key until Ask again; refusal
   expect(first).toEqual(qrPng(`https://game.example/play#join=w1.${key}`));
   expect(await png()).toEqual(first);
   await play('join', { cookie: `player=w1.${key}`, body: {} });
-  expect(await png()).toEqual(first); // Show sign-in link, for the Portal player's own entry
+  const signInLink = await png(); // Show sign-in link, for the Portal player's own entry: the new key
+  expect(entries.w1.portalKey).not.toBe(key);
+  expect(signInLink).toEqual(qrPng(`https://game.example/play#join=w1.${entries.w1.portalKey}`));
   expect((await post('/api/admin/players/web-w1/ask-again')).status).toBe(200);
-  expect(await png()).not.toEqual(first);
+  expect(await png()).not.toEqual(signInLink);
 
   portalEntry({ portalKey: null, claimedBy: '7' });
   const held = await qr('w1');
@@ -650,16 +655,21 @@ it('a body over 1 KB is a 413 on every Portal route, before the session check', 
 
 it("join claims the session's own entry whatever the body says; a second tap is a 200; signing in again neither claims nor flags", async () => {
   portalEntry();
-  expect((await play('join', { cookie: COOKIE, body: { entryId: 'w2', userId: '7' } })).body).toEqual({ ok: true });
-  expect(claims).toEqual([[{ userId: 'web-w1', chatId: null, telegramName: 'Portal', username: null }, 'w1', KEY]]);
+  const { body, res } = await play('join', { cookie: COOKIE, body: { entryId: 'w2', userId: '7' }, headers: { 'x-forwarded-proto': 'https' } });
+  expect(body).toEqual({ ok: true });
+  const newKey = entries.w1.portalKey!;
+  expect(res.headers.get('set-cookie')).toBe(`player=w1.${newKey}; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Strict`);
+  const cookie = sessionCookie(res);
+  expect(claims).toEqual([[{ userId: 'web-w1', chatId: null, telegramName: 'Portal', username: null }, 'w1', { key: KEY, newKey: expect.stringMatching(/^[\w-]{22}$/) }]]);
   expect(entries.w1.claimedBy).toBe('web-w1');
-  expect((await play('state', { cookie: COOKIE })).body).toMatchObject({ joined: true, name: 'Wes P' });
-  expect((await play('join', { cookie: COOKIE, body: {} })).status).toBe(200);
+  expect((await play('state', { cookie })).body).toMatchObject({ joined: true, name: 'Wes P' });
+  const again = await play('join', { cookie, body: {} });
+  expect([again.status, again.res.headers.get('set-cookie'), entries.w1.portalKey]).toEqual([200, null, newKey]);
   expect(claims).toHaveLength(2);
-  expect((await signIn()).status).toBe(200);
+  expect((await signIn('w1', newKey)).status).toBe(200);
   expect(claims).toHaveLength(2);
   vi.spyOn(players, 'claim').mockResolvedValueOnce({ result: 'badEntry' }); // the key was cleared, and the live cache trails
-  expect(await play('join', { cookie: COOKIE, body: {} })).toMatchObject({ status: 401, body: DEAD_LINK });
+  expect(await play('join', { cookie, body: {} })).toMatchObject({ status: 401, body: DEAD_LINK });
   expect(entries.w1.claimFlags).toEqual([]);
 });
 
@@ -678,13 +688,14 @@ it('an entry held by a Telegram account: sign-in is a 409 with one flag and no c
 
 it('Ask again ends the session: the old cookie is a 401 from state, join and photo', async () => {
   portalEntry();
-  await play('join', { cookie: COOKIE, body: {} });
+  const cookie = await joinWes();
+  const { portalKey } = entries.w1;
   expect((await post('/api/admin/players/web-w1/ask-again')).status).toBe(200);
-  expect(await play('state', { cookie: COOKIE })).toMatchObject({ status: 401, body: SIGNED_OUT });
-  expect((await play('join', { cookie: COOKIE, body: {} })).status).toBe(401);
-  expect((await play('photo/w1', { cookie: COOKIE })).status).toBe(401);
+  expect(await play('state', { cookie })).toMatchObject({ status: 401, body: SIGNED_OUT });
+  expect((await play('join', { cookie, body: {} })).status).toBe(401);
+  expect((await play('photo/w1', { cookie })).status).toBe(401);
   expect((await play('state')).status).toBe(401);
-  expect((await signIn()).status).toBe(401);
+  expect((await signIn('w1', portalKey)).status).toBe(401);
 });
 
 it('a state request and a sign-in made before the live cache has loaded wait for it', async () => {
@@ -715,7 +726,8 @@ it("photo: the player's own as a JPEG; another entry's, and an entry with none, 
 // Wes on the Portal, hunting Zoe and hunted by Sarah, all three with photos.
 async function wesInPlay() {
   portalEntry();
-  await play('join', { cookie: COOKIE, body: {} });
+  await joinWes();
+  entries.w1 = { ...entries.w1, portalKey: KEY }; // so COOKIE is their session
   entries.e7 = newEntry('Sarah T');
   for (const id of ['w1', 'w2', 'e7']) await photos.save(id, new Uint8Array([0xff, 0xd8, 0xff, id.charCodeAt(1)]));
   game.roster.push({ id: '8', name: 'Zoe Q', chatId: 8, entryId: 'w2' }, { id: '7', name: 'Sarah T', chatId: 7, entryId: 'e7' });
@@ -861,15 +873,16 @@ it("portal: true is on a Portal player's Roster row only", async () => {
 
 it('no answer carries a portalKey; portal: true is on a Portal player\'s entry only', async () => {
   portalEntry();
-  await play('join', { cookie: COOKIE, body: {} }); // play checks each Portal answer
-  await play('state', { cookie: COOKIE });
+  const cookie = await joinWes(); // play checks each Portal answer for the old key
+  const joinedKey = entries.w1.portalKey!;
+  for (const path of ['state', 'code']) expect(await (await play(path, { cookie, body: path === 'code' ? {} : undefined })).res.text()).not.toContain(joinedKey);
   entries.w2 = { ...entries.w2, portalKey: 'z'.repeat(22) };
   entries.e7 = { ...newEntry('Sarah T'), claimedBy: '7', portalKey: 's'.repeat(22) };
   accounts['7'] = { ...accounts['web-w1'], chatId: 7, entryId: 'e7', name: 'Sarah T', telegramName: 'Sarah Tan' };
   const headers = { cookie: sessionCookie(await login('letmein')), 'content-type': 'application/json' };
   const raw = async (path: string, body?: unknown) => {
     const text = await (await app.request(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })).text();
-    for (const key of [KEY, 'z'.repeat(22), 's'.repeat(22), 'portalKey']) expect(text).not.toContain(key);
+    for (const key of [KEY, joinedKey, 'z'.repeat(22), 's'.repeat(22), 'portalKey']) expect(text).not.toContain(key);
     return text;
   };
   const listed = JSON.parse(await raw('/api/admin/state')).namelist as { id: string; portal?: boolean }[];
@@ -884,4 +897,42 @@ it('no answer carries a portalKey; portal: true is on a Portal player\'s entry o
 it('refuses a login body over 1 KB', async () => {
   expect((await login('x'.repeat(1024))).status).toBe(413);
   expect((await login('letmein')).status).toBe(200);
+});
+
+it('two browsers on one link: once one joins, the other is a 401 on every route and the old link is dead', async () => {
+  portalEntry();
+  await photos.save('w1', new Uint8Array([0xff, 0xd8, 0xff]));
+  const [mine, other] = [sessionCookie((await signIn()).res), sessionCookie((await signIn()).res)];
+  const cookie = sessionCookie((await play('join', { cookie: mine, body: {} })).res);
+  const statuses = async (cookie: string) =>
+    Promise.all([play('state', { cookie }), play('scan', { cookie, body: { token: 'x' } }), play('photo/w1', { cookie })]).then((all) => all.map((a) => a.status));
+  expect(await statuses(other)).toEqual([401, 401, 401]);
+  for (const path of ['code', 'join']) expect((await play(path, { cookie: other, body: {} })).status).toBe(401);
+  expect((await signIn()).status).toBe(401);
+  expect(await statuses(cookie)).toEqual([200, 200, 200]);
+  expect((await play('code', { cookie, body: {} })).status).toBe(200);
+});
+
+it('code and scan: one at a time for each player, a 429 meanwhile; the next works, also after a failure', async () => {
+  await wesInPlay();
+  entries.w2 = { ...entries.w2, portalKey: 'z'.repeat(22) };
+  vi.spyOn(console, 'error').mockImplementation(() => {}); // the failure's stack
+  const run = vi.spyOn(rounds, 'runCommand');
+  const code = (cookie = COOKIE) => play('code', { cookie, body: {} });
+  for (const fails of [false, true]) {
+    const running = Promise.withResolvers<{ refusal: string }>();
+    run.mockReturnValueOnce(running.promise);
+    const first = code();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(await code()).toMatchObject({ status: 429, body: { error: expect.any(String) } });
+    expect((await play('scan', { cookie: COOKIE, body: { token: 'x' } })).status).toBe(429);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((await code(`player=w2.${'z'.repeat(22)}`)).status).toBe(200); // another player is not held up
+    if (fails) running.reject(new Error('unavailable'));
+    else running.resolve({ refusal: 'no' });
+    expect((await first).status).toBe(fails ? 500 : 200);
+    expect((await code()).status).toBe(200);
+    run.mockClear();
+  }
+  vi.restoreAllMocks();
 });

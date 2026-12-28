@@ -49,7 +49,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('one account claiming two entrie
   expect((await db.doc('players/1').get()).data()).toMatchObject({ entryId: claimed[0], onRoster: true });
 });
 
-it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Portal claim leaves only its reply in the stored messages; a second claim changes nothing; a Telegram claim stores none', async () => {
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Portal claim replaces the key and leaves only its reply in the stored messages; the old key is then refused; a second claim changes nothing; a Telegram claim stores neither', async () => {
   const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   await db.doc('namelist/e1').set({ ...newEntry('John Doe'), portalKey: 'k1' });
   await db.doc('namelist/e2').set(newEntry('Jane Doe'));
@@ -58,12 +58,17 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Portal claim leaves only its 
   const portal = { userId: 'web-e1', chatId: null, telegramName: 'Portal', username: null };
   const messages = async () => (await db.doc('portalMessages/web-e1').get()).data();
 
-  expect(await players.claim(portal, 'e1', 'k1')).toMatchObject({ result: 'joined' });
+  expect(await players.claim(portal, 'e1', { key: 'k1', newKey: 'k2' })).toMatchObject({ result: 'joined' });
+  const portalKey = async () => (await db.doc('namelist/e1').get()).get('portalKey');
+  expect(await portalKey()).toBe('k2');
+  expect(await players.claim(portal, 'e1', { key: 'k1', newKey: 'k3' })).toEqual({ result: 'badEntry' }); // another browser on the old link
   const first = await messages();
   expect(first).toEqual({ messages: [{ at: expect.any(Number), text: JOINED }] });
-  expect(await players.claim(portal, 'e1', 'k1')).toMatchObject({ result: 'onRoster' });
+  expect(await players.claim(portal, 'e1', { key: 'k2', newKey: 'k3' })).toMatchObject({ result: 'onRoster' });
+  expect(await portalKey()).toBe('k2');
   expect(await messages()).toEqual(first);
   await players.claim(account('1'), 'e2');
+  expect((await db.doc('namelist/e2').get()).data()).not.toHaveProperty('portalKey');
   expect((await db.collection('portalMessages').get()).docs.map((d) => d.id)).toEqual(['web-e1']);
 });
 
@@ -72,10 +77,10 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a Portal claim whose key is no 
   const players = playerStore(db);
   const portal = { userId: 'web-e1', chatId: null, telegramName: 'Portal', username: null };
   // Cleared by Ask again, never made, empty, and replaced by a new link; each with the key an old session holds.
-  for (const [portalKey, held] of [[null, 'k1'], [undefined, undefined], ['', ''], ['k2', 'k1']] as const) {
+  for (const [portalKey, held] of [[null, 'k1'], [undefined, ''], ['', ''], ['k2', 'k1']] as const) {
     const entry = { ...newEntry('John Doe'), ...(portalKey !== undefined && { portalKey }) };
     await db.doc('namelist/e1').set(entry);
-    expect(await players.claim(portal, 'e1', held)).toEqual({ result: 'badEntry' });
+    expect(await players.claim(portal, 'e1', { key: held, newKey: 'k3' })).toEqual({ result: 'badEntry' });
     expect((await db.doc('namelist/e1').get()).data()).toEqual(entry);
   }
   for (const written of ['players', 'portalMessages']) expect((await db.collection(written).get()).size).toBe(0);

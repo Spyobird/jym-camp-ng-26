@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hhmm, mmss, timeLeft } from './countdown.ts';
 import { CODE_LIFETIME_MS } from '../src/engine/scan.ts';
@@ -8,6 +9,7 @@ const POLL_MS = 3000;
 const POST_MS = 10_000;
 const NEW_MS = 60_000; // how long a message stays highlighted
 const DOUBLE_TAP_MS = 500;
+const CATCH_UP_MS = 10_000; // how long the live cache may take to know the key a join replaced
 
 type Code = { caption: string; qr: string; expiresAt: number };
 // A scan's answer: the texts to show, or not signed in, or neither (failed: with Try again).
@@ -40,9 +42,14 @@ const post = (path: string, body = {}) =>
     signal: AbortSignal.timeout?.(POST_MS),
   }).catch(() => undefined);
 
+// A join replaces the player's key, and its answer brings the new one. trustUntil: a 401 before then is only the live cache
+// behind, or a poll sent with the old key. missed: a Yes got no answer, so a 401 may mean it did join.
+type Yes = { trustUntil: number; missed: boolean };
+const MISSED = 'You may be in, 47, but this phone missed the reply and is signed out. Ask the GM to show your sign-in link.';
+
 // A 401 or 409 carries the text to show; anything else is no answer.
-const refusalOf = async (res?: Response): Promise<string | undefined> =>
-  res?.status === 401 || res?.status === 409 ? (await res.json().catch(() => ({}))).error : undefined;
+const refusalOf = async (res?: Response, missed = false): Promise<string | undefined> =>
+  res?.status === 401 && missed ? MISSED : res?.status === 401 || res?.status === 409 ? (await res.json().catch(() => ({}))).error : undefined;
 
 // The Portal, a phone page. Wording not in the spec or the catalogue is a draft, for the user to review.
 function Play() {
@@ -54,6 +61,7 @@ function Play() {
   const [sending, setSending] = useState(scanInAddress); // the scan being posted; each new object is one post
   const [scanned, setScanned] = useState<Scanned>();
   const pollNow = useRef(() => {});
+  const yes = useRef<Yes>({ trustUntil: 0, missed: false });
 
   // A second link or a scan opened in the same tab does not reload the page. Either replaces the last scan.
   useEffect(() => {
@@ -77,6 +85,7 @@ function Play() {
     setScreen(undefined);
     setRefused(false);
     setLost(false);
+    yes.current = { trustUntil: 0, missed: false };
     const [entryId, key] = link.split('.');
     post('sign-in', { entryId, key }).then(async (res) => {
       const refusal = await refusalOf(res);
@@ -133,8 +142,9 @@ function Play() {
       const res = await fetch('/api/play/state', { signal: AbortSignal.timeout?.(POLL_MS) }).catch(() => undefined);
       const arrived = Date.now();
       const answer: Player | ({ joined: true } & PlayerView) | undefined = res?.ok ? await res.json().catch(() => undefined) : undefined;
-      const refusal = await refusalOf(res);
-      if (mine !== run) return;
+      const refusal = await refusalOf(res, yes.current.missed);
+      if (mine !== run || (res?.status === 401 && Date.now() < yes.current.trustUntil)) return;
+      if (answer?.joined) yes.current.missed = false;
       setLost(!answer && !refusal);
       if (answer) setScreen(answer.joined ? { view: answer, offset: answer.serverTime - arrived } : { player: answer });
       else if (refusal) setScreen({ text: refusal });
@@ -199,13 +209,13 @@ function Play() {
           Connection lost. This may be out of date.
         </p>
       )}
-      <Shown screen={screen} lost={lost} scan={scanned ?? sending} tryAgain={() => setAttempt((n) => n + 1)} refuse={(text) => setScreen({ text })} />
+      <Shown screen={screen} lost={lost} scan={scanned ?? sending} yes={yes} tryAgain={() => setAttempt((n) => n + 1)} refuse={(text) => setScreen({ text })} />
     </>
   );
 }
 
 // scan: the latest scan or its answer, a new object at each step.
-function Shown({ screen, lost, scan, tryAgain, refuse }: { screen?: Screen; lost: boolean; scan?: object; tryAgain: () => void; refuse: (text: string) => void }) {
+function Shown({ screen, lost, scan, yes, tryAgain, refuse }: { screen?: Screen; lost: boolean; scan?: object; yes: RefObject<Yes>; tryAgain: () => void; refuse: (text: string) => void }) {
   if (!screen) return <p role="status">One moment, 47.</p>;
   if ('text' in screen)
     return (
@@ -219,7 +229,7 @@ function Shown({ screen, lost, scan, tryAgain, refuse }: { screen?: Screen; lost
       </>
     );
   if ('view' in screen) return <Game {...screen} lost={lost} scan={scan} refuse={refuse} />;
-  return <IsThisYou key={screen.player.entryId} player={screen.player} refuse={refuse} />;
+  return <IsThisYou key={screen.player.entryId} player={screen.player} yes={yes} refuse={refuse} />;
 }
 
 const openModal = (dialog: HTMLDialogElement | null) => dialog?.showModal(); // one function, so it runs once per dialog
@@ -335,7 +345,7 @@ function TargetPhoto({ target, polledAt }: { target: NonNullable<PlayerView['tar
   return <img className="photo" src={`/api/play/photo/${target.entryId}?t=${target.photoAt}`} onError={() => setFailedAt(polledAt)} alt={`Photo of ${target.name}`} />;
 }
 
-function IsThisYou({ player, refuse }: { player: Player; refuse: (text: string) => void }) {
+function IsThisYou({ player, yes, refuse }: { player: Player; yes: RefObject<Yes>; refuse: (text: string) => void }) {
   const [notMe, setNotMe] = useState(false);
   const [joining, setJoining] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -345,10 +355,13 @@ function IsThisYou({ player, refuse }: { player: Player; refuse: (text: string) 
   async function join() {
     setJoining(true);
     setFailed(false);
+    yes.current.trustUntil = Infinity;
     const res = await post('join');
+    yes.current.trustUntil = res?.ok ? Date.now() + CATCH_UP_MS : 0;
     if (res?.ok) return;
-    const refusal = await refusalOf(res);
+    const refusal = await refusalOf(res, yes.current.missed);
     if (refusal) return refuse(refusal);
+    yes.current.missed = true;
     setJoining(false);
     setFailed(true);
   }
