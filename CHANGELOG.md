@@ -6,6 +6,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- Game screen on the Portal: status, countdown, Target with photo, Kills and the bot's messages, updated every 3 seconds (web-portal ticket 03).
 - Joining on the Portal: a personal link shown as a QR code at the registration desk, which joins a player without Telegram and signs them back in (web-portal ticket 02).
 - Portal players in the engine, the stores and message delivery: a player without Telegram is in the same ring, with their messages stored for the Portal, with ADR 0007 (web-portal ticket 01).
 - Bonus Kills: a GM awards a player Kills from their row on the admin panel, counted everywhere Kills count, with ADR 0006 (ticket 52).

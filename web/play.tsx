@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { hhmm, mmss, timeLeft } from './countdown.ts';
+import type { PlayerView } from '../src/engine/playerView.ts';
 
 const POLL_MS = 3000;
 const POST_MS = 10_000;
+const NEW_MS = 60_000; // how long a message stays highlighted
 
-type Player = { joined: boolean; entryId: string; name: string; photoAt: number | null };
-// What the page shows: a line of text (retry: with Try again), or the signed-in player.
-type Screen = { text: string; retry?: boolean } | { player: Player };
+type Player = { joined: false; entryId: string; name: string; photoAt: number | null };
+// What the page shows: a line of text (retry: with Try again), the signed-in player not yet joined, or the game.
+// offset: server time minus this phone's time.
+type Screen = { text: string; retry?: boolean } | { player: Player } | { view: PlayerView; offset: number };
 
 // The personal link in the address bar, "<entryId>.<key>".
 const JOIN = '#join=';
@@ -31,6 +35,7 @@ function Play() {
   const [attempt, setAttempt] = useState(0);
   const [refused, setRefused] = useState(false); // the link was refused: no polling, which would replace the reason
   const [screen, setScreen] = useState<Screen>();
+  const [lost, setLost] = useState(false); // the last poll failed: the last view stays, counting down
 
   // A second link opened in the same tab does not reload the page.
   useEffect(() => {
@@ -49,6 +54,7 @@ function Play() {
     let stale = false;
     setScreen(undefined);
     setRefused(false);
+    setLost(false);
     const [entryId, key] = link.split('.');
     post('sign-in', { entryId, key }).then(async (res) => {
       const refusal = await refusalOf(res);
@@ -70,51 +76,126 @@ function Play() {
     if (link !== undefined || refused) return;
     let run = 0; // an answer from before the page was hidden is dropped
     let timer: ReturnType<typeof setInterval>;
+    let lock: WakeLockSentinel | undefined;
+    // The browser drops the lock when the page is hidden. Missing on plain HTTP.
+    async function stayAwake() {
+      if (lock && !lock.released) return;
+      lock = await navigator.wakeLock?.request('screen').catch(() => undefined);
+    }
     async function load() {
       const mine = run;
       const res = await fetch('/api/play/state', { signal: AbortSignal.timeout(POLL_MS) }).catch(() => undefined);
-      const player: Player | undefined = res?.ok ? await res.json().catch(() => undefined) : undefined;
+      const arrived = Date.now();
+      const answer: Player | ({ joined: true } & PlayerView) | undefined = res?.ok ? await res.json().catch(() => undefined) : undefined;
       const refusal = await refusalOf(res);
       if (mine !== run) return;
-      if (player) setScreen({ player });
+      setLost(!answer && !refusal);
+      if (answer) setScreen(answer.joined ? { view: answer, offset: answer.serverTime - arrived } : { player: answer });
       else if (refusal) setScreen({ text: refusal });
     }
     function follow() {
       run++;
       clearInterval(timer);
       if (document.hidden) return;
+      stayAwake();
       load();
       timer = setInterval(load, POLL_MS);
     }
     follow();
     document.addEventListener('visibilitychange', follow);
+    document.addEventListener('pointerup', stayAwake); // an iPhone may refuse a lock that no tap asked for
     return () => {
       run++;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', follow);
+      document.removeEventListener('pointerup', stayAwake);
+      lock?.release();
     };
   }, [link, refused]);
 
+  return (
+    <>
+      {lost && !(screen && 'text' in screen) && (
+        <p className="lost" role="status">
+          Connection lost. This may be out of date.
+        </p>
+      )}
+      <Shown screen={screen} tryAgain={() => setAttempt((n) => n + 1)} refuse={(text) => setScreen({ text })} />
+    </>
+  );
+}
+
+function Shown({ screen, tryAgain, refuse }: { screen?: Screen; tryAgain: () => void; refuse: (text: string) => void }) {
   if (!screen) return <p role="status">One moment, 47.</p>;
   if ('text' in screen)
     return (
       <>
         <p role="alert">{screen.text}</p>
         {screen.retry && (
-          <button type="button" className="yes" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className="yes" onClick={tryAgain}>
             Try again
           </button>
         )}
       </>
     );
-  const { player } = screen;
-  if (!player.joined) return <IsThisYou key={player.entryId} player={player} refuse={(text) => setScreen({ text })} />;
+  if ('view' in screen) return <Game {...screen} />;
+  return <IsThisYou key={screen.player.entryId} player={screen.player} refuse={refuse} />;
+}
+
+// The game screen (spec, Game screen), top to bottom.
+function Game({ view, offset }: { view: PlayerView; offset: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(tick);
+  }, []);
+
+  const left = (endsAt: number) => mmss(timeLeft(endsAt, now, offset));
+  const roundLeft = view.roundEndsAt != null ? left(view.roundEndsAt) : view.roundTimeLeft != null ? mmss(view.roundTimeLeft) : null;
+  const { target } = view;
   return (
     <>
-      <h1>{player.name}</h1>
-      <p>You're in, 47. Keep this page open.</p>
+      <header>
+        <p className="who">{view.name}</p>
+        <h1>{view.status}</h1>
+      </header>
+      <div>
+        <div className={view.timerEndsAt != null ? 'timer' : 'timer stopped'}>{view.timerEndsAt != null ? left(view.timerEndsAt) : '--:--'}</div>
+        <p className="caption">{view.caption}</p>
+        {roundLeft && <p className="caption">{roundLeft} left in the Round</p>}
+      </div>
+      {view.announcement && <p className="said">{view.announcement}</p>}
+      {target && (
+        <section>
+          <h2>Target</h2>
+          <p className="target">{target.name}</p>
+          <TargetPhoto key={target.entryId} target={target} polledAt={view.serverTime} />
+        </section>
+      )}
+      {view.inPlay && !target && <p className="target">No Target until the next Rotation</p>}
+      {view.kills !== null && <p>Kills: {view.kills}</p>}
+      {view.messages.length > 0 && (
+        <section>
+          <h2>Messages</h2>
+          <ol className="messages">
+            {view.messages.map((m, i) => (
+              <li key={i} className={timeLeft(m.at + NEW_MS, now, offset) > 0 ? 'new' : undefined}>
+                <time>{hhmm(m.at)}</time>
+                <p>{m.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
     </>
   );
+}
+
+// Keyed by entry, so a photo goes with its Target. One that did not load is asked for again after the next good poll.
+function TargetPhoto({ target, polledAt }: { target: NonNullable<PlayerView['target']>; polledAt: number }) {
+  const [failedAt, setFailedAt] = useState<number>();
+  if (target.photoAt === null || failedAt === polledAt) return <div className="no-photo">no photo</div>;
+  return <img className="photo" src={`/api/play/photo/${target.entryId}?t=${target.photoAt}`} onError={() => setFailedAt(polledAt)} alt={`Photo of ${target.name}`} />;
 }
 
 function IsThisYou({ player, refuse }: { player: Player; refuse: (text: string) => void }) {

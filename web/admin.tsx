@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { mmss } from './countdown.ts';
+import { hhmm, mmss } from './countdown.ts';
 import { shrinkPhoto } from './photo.ts';
 
 // hitmen: the "Who pulled them?" choices, for a player who can be entered dead. deaths: this Round's, newest first.
@@ -445,8 +445,6 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
 }
 
 type Player = State['roster'][number];
-
-const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 // How a death was recorded, e.g. "scanned by Ana L, 21:42".
 const how = (d: DeathRow) =>

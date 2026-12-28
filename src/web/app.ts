@@ -13,6 +13,7 @@ import type { Account, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { boardView } from '../engine/board.ts';
+import { playerView } from '../engine/playerView.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { enterDeath, recentHitmenOf } from '../engine/hqEntry.ts';
@@ -409,16 +410,22 @@ export function createApp({
 
   app.get('/api/play/state', (c) => {
     const [entryId] = playerSession(c);
-    const { namelist: entries, roster } = cache.state();
+    const state = cache.state();
+    const { namelist: entries, roster } = state;
+    const playerId = portalPlayerId(entryId);
     const entry = entries[entryId];
     if (heldOnTelegram(entryId, entry)) return c.json({ error: alreadyClaimed() }, 409);
-    return c.json({ joined: roster.some((p) => p.id === portalPlayerId(entryId)), entryId, name: entry.name, photoAt: entry.photoAt ?? null });
+    if (roster.some((p) => p.id === playerId)) return c.json({ joined: true, ...playerView(state, playerId, Date.now()) });
+    return c.json({ joined: false, entryId, name: entry.name, photoAt: entry.photoAt ?? null });
   });
 
+  // The player's own photo, or their Target's at this moment, by the rule the screen follows: no Target shown, no photo.
   app.get('/api/play/photo/:entryId', async (c) => {
     const [entryId] = playerSession(c);
-    const own = c.req.param('entryId') === entryId && !heldOnTelegram(entryId, cache.state().namelist[entryId]);
-    const photo = own ? await photos.get(entryId) : undefined;
+    const asked = c.req.param('entryId');
+    const state = cache.state();
+    const allowed = asked === entryId || asked === playerView(state, portalPlayerId(entryId), Date.now()).target?.entryId;
+    const photo = allowed && !heldOnTelegram(entryId, state.namelist[entryId]) ? await photos.get(asked) : undefined;
     if (!photo) return c.json({ error: 'No photo.' }, 404);
     return c.body(new Uint8Array(photo.jpeg), 200, { 'content-type': 'image/jpeg' });
   });

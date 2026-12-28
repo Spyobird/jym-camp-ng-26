@@ -10,6 +10,7 @@ import type { Account, Player, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Game, Round } from '../engine/round.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
+import { playerView } from '../engine/playerView.ts';
 import { targetOf } from '../engine/ring.ts';
 import { qrPng } from '../bot/qr.ts';
 
@@ -108,7 +109,8 @@ const players: Players = {
   },
 };
 let ready: Promise<unknown> | undefined;
-const cache = { get ready() { return ready; }, state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), players: accounts, deaths: game.deaths ?? {}, namelist: entries, portalMessages: {} }) };
+let portalMessages: Record<string, { messages: { at: number; text: string }[] }> = {};
+const cache = { get ready() { return ready; }, state: () => ({ ...game, names: Object.fromEntries(game.roster.map((p) => [p.id, p.name])), players: accounts, deaths: game.deaths ?? {}, namelist: entries, portalMessages }) };
 let botUsername: string | undefined = 'night_game_bot';
 const deps = { adminPasscode: 'letmein', db: {} as Firestore, namelist, players, photos, rounds, cache, botUsername: () => botUsername, publicBaseUrl: 'https://game.example' };
 const app = createApp(deps);
@@ -673,6 +675,45 @@ it("photo: the player's own as a JPEG; another entry's, and an entry with none, 
   expect([status, res.headers.get('content-type')]).toEqual([200, 'image/jpeg']);
   expect(new Uint8Array(await res.arrayBuffer())).toEqual(stored.w1.jpeg);
   expect((await play('photo/w2', { cookie: COOKIE })).status).toBe(404);
+});
+
+// Wes on the Portal, hunting Zoe and hunted by Sarah, all three with photos.
+async function wesInPlay() {
+  portalEntry();
+  await play('join', { cookie: COOKIE, body: {} });
+  entries.e7 = newEntry('Sarah T');
+  for (const id of ['w1', 'w2', 'e7']) await photos.save(id, new Uint8Array([0xff, 0xd8, 0xff, id.charCodeAt(1)]));
+  game.roster.push({ id: '8', name: 'Zoe Q', chatId: 8, entryId: 'w2' }, { id: '7', name: 'Sarah T', chatId: 7, entryId: 'e7' });
+  const now = Date.now();
+  const alive = { state: 'alive' as const, kills: 0, recentHitmen: [] };
+  game = {
+    ...game,
+    round: { mode: 'Deathmatch', settings: { timeLimitMinutes: 45 }, state: 'In play', startedAt: now, endsAt: now + 45 * 60_000, anchorAt: now, anchorRotation: 0, currentRotation: 0, ring: ['web-w1', '8', '7'] },
+    participants: { 'web-w1': alive, '8': alive, '7': alive },
+  };
+}
+
+it('state of a joined player is their view, with their Target and messages', async () => {
+  await wesInPlay();
+  portalMessages = { 'web-w1': { messages: [{ at: 1, text: 'Welcome' }] } };
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const { status, body } = await play('state', { cookie: COOKIE }); // play checks no-store and the key
+  expect([status, body]).toEqual([200, { joined: true, ...playerView(cache.state(), 'web-w1', Date.now()) }]);
+  expect(body).toMatchObject({ name: 'Wes P', status: 'In play', target: { name: 'Zoe Q', entryId: 'w2', photoAt: entries.w2.photoAt }, messages: [{ at: 1, text: 'Welcome' }] });
+  expect(JSON.stringify(body)).not.toContain('portalKey');
+  portalMessages = {};
+});
+
+it("photo: the Target's at this moment and the player's own; never their Hitman's or an old Target's", async () => {
+  await wesInPlay();
+  const statuses = () => Promise.all(['w1', 'w2', 'e7', 'nope'].map(async (id) => (await play(`photo/${id}`, { cookie: COOKIE })).status));
+  expect(await statuses()).toEqual([200, 200, 404, 404]);
+  expect(new Uint8Array(await (await play('photo/w2', { cookie: COOKIE })).res.arrayBuffer())).toEqual(stored.w2.jpeg);
+  const playing = game.round!;
+  game = { ...game, round: { ...playing, ring: ['web-w1', '7', '8'] } };
+  expect(await statuses()).toEqual([200, 404, 200, 404]);
+  game = { ...game, round: { ...playing, state: 'Paused', pausedFrom: 'In play', pausedAt: Date.now() } as Round };
+  expect(await statuses()).toEqual([200, 404, 404, 404]);
 });
 
 it('no answer carries a portalKey; portal: true is on a Portal player\'s entry only', async () => {

@@ -28,3 +28,26 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a write to a participant's kill
   for (let i = 0; i < 5; i++) await board();
   for (const read of reads) expect(read).not.toHaveBeenCalled();
 });
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('after a restart mid-Round, ready waits for the Round and its participants; with no Round it still resolves', async () => {
+  const db = new Firestore({ projectId: `test-ready-${Date.now()}` });
+  await liveCache(db).ready; // no config/current at all
+  const alive = { state: 'alive', kills: 0, recentHitmen: [] };
+  await db.doc('rounds/r1').set({ mode: 'Deathmatch', state: 'In play', ring: ['1'] });
+  await db.doc('rounds/r1/participants/1').set(alive);
+  await db.doc('config/current').set({ currentRoundId: 'r1' });
+
+  // The Round's snapshots arrive last here, as they may on a slow connection.
+  const doc = db.doc.bind(db);
+  vi.spyOn(db, 'doc').mockImplementation((path) => {
+    const ref = doc(path);
+    if (path === 'rounds/r1') {
+      const listen = ref.onSnapshot.bind(ref);
+      ref.onSnapshot = ((next: Parameters<typeof listen>[0], failed: (err: Error) => void) => listen((s) => void setTimeout(() => next(s), 300), failed)) as typeof ref.onSnapshot;
+    }
+    return ref;
+  });
+  const cache = liveCache(db);
+  await cache.ready;
+  expect(cache.state()).toMatchObject({ roundId: 'r1', round: { state: 'In play' }, participants: { '1': alive } });
+});
