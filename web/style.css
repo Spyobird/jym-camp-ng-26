@@ -851,6 +851,7 @@ body.play {
 .play .code {
   --ink: #1d1d1f;
   --muted: #6b6b70;
+  display: block; /* where showModal is missing, too */
   position: fixed;
   inset: 0;
   width: auto;

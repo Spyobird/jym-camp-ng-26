@@ -72,6 +72,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 - Revive promises a Target only when the next Rotation will deal one, and Resume into a Safe period repeats the Safe period message (ticket 54).
 - A Safe period that starts late after an outage still lasts one full Rotation (ticket 54).
 - Battle Royale: Start needs three players and refuses a Final arena trigger number at or above the Roster count, Remove and Ask again are refused on the last one standing in Wrap-up, and Undo Start Final arena works while Paused (ticket 54).
+- Older iPhones: the admin panel and the Registration desk open before iOS 16, Show my code works before iOS 15.4, and the panel's phone layout applies before iOS 16.4. A failed Edit name on the Namelist shows in its form (ticket 55).
 - Admin panel: a repeat press of any control counts once, and Start Round locks its fields while confirming (ticket 55).
 - Admin panel: a lost connection is shown, also at sign-in, and a failed Enter death or Change puller keeps its form open with the error (ticket 55).
 - Admin panel: a new search in "Who pulled them?" clears the pick, and Battle Royale setup no longer shows Deathmatch values (ticket 55).

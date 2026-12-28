@@ -59,3 +59,8 @@ The spec's Control availability table says Revive and Undo Returned have no conf
   - A success keeps what was typed since the press: Broadcast, Add entry (both places) and the Bonus Kill amount.
   - Add entry's message on the Registration desk shows on the search page only, so a failure is still there on the way back.
   - The spec's Admin panel section has the connection-lost mark. The route test also fails when Deathmatch ignores Rotation length.
+- 2026-12-29, final review fixes, tried in headless Chrome on the build before and after, with `showModal` and `AbortSignal.timeout` removed and with both present. No old iPhone was tried.
+  - `web/play.tsx`: without `showModal`, Show my code blanked the page. Now, at 360 x 640, the code fills the screen (`display: block` in the CSS), a QR reader reads it from a screenshot, and a tap or Close closes it.
+  - `web/admin.tsx`: without `AbortSignal.timeout` the panel was blank. A small `timeout` function on `AbortController` replaces it, not `AbortSignal.timeout?.(`, which would set no limit and leave a control disabled while a request hangs. At 390 px a hung sign-in and a hung Pause were released after 15 s, and "connection lost" showed.
+  - `vite.config.ts`: `build.target` is `safari15`. In the built files only the two `max-width: 700px` media queries change; the scripts are the same.
+  - A failed Edit name on the Namelist shows its error in the open form, and with the name in the notice above, for a form closed since.

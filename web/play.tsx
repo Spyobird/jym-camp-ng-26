@@ -232,7 +232,7 @@ function Shown({ screen, lost, scan, yes, tryAgain, refuse }: { screen?: Screen;
   return <IsThisYou key={screen.player.entryId} player={screen.player} yes={yes} refuse={refuse} />;
 }
 
-const openModal = (dialog: HTMLDialogElement | null) => dialog?.showModal(); // one function, so it runs once per dialog
+const openModal = (dialog: HTMLDialogElement | null) => dialog?.showModal?.(); // one function, so it runs once per dialog. Missing before iOS 15.4: the CSS alone fills the screen then
 
 // The game screen (spec, Game screen), top to bottom.
 function Game({ view, offset, lost, scan, refuse }: { view: PlayerView; offset: number; lost: boolean; scan?: object; refuse: (text: string) => void }) {

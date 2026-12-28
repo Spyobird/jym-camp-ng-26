@@ -44,13 +44,20 @@ const POLL_WAIT_MS = 8000; // a poll with no answer by then counts as failed
 const ANSWER_MS = 15_000; // an action with no answer by then has its control offered again
 const UPLOAD_MS = 60_000; // a photo on a weak signal
 
+// AbortSignal.timeout, which is missing before iOS 16: without a limit, a request that never answers keeps its control disabled.
+function timeout(ms: number) {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
 // GM actions on /api/admin/. busy holds the paths still running: each disables its own control, so a repeat press sends nothing.
 // error is the reason to show, '' on success. With no answer the action may have gone through all the same, so it says to check.
 function useActions(refresh: () => void) {
   const [busy, setBusy] = useState<string[]>([]);
   async function send(path: string, body?: BodyInit, type = 'application/json', wait = ANSWER_MS) {
     setBusy((paths) => [...paths, path]);
-    const res = await fetch(`/api/admin/${path}`, { method: 'POST', headers: { 'content-type': type }, body, signal: AbortSignal.timeout(wait) }).catch(() => undefined);
+    const res = await fetch(`/api/admin/${path}`, { method: 'POST', headers: { 'content-type': type }, body, signal: timeout(wait) }).catch(() => undefined);
     const answer = await res?.json().catch(() => undefined);
     setBusy((paths) => paths.filter((p) => p !== path));
     refresh(); // on a refusal too: the state has changed, or a 401 shows the sign-in again
@@ -79,7 +86,7 @@ function Admin() {
   async function load() {
     // no-store: Chrome queues requests for one URL behind a slow one, unless they skip its cache.
     const sent = performance.now(); // not Date.now(): a corrected laptop clock can go back
-    const res = await fetch('/api/admin/state', { cache: 'no-store', signal: AbortSignal.timeout(POLL_WAIT_MS) }).catch(() => undefined);
+    const res = await fetch('/api/admin/state', { cache: 'no-store', signal: timeout(POLL_WAIT_MS) }).catch(() => undefined);
     const next: PanelData | undefined = res?.ok ? await res.json().catch(() => undefined) : undefined;
     if (sent < newest.current) return;
     if (res?.status === 401) return setSignedIn(false); // a 5xx blip must not ask for the passcode again
@@ -109,7 +116,7 @@ function Admin() {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ passcode: new FormData(event.currentTarget).get('passcode') }),
-      signal: AbortSignal.timeout(ANSWER_MS),
+      signal: timeout(ANSWER_MS),
     }).catch(() => undefined);
     setSigningIn(false);
     if (res?.ok) setSignedIn(true);
@@ -234,6 +241,7 @@ function Admin() {
 function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => void }) {
   const [notJoinedOnly, setNotJoinedOnly] = useState(false);
   const [editing, setEditing] = useState<string>();
+  const [editError, setEditError] = useState<{ id: string; error: string }>(); // the entry whose Edit name failed
   const [notice, setNotice] = useState('');
   const [skipped, setSkipped] = useState<Skipped[]>([]);
   const { busy, send } = useActions(refresh);
@@ -269,7 +277,12 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
   async function editName(event: FormEvent<HTMLFormElement>, e: Entry) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name'));
-    if (!(await act(`namelist/${e.id}/name`, JSON.stringify({ name })))) return;
+    setEditError(undefined);
+    const { error } = await send(`namelist/${e.id}/name`, JSON.stringify({ name }));
+    if (error) {
+      setEditError({ id: e.id, error });
+      return setNotice(`${e.name}, Edit name: ${error}`); // for a form closed since
+    }
     setEditing((open) => (open === e.id ? undefined : open));
     setNotice(`Renamed ${e.name} to ${name.trim()}.`);
   }
@@ -319,6 +332,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
                   <EntryPhoto entry={e} />
                 </td>
                 <td>
+                  {editing === e.id && editError?.id === e.id && <p className="notice" role="alert">{editError.error}</p>}
                   {editing === e.id ? (
                     <form className="rename" onSubmit={(event) => editName(event, e)}>
                       <input name="name" aria-label={`New name for ${e.name}`} defaultValue={e.name} autoFocus required />
@@ -343,7 +357,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
                   ))}
                 </td>
                 <td className="actions">
-                  <button type="button" onClick={() => setEditing(e.id)}>
+                  <button type="button" onClick={() => { setEditing(e.id); setEditError(undefined); }}>
                     Edit name
                   </button>
                   <button type="button" onClick={() => (location.hash = `desk/${e.id}`)}>
