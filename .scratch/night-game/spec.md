@@ -1,6 +1,6 @@
 # Night Game system spec
 
-Status: draft, built from the 17 resolved decisions in [map.md](map.md), amended by the Namelist and registration photo decisions ([ADR 0003](../../docs/adr/0003-roster-from-namelist-with-registration-photo.md), [ADR 0004](../../docs/adr/0004-photos-stored-in-firestore.md)). Players without Telegram play on the Portal, specified in [its own spec](../web-portal/spec.md) ([ADR 0007](../../docs/adr/0007-portal-players-share-the-ring.md)), which amends this one once built. Vocabulary is in [GLOSSARY.md](../../GLOSSARY.md); the ring-repair, Namelist and photo-storage decisions are in [docs/adr/](../../docs/adr/).
+Status: draft, built from the 17 resolved decisions in [map.md](map.md), amended by the Namelist and registration photo decisions ([ADR 0003](../../docs/adr/0003-roster-from-namelist-with-registration-photo.md), [ADR 0004](../../docs/adr/0004-photos-stored-in-firestore.md)). Players without Telegram play on the Portal, specified in [its own spec](../web-portal/spec.md) ([ADR 0007](../../docs/adr/0007-portal-players-share-the-ring.md)), which adds to this one: where a sentence here speaks of Telegram, a Portal player's part is in that spec. Vocabulary is in [GLOSSARY.md](../../GLOSSARY.md); the ring-repair, Namelist and photo-storage decisions are in [docs/adr/](../../docs/adr/).
 
 How the sections group, and the names cross-references use:
 
@@ -15,17 +15,18 @@ The Night Game is a live physical game played at a church youth camp on one nigh
 
 People:
 
-- **Players**: 30 to 50 campers, each with a phone that has Telegram and a browser. Each is on the **Namelist**, imported from camp sign-ups before camp, and has a registration photo taken on day 1. Each joins the Roster once, by linking their Telegram account to their Namelist entry, and stays on it for the whole night.
+- **Players**: 30 to 50 campers, each with a phone that has Telegram or, failing that, a browser: a **Portal player** plays on a web page, the **Portal**. Each is on the **Namelist**, imported from camp sign-ups before camp, and has a registration photo taken on day 1. Each joins the Roster once, by linking their Telegram account to their Namelist entry, or by opening their personal link on the Portal, and stays on it for the whole night.
 - **GMs**: 10 to 20 staff who run the game and never play. They are not on the Roster and the system does not know who they are. They staff three HQs and the field, and the registration desk on day 1.
 
 Two days use the system:
 
-- **Registration day** (day 1 of camp): at the registration desk a GM photographs each player against their Namelist entry, and the player links their Telegram account. The service must be deployed and working from this day.
+- **Registration day** (day 1 of camp): at the registration desk a GM photographs each player against their Namelist entry, and the player links their Telegram account or joins on the Portal. The service must be deployed and working from this day.
 - **The night**: the Rounds.
 
-Three surfaces, all served by one service:
+Four surfaces, all served by one service:
 
-- **Telegram bot**: the only player-facing surface. It links a player's Telegram account to their Namelist entry, which puts them on the Roster; sends each player their Target, by name and photo, on every Rotation; shows a player's QR code when their sash is pulled; receives the Hitman's scan of that code; and sends all timed and broadcast messages. (See Telegram bot.)
+- **Telegram bot**: where players on Telegram play. It links a player's Telegram account to their Namelist entry, which puts them on the Roster; sends each player their Target, by name and photo, on every Rotation; shows a player's QR code when their sash is pulled; receives the Hitman's scan of that code; and sends all timed and broadcast messages. (See Telegram bot.)
+- **Portal**: a web page where players without Telegram play the same Rounds in the same ring: it shows their Target, their code and the bot's messages. It sends no notifications. (See the [Portal spec](../web-portal/spec.md).)
 - **Admin panel**: a web page behind one shared passcode, used at every HQ, by the GMs running the Round, and on a phone at the registration desk. GMs import and edit the Namelist, take registration photos, set up and start Rounds, enter and correct deaths, mark Deathmatch players Returned, Pause, run Battle Royale Zones and the Final arena, and confirm results. (See Admin panel.)
 - **TV board**: a web page on a TV showing the Rotation timer, announcements, the top Kills and, in Battle Royale, the count alive and the Zones. It never shows who hunts whom or who is dead. (See TV board.)
 
@@ -55,12 +56,12 @@ This is the conceptual model. Physical storage is in Architecture.
 The **Namelist** is the list of people signed up for camp. A **Namelist entry** holds a name and, once taken at registration, a **registration photo**. Entries come from a CSV import before camp, or from HQ adding one by hand for a late sign-up.
 
 - A Namelist name is unique, compared ignoring case and spaces. An accent typed composed or decomposed is the same; names that differ by an accent are different names. (Import and edit rules: see Admin panel.)
-- An entry is **claimed** when one Telegram account is linked to it. An entry has at most one claim, and an account claims at most one entry. (Linking rules: see Join flow.)
+- An entry is **claimed** when one Telegram account, or its own Portal player, is linked to it. An entry has at most one claim, and an account claims at most one entry. (Linking rules: see Join flow.)
 
-A **player** is a claimed Namelist entry together with the Telegram account that claimed it. The **Roster** is the set of players for the whole night.
+A **player** is a claimed Namelist entry together with the Telegram account that claimed it, or with the Portal player that did. The **Roster** is the set of players for the whole night.
 
 - An unclaimed entry is not on the Roster and does not exist for the engine. Nor does a Telegram account that has started the bot but claimed nothing.
-- The engine knows a player by their Telegram account. Kills and Round state belong to the account, not to the entry: if a GM unlinks an account from the wrong entry and it claims the right one, its Kills go with it.
+- The engine knows a player on Telegram by their Telegram account. Kills and Round state belong to the account, not to the entry: if a GM unlinks an account from the wrong entry and it claims the right one, its Kills go with it. A Portal player's ID is `web-<entryId>`: it belongs to the entry, and their Kills stay with the entry.
 - A player leaves the Roster only by a GM's **Remove** or **Ask again**, which both release the claim. A player who comes back claims an entry again and is a new Roster entry (a late joiner).
 - Editing an entry's name, or retaking its photo, changes nothing in the ring and sends no message. The new name and photo appear in the next Target message that carries them.
 
@@ -349,13 +350,13 @@ Deletes a player's current death and its Kill.
 
 ### Remove
 
-- Takes a player off the Roster at once, in any state (In ring, Waiting, Dead, NPC, Not in this Round). One confirm tap. The player is told how to come back.
+- Takes a player off the Roster at once, in any state (In ring, Waiting, Dead, NPC, Not in this Round). One confirm tap. A player on Telegram is told how to come back; a Portal player gets no message, and their page says they are signed out.
 - If they were In ring, the ring is repaired as at a death: their Hitman inherits their Target. No Kill is credited and no death is recorded.
 - Kills they already made stay counted for that Round; existing death records are unchanged.
 - In Battle Royale a Remove of a living player lowers the living count like a death, both for the Final arena count trigger and for the count reaching one.
 - In a Battle Royale Wrap-up entered because the living count reached one, Remove and Ask again are refused on the last living player, with the reason: without them the Round has no true result. Confirm the result first.
-- Remove releases the player's claim on their Namelist entry. To come back, the person claims an entry again (types their name in the bot, or scans their join link), and is then a late joiner. There is no restore and no "sit out this Round" control.
-- **Ask again** is a Remove with a different message: it asks the account to name itself again (see Join flow). Every rule above applies to it.
+- Remove releases the player's claim on their Namelist entry. To come back, the person claims an entry again (types their name in the bot, or scans their join link or, on the Portal, a new personal link), and is then a late joiner. There is no restore and no "sit out this Round" control.
+- **Ask again** is a Remove with a different message: it asks the account to name itself again (see Join flow). On a Portal player it sends nothing and cancels their personal link. Every rule above applies to it.
 
 ### Thin ring in Deathmatch
 
@@ -419,19 +420,20 @@ When the Safe period starts, every Zone still open is closed without its own war
 
 ## Pause and outages (provisional)
 
-### Two kinds of failure
+### Three kinds of failure
 
 Players reach Telegram on their own mobile data; venue Wi-Fi carries only the HQ laptops and the TV.
 
 - **Venue link down, service up**: the field plays on and there is no Pause. HQ moves to a phone hotspot, or logs deaths on paper until it is back. (TV board behaviour: see TV board.)
 - **Service down**: everyone is blind. Short outages (under one Rotation) are played through; for longer ones GMs whistle a Pause on the ground.
+- **Telegram down, service up**: Portal players play on. Players on Telegram get no messages and cannot scan, so a code for a Hitman on Telegram goes to HQ entry. GMs judge whether to Pause.
 
 ### Pause
 
 - Always a GM's decision on the admin panel, never automatic.
 - Offered in Playing and in the Safe period. Not offered in the Final arena or Wrap-up, where the clock is already stopped.
 - While Paused: the clock is halted, nobody has a Target, no new pull counts, every scan is refused and no code can be shown. HQ entry, Change puller, Revive, Returned and Remove stay open, for pulls made before the whistle. Players can still join.
-- With the service up, a Pause sends every player a message and turns the TV board to "PAUSED" with the timer stopped. With the service down, the whistle is the only signal.
+- With the service up, a Pause sends every player a message and turns the TV board to "PAUSED" with the timer stopped. A Portal player sees it only on an open page, so GMs whistle too. With the service down, the whistle is the only signal.
 
 ### Resume
 
@@ -462,7 +464,7 @@ There is no void. The only way to stop early is "end Round now": a Deathmatch Ro
 ## The Telegram bot
 
 
-The bot is how players join the Roster, receive their Targets and every timed message, and show the code a Hitman scans to record a Kill. It is part of the one service (see Architecture). The bot carries out the outcomes of the Game engine rules; it does not decide them. Where this spec says "the ring is repaired" or "the Kill is credited", the rule itself is in Game engine rules.
+The bot is how players on Telegram join the Roster, receive their Targets and every timed message, and show the code a Hitman scans to record a Kill. Portal players do all of this on the Portal ([Portal spec](../web-portal/spec.md)). The bot is part of the one service (see Architecture). The bot carries out the outcomes of the Game engine rules; it does not decide them. Where this spec says "the ring is repaired" or "the Kill is credited", the rule itself is in Game engine rules.
 
 **Provisional.** Every game rule in this spec is provisional until the camp planning committee agrees. The deep-link mechanism, the device facts in "Known device facts and limits" and the Telegram facts in "Telegram platform constraints" are technical findings, not committee rules.
 
@@ -470,11 +472,11 @@ The bot is how players join the Roster, receive their Targets and every timed me
 
 ## Join flow (provisional)
 
-A player joins by **claiming** their Namelist entry: linking their Telegram account to it. There are two ways, the join link at the registration desk and a name search in the bot. Both end the same way. Nobody types a free name: every name comes from the Namelist. There is no web join page and no room code.
+A player joins by **claiming** their Namelist entry: linking their Telegram account to it, or joining as its Portal player. On Telegram there are two ways, the join link at the registration desk and a name search in the bot. Both end the same way. Without Telegram there is one way, a personal link shown by a GM (below). Nobody types a free name: every name comes from the Namelist. There is no room code, and no name search on the web.
 
-- Tapping Start is what lets the bot message the player; a bot cannot message anyone who has not started it. Both ways begin with Start.
+- Tapping Start is what lets the bot message the player; a bot cannot message anyone who has not started it. Both Telegram ways begin with Start.
 - A player joins once and stays on the Roster for every Round of the night.
-- One claim per entry, one entry per account. Every claim is one transaction that re-checks both, so two accounts can never claim the same entry.
+- One claim per entry, one entry per account. Every claim is one transaction that re-checks both, so two accounts can never claim the same entry. A Portal player's claim is checked the same way.
 
 ### Registration desk and the join link (primary)
 
@@ -486,6 +488,8 @@ On registration day, at the desk (see Admin panel, Registration desk):
 4. If the entry is unclaimed and the account has claimed nothing, the account claims it at once, with no "Is this you?" step: the GM watched it happen. The bot sends the joined confirmation (below).
 
 The join link has no expiry and is not secret; it works only while its entry is unclaimed. A GM can show it again from the desk page at any time, for example after Ask again.
+
+**No Telegram?** on the desk page shows the entry's **personal link** as a QR code instead. The player scans it with their phone camera, the Portal opens and asks "Is this you?" with the entry's name and photo, and **Yes, that's me** claims the entry. Opening the link claims nothing by itself. Unlike the join link, it is secret ([Portal spec](../web-portal/spec.md), Personal link and Joining).
 
 ### Name search (fallback)
 
@@ -519,22 +523,22 @@ The confirmation depends on the Round state at the moment of the claim:
 | Battle Royale Round in any phase | Late joiner, Battle Royale or Wrap-up | In from the next Round |
 | Any Round in Wrap-up | Late joiner, Battle Royale or Wrap-up | In from the next Round |
 
-Each carries the player's own registration photo when there is one, so the player sees what their Hitman will see. (This is also the photo's first send, which stores its Telegram `file_id`; see Architecture, Message sending.)
+Each carries the player's own registration photo when there is one, so the player sees what their Hitman will see. (This is also the photo's first send, which stores its Telegram `file_id`; see Architecture, Message sending.) A Portal player gets the same text, without the photo, as the first message on their page.
 
 ### Wrong links
 
-A wrong link is a Telegram account claiming someone else's entry, by mistake or as a joke. The guards:
+A wrong link is a Telegram account, or a Portal player, claiming someone else's entry, by mistake or as a joke. The guards:
 
-- **Is this you?** shows the photo before a name-search claim.
-- **One claim per entry.** A later attempt on a claimed entry, by join link or name search, is refused with "Already claimed" and flagged to HQ. The holder is not told.
-- **The flag.** HQ sees, on that entry's row, which Telegram account (its Telegram name and username) tried and when (see Admin panel). A GM checks the holder against the photo and fixes it with Ask again.
+- **Is this you?** shows the photo before a name-search claim and before a Portal claim.
+- **One claim per entry.** A later attempt on a claimed entry, by join link, name search or personal link, is refused with "Already claimed" and flagged to HQ. The holder is not told.
+- **The flag.** HQ sees, on that entry's row, which Telegram account (its Telegram name and username) tried and when (see Admin panel). A refused try on the Portal is flagged as "Portal". A GM checks the holder against the photo and fixes it with Ask again.
 - **Ask again** unlinks the wrong holder (below), which frees the entry for its owner.
-- **The Roster view** shows photo, Namelist name and Telegram account side by side, and lists who has not joined, so a mismatch is visible at a glance.
+- **The Roster view** shows photo, Namelist name and Telegram account (or "Portal") side by side, and lists who has not joined, so a mismatch is visible at a glance.
 
 ### Ask again
 
-- A GM presses "Ask again" on a Roster row. It is a Remove (see Ring rules, Remove): the claim is released, the player is off the Roster at once, and if they were in the ring their Hitman inherits their Target. The bot sends the account the Ask again message, inviting it to type its name.
-- The account then claims an entry like any other and is a late joiner by the table above. Its Kills in the current Round stay with it.
+- A GM presses "Ask again" on a Roster row. It is a Remove (see Ring rules, Remove): the claim is released, the player is off the Roster at once, and if they were in the ring their Hitman inherits their Target. The bot sends the account the Ask again message, inviting it to type its name. For a Portal player it cancels the personal link instead: no message is sent, and every browser signed in with that link says "You're signed out. See HQ for a new link."
+- The account then claims an entry like any other and is a late joiner by the table above. Its Kills in the current Round stay with it. A Portal player's stay with the entry, whoever joins on its next personal link; someone who changes between Telegram and the Portal starts from zero.
 - It works in any state, including mid-Round. Mid-Round it costs the player their place in the ring until they claim again, so it is meant for wrong links, mostly fixed before the first Round.
 
 ### Editing a name or retaking a photo
@@ -544,8 +548,8 @@ A wrong link is a Telegram account claiming someone else's entry, by mistake or 
 
 ### Removed players and coming back
 
-- When a GM presses Remove, the player is off the Roster at once, in any state, and their claim is released. The bot sends them "Removed from the Roster". If they were in the ring, their Hitman is sent their Target at once (see the message catalogue).
-- A removed player comes back by claiming an entry again, by name search or join link. They are then a new join, handled as a late joiner by the table above. There is no restore and no "sit out this Round".
+- When a GM presses Remove, the player is off the Roster at once, in any state, and their claim is released. The bot sends them "Removed from the Roster"; a Portal player gets no message and is signed out. If they were in the ring, their Hitman is sent their Target at once (see the message catalogue).
+- A removed player comes back by claiming an entry again, by name search, join link or a new personal link. They are then a new join, handled as a late joiner by the table above. There is no restore and no "sit out this Round".
 
 ### Before and between Rounds
 
@@ -572,7 +576,7 @@ The bot's behaviour depends on the player's state:
 
 ### What the bot offers
 
-The player-facing interface is small: `/start`, typed text while not joined, the join buttons, the Show my code button, and a command that does the same as the button.
+This is the bot's interface only; the Portal's is in the [Portal spec](../web-portal/spec.md), Game screen. The interface is small: `/start`, typed text while not joined, the join buttons, the Show my code button, and a command that does the same as the button.
 
 | Input | Not joined | On the Roster, no Round | Alive, in the ring | Alive, waiting / waiting for next Round | Dead or NPC | No Kill phase |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -628,6 +632,7 @@ The player-facing interface is small: `/start`, typed text while not joined, the
 - After a restart of the service or a failed send, and about 10 seconds after each Rotation, the bot re-sends the current Target to every player who has not yet been sent this Rotation's Target, and drops any older unsent Target messages. The service must therefore record, per player, which Rotation's Target was last delivered.
 - A Rotation missed while the service was down collapses into one reshuffle on boot; players get one Target message for it, not one per missed Rotation.
 - **The Show my code button below the text box.** Every message the bot sends that has no inline buttons (Round messages, the code photo, the Show my code refusals) carries a persistent reply keyboard with one button, "💀 Show my code". Telegram keeps it on screen once any message has carried it, all night, between Rounds too; it is never removed. A message with inline buttons (Is this you?, Which one is you?, Joined, Code expired or used) cannot also carry it, as a message has one keyboard. The join flow's other replies do not carry it either, so an account not yet on the Roster never sees it. A player who has just joined first sees it on their next bot message, normally the Round start.
+- **Portal players** get the same texts, stored and listed on their page (the last 20). They go to nobody's phone, so they reach the player only when the page is open. The re-send rule and its record of delivered Targets skip them: the page reads the present Target from the live state. The button below the text box, `protect_content` and `file_id` are Telegram's only ([Portal spec](../web-portal/spec.md), Messages and Photos).
 
 Photos:
 
@@ -639,8 +644,8 @@ Photos:
 
 ### Joining and the Roster
 
-| Message | Trigger | Recipient | Must contain | Must never contain | Wording |
-| --- | --- | --- | --- | --- | --- |
+Ask again and Removed from the Roster are sent to players on Telegram only. The name search and the join link exist only on Telegram, so their lines do too; Already claimed, Joined and the Late joiner lines are used on both. The page's own wording is in the [Portal spec](../web-portal/spec.md).
+
 Lines marked "(draft)" are new with the Namelist and are to be confirmed (see Open questions, Namelist and photos).
 
 | Message | Trigger | Recipient | Must contain | Must never contain | Wording |
@@ -694,7 +699,7 @@ Change puller never moves the ring, so it never sends a Target. The dead player 
 
 ### Scan refusals
 
-Each refusal sends one line to the Hitman (the scanner) and one to the code's owner. If the scanner is the owner (their own code), both lines go to that one chat. When the token is unknown there is no owner to tell (see Death by scan). A dead owner is sent nothing. A second scan by the Hitman whose Kill the code recorded is not a refusal line: see Kill already on the record.
+Each refusal sends one line to the Hitman (the scanner) and one to the code's owner. If the scanner is the owner (their own code), both lines go to that one chat. When the token is unknown there is no owner to tell (see Death by scan). A dead owner is sent nothing. A second scan by the Hitman whose Kill the code recorded is not a refusal line: see Kill already on the record. The Portal gives the same answer when a scan that did record is sent again.
 
 | Refusal | To the Hitman | To the code's owner |
 | --- | --- | --- |
@@ -714,6 +719,7 @@ Must never contain, for all refusals: the name of the owner's Hitman to the owne
 | No Round | No Round running | `🕶 No Round is running. You're on the books as Ana L.` |
 | Pause, Safe period, Wrap-up | Round in one of these phases | `🕶 Nobody is fair game right now. If your sash was pulled before the stop, report to HQ.` |
 | Didn't go through | The service failed to handle a Show my code or a scan (sent to the player who tapped) | (draft) `🕶 That didn't go through, 47. Try again.` |
+| No link yet | The code's link cannot be made: the Hitman is on Telegram and the bot's username is not known yet, or the Hitman is on the Portal and the public base URL is not set | (draft) `🕶 I can't make your code just yet. Try again in a minute, or go to HQ.` |
 
 ### Battle Royale broadcasts
 
@@ -753,12 +759,12 @@ A Deathmatch Round ended early uses the same Deathmatch result, ranked by record
 
 ### Overview
 
-The Hitman pulls the Target's sash. The Target taps Show my code; the bot sends a QR code. The Hitman scans it with the phone's own camera; Telegram opens the bot chat; the Hitman taps Start; the bot receives `/start <token>` from the Hitman's account. The service checks the scan, and on success records the Kill, repairs the ring and messages both phones. Showing the code is the dead player's consent: a scan with no pull needs the owner's cooperation. Two colluding players can fake a Kill; this is accepted.
+The Hitman pulls the Target's sash. The Target taps Show my code; the bot sends a QR code. The Hitman scans it with the phone's own camera; Telegram opens the bot chat; the Hitman taps Start; the bot receives `/start <token>` from the Hitman's account. When the Hitman is a Portal player the code holds a Portal link instead: the camera opens the Portal, and the scan is sent as the page opens, with no Start ([Portal spec](../web-portal/spec.md), Scanning). The service checks the scan, and on success records the Kill, repairs the ring and messages both phones. Showing the code is the dead player's consent: a scan with no pull needs the owner's cooperation. Two colluding players can fake a Kill; this is accepted.
 
 ### Step 1: minting the code (Target's phone)
 
 1. The player taps Show my code: the "💀 Show my code" button below the text box (it posts that text), an inline [Show my code] button, or `/code`. A posted text or `/code` more than 2 minutes old (replayed after an outage) gets no code and no reply; an inline tap has no timestamp, so it always counts.
-2. The service refuses to mint, with a Show my code refusal, if the code could never be scanned: the player is dead or an NPC, no Round is running, or the Round is in a Pause, Safe period or Wrap-up.
+2. The service refuses to mint, with a Show my code refusal, if the code could never be scanned: the player is dead or an NPC, no Round is running, or the Round is in a Pause, Safe period or Wrap-up. It also refuses when the code's link cannot be made yet (No link yet).
 3. Otherwise it mints a token and stores a code record:
    - `token`: 16 random bytes encoded base64url, 22 characters, opaque. It carries no player ID and no signature; it is looked up in the datastore.
    - `owner`: the player who tapped.
@@ -767,22 +773,24 @@ The Hitman pulls the Target's sash. The Target taps Show my code; the bot sends 
    - `mintedAt`: when the service handled the tap.
    - `state`: live.
 4. Any earlier live code of the same owner is cancelled (state: cancelled). Only one live code per owner exists.
-5. The service renders a PNG QR code of the deep link and sends it with `sendPhoto`, `protect_content` on, and the Show my code caption.
+5. The service renders a PNG QR code of the deep link and sends it with `sendPhoto`, `protect_content` on, and the Show my code caption. A Portal owner gets the code and the caption on their page, full screen.
 
 ### Step 2: the deep link
 
-- Format: `https://t.me/<bot_username>?start=<token>`.
-- The whole link is under 80 characters (`https://t.me/` plus a bot username of at most 32 characters plus `?start=` plus 22). Research advice: a short bot username and medium error correction keep the QR easy to read off a dim screen.
+- Format, chosen by the mint-time Hitman, whoever the owner is: `https://t.me/<bot_username>?start=<token>` when the Hitman is on Telegram or there is none; `<PUBLIC_BASE_URL>/play#scan=<token>` when the Hitman is a Portal player.
+- The whole Telegram link is under 80 characters (`https://t.me/` plus a bot username of at most 32 characters plus `?start=` plus 22). Research advice: a short bot username and medium error correction keep the QR easy to read off a dim screen.
 - The Bot API cannot make a QR image. The service generates the PNG in memory and uploads it; no storage bucket or public URL is involved.
 
 ### Step 3: scanning (Hitman's phone)
+
+On Telegram (on the Portal, step 2 opens the page and the Kill is recorded with no further tap):
 
 1. The Hitman opens the phone camera and points it at the code on the Target's screen.
 2. The camera shows the link; the Hitman taps it. The phone opens the Telegram app at the bot chat.
 3. Telegram replaces the input bar with a Start button, even though the Hitman has already started the bot. The Hitman taps Start.
 4. Telegram sends the message `/start <token>` from the Hitman's account. The message's `from` identifies the scanner; its `date` field is the time of the tap on Start.
 
-Nothing is recorded until Start is tapped. A Hitman who scans and walks off has recorded nothing. The `/start <token>` message stays visible in the Hitman's chat; this is harmless because a token records at most one Kill.
+On Telegram nothing is recorded until Start is tapped. A Hitman who scans and walks off has recorded nothing. The `/start <token>` message stays visible in the Hitman's chat; this is harmless because a token records at most one Kill.
 
 ### Step 4: the checks, in order
 
@@ -813,6 +821,8 @@ on "/start <payload>" from scanner, with message date tapAt, received at now:
   7. accept: record the Kill (step 5)
 ```
 
+A scan on the Portal goes through the same checks, with the service's own clock for both times, so "Scan arrived late" cannot happen there.
+
 The tickets fix each refusal and its condition but not their order; this order is proposed so that every scan has exactly one outcome (see Open questions). The reasoning: a late scan is untrusted whatever else holds, so it is judged before the code's own state; "dead code" is more useful to the Hitman than a phase or Target reason, because a fresh code fixes it.
 
 ### Step 5: accepting the scan
@@ -839,7 +849,7 @@ A death can arrive by scan and by HQ entry, or by two HQ desks. The first write 
 
 ### When a scan cannot happen
 
-The dead player walks to HQ and a GM makes an HQ entry (see Admin panel). This covers a dead phone, any refused scan after a real pull, a code minted after a Rotation for a pull made before it, a late scan, a pull by a Hitman who has since died, and pulls during a service outage (logged on paper at HQ). An HQ entry sends the same messages as a scan: death message to the dead player, Kill recorded at HQ to the credited puller if any, Inherited Target to the dead player's current Hitman.
+The dead player walks to HQ and a GM makes an HQ entry (see Admin panel). This covers a dead phone, any refused scan after a real pull, a code minted after a Rotation for a pull made before it, a late scan, a pull by a Hitman who has since died, and pulls during a service outage (logged on paper at HQ). With the Portal it also covers a scan opened in a browser that is not signed in, a scan that did not get through, and a code for a Hitman on Telegram while Telegram is down. An HQ entry sends the same messages as a scan: death message to the dead player, Kill recorded at HQ to the credited puller if any, Inherited Target to the dead player's current Hitman.
 
 ## Token and code rules (provisional)
 
@@ -849,7 +859,7 @@ A join link claims a Namelist entry (see Join flow). It is not a code and none o
 
 - Format: `https://t.me/<bot_username>?start=join_<entryId>`. `entryId` is the Namelist entry's Firestore document ID (an auto-ID, 20 letters and digits), so the payload is 25 characters, inside the 64-character limit.
 - A scan token is exactly 22 characters with no `join_` prefix, so the two can never be confused: the service routes on the prefix.
-- It never expires and is not secret. It works only while the entry is unclaimed, and again after an unlink. It gives nothing the name search does not: the name search reaches every unclaimed entry too. The guard against a wrong claim is one claim per entry plus HQ's flag, not the link.
+- It never expires and is not secret. It works only while the entry is unclaimed, and again after an unlink. It gives nothing the name search does not: the name search reaches every unclaimed entry too. The guard against a wrong claim is one claim per entry plus HQ's flag, not the link. A Portal player's **personal link** is the opposite: it is secret, because whoever holds it plays as that person ([Portal spec](../web-portal/spec.md), Personal link).
 - The desk page renders it as a QR code, the same way as a code (a PNG made by the service).
 
 ### Lifetime
@@ -869,12 +879,13 @@ A join link claims a Namelist entry (see Join flow). It is not a code and none o
 ### What uses it up
 
 - **Only a recorded Kill.** Every refused scan (bystander, wrong Hitman, own code, late, wrong phase, dead scanner) leaves the code live until it expires or is cancelled.
-- Replays are therefore harmless: after a Kill the code is used, and any later Start on it records nothing: the Hitman whose Kill it is gets "Kill already on the record", anyone else "Code expired or used". In the device test, three Start taps on one code during an outage produced one acceptance and two refusals as used.
+- Replays are therefore harmless: after a Kill the code is used, and any later Start on it, or scan of it on the Portal, records nothing: the Hitman whose Kill it is gets "Kill already on the record", anyone else "Code expired or used". In the device test, three Start taps on one code during an outage produced one acceptance and two refusals as used.
 
 ### The 30-second scan-age rule
 
 - A scan is refused as late if `receivedAt − message.date > 30 seconds`, where `message.date` is the Unix-seconds `date` field of the `/start <token>` message and `receivedAt` is the service's clock when the update is handled.
 - The `date` field is the time of the tap on Start, not of delivery (shown by the device test). Telegram re-delivers updates queued during a service outage, possibly hours later and in no documented order. The paper log at HQ is the record for that time, and a late scan must not collide with the same death entered from paper.
+- A scan on the Portal has no message date: the service's clock is used for both, so it is never late. A code still dies 2 minutes after it was made.
 - A normal scan in the dark took about 5 seconds from the code being sent, well inside the window.
 
 ### Show my code refusals
@@ -886,6 +897,7 @@ The service refuses to mint a code that could never be scanned:
 | Player is dead (Deathmatch) or an NPC | Already dead |
 | No Round running | No Round |
 | Round in a Pause, Safe period or Wrap-up | Pause, Safe period, Wrap-up |
+| The code's link cannot be made yet | No link yet |
 
 ### Refusal table, both phones
 
@@ -918,7 +930,8 @@ Limits a builder must keep in mind:
 - **A second account as scanner was not tried.** The real flow always has two accounts.
 - **Screenshot blocking is not relied on.** The 2-minute lifetime, the single use and the mint-time Hitman binding are what limit a copied code. A code sent as a screenshot to a colluding Hitman still works; that is accepted collusion.
 - **Scanning needs two working phones in the dark.** A dead phone means HQ entry.
-- If Telegram is not installed on the scanning phone, the link opens the `t.me` web page with a button to open Telegram (from Telegram's docs; not tested). Every player is assumed to have Telegram.
+- If Telegram is not installed on the scanning phone, the link opens the `t.me` web page with a button to open Telegram (from Telegram's docs; not tested). A player without Telegram plays on the Portal, and a code for them holds a Portal link.
+- **The Portal on real phones is not tested** until [ticket 08](../web-portal/issues/08-two-phone-check.md): whether the camera app opens the personal link and later scans in the same browser, on an iPhone and on an Android; Kills between the Portal and Telegram, both ways; a scan off a dim screen; the screen staying awake; the page after 10 minutes in the background ([Portal spec](../web-portal/spec.md), Testing).
 
 ### Fallback if the Android camera scan fails
 
@@ -936,7 +949,7 @@ Only constraints stated by the research, the tests or the Bot API documentation 
 
 - **Deep-link payload**: up to 64 characters, only `A-Z a-z 0-9 _ -`. The 22-character base64url token and the 25-character join payload fit.
 - **Start delivers the payload to an already-started bot**, but only after the user taps Start; nothing is sent on scan alone.
-- **A bot cannot message a user who has not started it.** Every Roster player has started it, because both ways of joining begin with Start.
+- **A bot cannot message a user who has not started it.** Every Roster player on Telegram has started it, because both ways of joining there begin with Start. A Portal player has not, and is never messaged by the bot.
 - **Callback data** on an inline button: 1 to 64 bytes (docs, untested). `yes:` plus a 20-character entry ID fits.
 - **Photo reuse**: `sendPhoto` accepts a `file_id` from an earlier send by the same bot instead of a file, and uploads nothing (docs, untested). A `file_id` works for any chat of that bot.
 - **Photo spoiler**: `sendPhoto` takes `has_spoiler`, which blurs the photo until tapped (docs, untested). It is the fallback if a Target's photo shows on the lock screen.
@@ -947,7 +960,7 @@ Only constraints stated by the research, the tests or the Bot API documentation 
 - **`deleteMessage`**: a bot can delete its own messages in a private chat within 48 hours of sending.
 - **No QR method** in the Bot API.
 - **One bot token, one receiver**: webhook on Cloud Run, long polling on localhost. Running the bot locally takes it away from the deployed service until the webhook is registered again (see Architecture).
-- **Bursts**: a Rotation sends one message to every living player at once (up to about 50), most of them photos once players have registration photos. A photo sent by `file_id` counts as one message like a text. The rehearsal expects a burst of 50 messages to arrive within a few seconds. Telegram's sending rate limits are not covered by the research (see Open questions); the Bot FAQ's advice is about 30 messages a second overall and about one a second per chat (docs, untested).
+- **Bursts**: a Rotation sends one message to every living player on Telegram at once (up to about 50; Portal players are not sent one), most of them photos once players have registration photos. A photo sent by `file_id` counts as one message like a text. The rehearsal expects a burst of 50 messages to arrive within a few seconds. Telegram's sending rate limits are not covered by the research (see Open questions); the Bot FAQ's advice is about 30 messages a second overall and about one a second per chat (docs, untested).
 
 ## Admin panel (provisional)
 
@@ -986,8 +999,8 @@ The panel is one app with these areas. Exact visual layout is the builder's choi
 4. **Zones** (Battle Royale only): the Zone schedule with its controls.
 5. **Last result**: the confirmed result of the previous Round, viewable between Rounds.
 6. **Broadcast**: a text box and Send, with a confirm tap that shows the recipient count. Shown in every state.
-7. **Namelist**: every Namelist entry with its photo, name, the Telegram account that claimed it (or "not joined") and any claim flags; the CSV import and Add entry.
-8. **Registration desk**: a phone page to find an entry, take its photo and show its join link.
+7. **Namelist**: every Namelist entry with its photo, name, the Telegram account that claimed it (or "Portal", or "not joined") and any claim flags; the CSV import and Add entry.
+8. **Registration desk**: a phone page to find an entry, take its photo and show its join link or personal link.
 
 While its polls fail, the panel keeps the last state it got and shows a "connection lost" mark, on the Registration desk page too. The mark clears by itself when a poll succeeds.
 
@@ -1023,17 +1036,17 @@ Cells for which the decisions are silent (End Round now while Paused or in the F
 
 The Namelist is every person signed up for camp; the Roster is every claimed entry (see Domain model and Join flow). A Telegram account that has started the bot but claimed nothing does not appear on the panel.
 
-The Namelist area lists every entry, Roster or not. Each row shows the entry's photo (or "no photo"), its Namelist name, and either the Telegram account that claimed it (Telegram name and username) or "not joined", plus any claim flag. A filter shows only the entries not joined. HQ desk rows, for Roster players, add their state in the running Round.
+The Namelist area lists every entry, Roster or not. Each row shows the entry's photo (or "no photo"), its Namelist name, and either the Telegram account that claimed it (Telegram name and username), "Portal" for a Portal player, or "not joined", plus any claim flag. A filter shows only the entries not joined. HQ desk rows, for Roster players, add their state in the running Round; their **Account** column shows the Telegram account, or "Portal".
 
 - **Import Namelist** (CSV upload): a UTF-8 CSV with a header row and a `name` column; other columns are ignored. Each row whose name is new adds an entry with no photo and no claim. Rows that are empty, longer than 60 characters, or whose name matches an existing entry or an earlier row (ignoring case and spaces) are skipped and listed back to the GM. An import never changes or removes an existing entry, so it is safe to run again with a later sign-up export.
 - **Add entry** (any time, including mid-Round): the GM types a name, for a late sign-up. Refused if it matches an existing entry, ignoring case and spaces; the refusal names the entry. The new entry has no photo until one is taken.
 - **Edit name** (any time, including mid-Round): the GM types a new name for an entry. The same rule refuses a name held by another entry; the entry's own name in a new case or spacing is allowed. On success nobody is messaged. If the entry is claimed, the new name appears from the player's Hitman's next Target message, so a Hitman may hold the old name for up to one Rotation. Two people with the same name are told apart by a GM edit, such as adding a middle initial.
 - **Take photo** (any time): opens the entry on the Registration desk page (below). Retaking replaces the photo; nobody is messaged, and the next Target message carrying that player uses the new photo.
 - **Claim flag**: shown on an entry when an account was refused because the entry was already claimed (see Join flow, Wrong links): the refused account's Telegram name and username, and when. **Dismiss flag** clears it once HQ has checked. Ask again or Remove on the holder does not clear it; the GM dismisses it.
-- **Ask again** (any time, any player state; confirm tap): unlinks the account from its entry and asks it to name itself again. It is a Remove (below) with the Ask again message instead of the Removed message. The entry is unclaimed at once, so its rightful owner can claim it.
-- **Remove** (any time, any player state; confirm tap; refused on the last living player of a Battle Royale Wrap-up, see Ring rules, as is Ask again): takes the player off the Roster at once and releases the claim. If they are in the ring, the ring is repaired as at a death (their Hitman inherits their Target; see Game engine rules). No Kill is credited and nothing is added to the death list. Kills they already made stay for that Round. In Battle Royale a Remove lowers the living count like a death, for the Final arena trigger and for the ring down to one. The removed player is told, with how to come back (see Message catalogue). There is no restore button: a removed player comes back by claiming an entry again in the bot, and is then a late joiner.
+- **Ask again** (any time, any player state; confirm tap): unlinks the account from its entry and asks it to name itself again. It is a Remove (below) with the Ask again message instead of the Removed message. The entry is unclaimed at once, so its rightful owner can claim it. On a Portal player it asks "Cancel <name>'s Portal link? They will need to scan a new one.", and sends no message.
+- **Remove** (any time, any player state; confirm tap; refused on the last living player of a Battle Royale Wrap-up, see Ring rules, as is Ask again): takes the player off the Roster at once and releases the claim. If they are in the ring, the ring is repaired as at a death (their Hitman inherits their Target; see Game engine rules). No Kill is credited and nothing is added to the death list. Kills they already made stay for that Round. In Battle Royale a Remove lowers the living count like a death, for the Final arena trigger and for the ring down to one. The removed player is told, with how to come back (see Message catalogue); a Portal player is signed out instead. There is no restore button: a removed player comes back by claiming an entry again, in the bot or with a new personal link, and is then a late joiner.
 - There is no control to delete a Namelist entry. An entry for someone who never came stays unclaimed and harmless.
-- **Roster check** (advised, not enforced): before a Round a GM looks over the Namelist for open claim flags, Roster players with no photo (a joker on an absent camper's entry has none), a Telegram name that does not fit its Namelist name, and who has not joined. Nothing stops a Round starting unchecked.
+- **Roster check** (advised, not enforced): before a Round a GM looks over the Namelist for open claim flags, Roster players with no photo (a joker on an absent camper's entry has none), a Telegram name that does not fit its Namelist name (a Portal player has none: check the photo), and who has not joined. Nothing stops a Round starting unchecked.
 
 ### Registration desk
 
@@ -1042,6 +1055,7 @@ A phone page in the admin panel, behind the same passcode, used on registration 
 1. **Find**: a name search on the Namelist, matching as the GM types on any part of the name, ignoring case, accents, punctuation and spaces at the ends. Each match shows its photo (if any) and whether it is claimed. "Add entry" is offered here too.
 2. **Take photo**: a file input for images, which on a phone offers the camera or the photo library. The page shrinks the picture in the browser to at most 800 pixels on its longest side, as a JPEG at quality 0.8 (typically under 150 KB), shows it, and saves it on a tap. The service refuses a file over 700 KB or not a JPEG. Picking from the library is how photos taken while the service was down are uploaded later.
 3. **Join link**: once the photo is saved (or straight away, for an entry with no photo), the page shows the entry's join link as a large QR code. The player scans it with their phone camera and taps Start. The page shows "Joined as <Telegram name>" once the claim lands (it polls like the rest of the panel). For an entry already claimed it shows the holder instead of the QR code.
+4. **No Telegram?** swaps the join link for the entry's personal link, with a button back. Once they join, the page shows "Joined on the Portal", and offers **Show sign-in link**: the same personal link, for a player who lost the page or changed phone.
 
 There is no step that forces a photo: a GM can show the join link for an entry with no photo, and a player can claim one by name search.
 
@@ -1069,7 +1083,7 @@ Shown when the state is No Round. The form is prefilled with the last Round's se
 
 ### Pause and Resume
 
-- **Pause**: offered In play and in a Safe period. Not offered in the Final arena or Wrap-up, where the clock is already stopped. On press: the clock halts, nobody has a Target, no scan is accepted, every player gets a Pause message and the TV board shows "PAUSED". HQ entry, Change puller and Revive stay open.
+- **Pause**: offered In play and in a Safe period. Not offered in the Final arena or Wrap-up, where the clock is already stopped. On press: the clock halts, nobody has a Target, no scan is accepted, every player gets a Pause message and the TV board shows "PAUSED". HQ entry, Change puller and Revive stay open. When there are Portal players on the Roster, a line beside the button says so, for example "6 Portal players won't be buzzed: whistle". It adds no confirm step.
 - A Pause is always a GM's decision; the system never pauses itself. Rule of thumb for GMs: an outage shorter than one Rotation is played through; longer, GMs whistle a freeze.
 - **Resume**: offered while Paused. It shifts a Deathmatch time limit (and Battle Royale Zone closures, which sit on Rotations) by the paused time and starts a fresh Rotation at once. A Pause during a Safe period resumes into a full fresh Safe period Rotation. Next to the Resume button the panel advises entering any paper log first; it does not block Resume.
 
@@ -1147,10 +1161,10 @@ In the Final arena a GM taps each dead player on the panel. No puller is recorde
 
 A one-way message from the GMs to every player, for a side quest or any other notice.
 
-- The GM types the text and presses Send; one confirm tap shows how many players it goes to ("Send to 47 players?"). It goes to Everyone: the whole Roster at the time, in any state, including dead players, NPCs and players not in the Round.
+- The GM types the text and presses Send; one confirm tap shows how many players it goes to ("Send to 47 players?"). It goes to Everyone: the whole Roster at the time, in any state, including dead players, NPCs and players not in the Round. When there are Portal players on the Roster, the confirm step shows the same whistle reminder as Pause.
 - Allowed in every state, with or without a Round.
 - Refused when the text is empty (after trimming spaces) or over 4000 characters (Telegram's limit is 4096, with room for the first line).
-- Sent through the send queue like any broadcast. It is not stored, not shown on the TV board, and cannot be taken back once sent. Players' replies are not shown on the panel.
+- Sent through the send queue like any broadcast, and to Portal players' pages. Apart from a Portal player's message list it is not stored; it is not shown on the TV board, and cannot be taken back once sent. Players' replies are not shown on the panel.
 
 ### Bonus Kill
 
@@ -1226,8 +1240,8 @@ Technical choices, not game rules: not provisional.
 
 ### One service
 
-- One TypeScript process holds the Telegram bot, the admin panel and the TV board, deployed to Google Cloud Run in region `us-west1`.
-- Pinned to exactly one instance (minimum and maximum one), so the Rotation clock runs in-process. The instance is always on for the night and for any deployed test run, and scales to zero otherwise. Always-on must keep CPU allocated between requests, since the clock runs with no request in flight.
+- One TypeScript process holds the Telegram bot, the Portal, the admin panel and the TV board, deployed to Google Cloud Run in region `us-west1`.
+- Pinned to exactly one instance (minimum and maximum one), so the Rotation clock runs in-process. Google can still briefly run a second one, for example during a deploy; the guard below stops both firing the same Rotation. The instance is always on for the night and for any deployed test run, and scales to zero otherwise. Always-on must keep CPU allocated between requests, since the clock runs with no request in flight.
 - Deployed and working from registration day (day 1 of camp), not only on the night: the desk page and joining need it. No Round runs before the night, so between registration day and the night the service may scale to zero (maximum still one); a webhook call or a page load wakes it.
 - Suggested libraries: grammY for the bot, Hono for the web server.
 - Expected to stay inside Google Cloud's free tier; the current free-tier figures have not been checked.
@@ -1240,9 +1254,9 @@ Technical choices, not game rules: not provisional.
 ### Web pages
 
 - A React app built with Vite. The service serves its static files, so there is still one deployable.
-- Two entry points: the admin panel (passcode), which includes the Registration desk page, and the TV board.
-- Photos reach the panel through one passcode-guarded route per entry that returns the JPEG, with the photo's time in the URL so the browser caches it until a retake. Rows load them lazily.
-- No WebSockets: they cost the same and Cloud Run cuts connections at 60 minutes. Both pages poll (see Live updates).
+- Three entry points: the admin panel (passcode), which includes the Registration desk page; the TV board; and the Portal (`/play`), signed in by the personal link.
+- Photos reach the panel through one passcode-guarded route per entry that returns the JPEG, with the photo's time in the URL so the browser caches it until a retake. Rows load them lazily. The Portal has its own photo route, which gives a player only their own photo or their present Target's, and is never cached.
+- No WebSockets: they cost the same and Cloud Run cuts connections at 60 minutes. All three pages poll (see Live updates).
 
 ### Rotation clock and timed work
 
@@ -1275,10 +1289,10 @@ on Resume:
 
 ### Message sending
 
-- Messages go through one in-process send queue paced within Telegram's rate limits, so a whole-Roster broadcast (up to 50 messages) arrives within a few seconds. Sends start 40 ms apart, also after a slow check, without waiting for Telegram's replies; a player's next message waits for the reply to their last, so each player's messages stay in order. A 429 holds the whole queue. A player's unsent code is dropped when a newer one is queued.
+- Messages to players on Telegram go through one in-process send queue paced within Telegram's rate limits, so a whole-Roster broadcast (up to 50 messages) arrives within a few seconds. Sends start 40 ms apart, also after a slow check, without waiting for Telegram's replies; a player's next message waits for the reply to their last, so each player's messages stay in order. A 429 holds the whole queue. A player's unsent code is dropped when a newer one is queued. Messages to Portal players never enter it: they go to the Portal message store (`portalMessages`), so neither can delay the other.
 - A scan or code request that fails on the service's side is answered with "Didn't go through" (see Show my code refusals), so the player tries again.
 - Logs hold only the reason of a Telegram error, never the error object: it carries the message (a Target's name) and the URL (the bot token).
-- Target messages: after a restart or a failed send, the bot re-sends the current Target to every player not yet sent this Rotation's, and drops older unsent ones. It does the same about 10 seconds after it sees a new Rotation, in case the instance that applied it died before sending. This needs a per-player record of the last Rotation whose Target message was delivered.
+- Target messages: after a restart or a failed send, the bot re-sends the current Target to every player not yet sent this Rotation's, and drops older unsent ones. It does the same about 10 seconds after it sees a new Rotation, in case the instance that applied it died before sending. This needs a per-player record of the last Rotation whose Target message was delivered. Portal players are skipped.
 - **Photos.** A queued message may name the Namelist entry whose photo it carries. When it goes out, the queue looks up that entry in the service's in-memory copy of the Namelist (see Live updates):
   - entry has a stored `photoFileId`: `sendPhoto` with that `file_id`, the text as caption, `protect_content` on;
   - entry has a photo but no `file_id` yet: read `photos/{entryId}`, upload the JPEG with `sendPhoto`, and store the returned `file_id` on the entry, unless the photo was retaken meanwhile;
@@ -1302,10 +1316,11 @@ Proposed, minimal. It stores what the decided behaviour needs; the rules themsel
 | --- | --- |
 | `name` | Namelist name, from the import, Add entry or Edit name |
 | `nameKey` | name lowercased with spaces removed and accents composed (Unicode NFC), for the uniqueness check; one stored before ticket 56 may be decomposed, so it is composed when compared |
-| `claimedBy` | the Telegram user ID that claimed it, or null |
+| `claimedBy` | the player ID that claimed it: a Telegram user ID, or `web-<entryId>` for a Portal player; or null |
 | `photoAt` | when the current photo was saved, or null for no photo |
 | `photoFileId` | Telegram's `file_id` for the current photo once sent, or null. Cleared by a retake |
 | `claimFlags` | refused claims not yet dismissed: `{at, telegramName, username}` each |
+| `portalKey` | the secret in the entry's personal link, or null; missing means null. Cleared by Ask again and Remove. Never logged or shown on the panel |
 
 `photos/{entryId}`: the registration photo of one entry, written by Take photo, replaced by a retake.
 
@@ -1314,14 +1329,14 @@ Proposed, minimal. It stores what the decided behaviour needs; the rules themsel
 | `jpeg` | the shrunk JPEG, as bytes. The unaltered source: any future altered version is stored beside it, never over it |
 | `takenAt` | equals the entry's `photoAt` |
 
-`players/{telegramUserId}`: one document per Telegram account that has claimed an entry. The engine's player ID stays the Telegram user ID (see Domain model).
+`players/{playerId}`: one document per Telegram account or Portal player that has claimed an entry. The player ID is the Telegram user ID, or `web-<entryId>` for a Portal player (see Domain model).
 
 | Field | Purpose |
 | --- | --- |
-| `chatId` | where the bot sends messages |
+| `chatId` | where the bot sends messages; null marks a Portal player |
 | `entryId` | the claimed Namelist entry, or null after Remove or Ask again |
 | `name` | a copy of the entry's name, kept in step by Edit name in the same transaction, so a command's transaction does not read the Namelist. Kept after Remove for result lines |
-| `telegramName`, `username` | the account's Telegram first and last name and username at claim time, for the panel |
+| `telegramName`, `username` | the account's Telegram first and last name and username at claim time, for the panel; `Portal` and null for a Portal player |
 | `onRoster` | true from the claim until Remove or Ask again |
 | `joinedAt` | when the entry was claimed |
 
@@ -1344,7 +1359,7 @@ A claim is one transaction: it reads the entry and the account's player document
 | `result` | written at Confirm result: DM ranking, or BR `winnerId` or none |
 | `board` | denormalised: top 8 `{name, kills}`, count alive and total, scoreboard frozen flag, current announcement |
 
-`rounds/{roundId}/participants/{telegramUserId}`: one per player in the Round.
+`rounds/{roundId}/participants/{playerId}`: one per player in the Round, by the same player ID.
 
 | Field | Purpose |
 | --- | --- |
@@ -1352,7 +1367,7 @@ A claim is one transaction: it reads the entry and the account's player document
 | `returnedAt` | DM: set by Returned, cleared by undo |
 | `kills` | running Kill count: moved by one with each death record, Change puller and Revive, and by the amount of each Bonus Kill |
 | `recentHitmen` | `{hitmanId, rotation}` entries for the current Rotation and the two before, for the HQ entry choices |
-| `targetSentRotation` | last Rotation whose Target message was delivered, for the re-send rule |
+| `targetSentRotation` | last Rotation whose Target message was delivered, for the re-send rule; not recorded for a Portal player |
 
 `rounds/{roundId}/deaths/{deathId}`: one per recorded death. Revive deletes it.
 
@@ -1364,6 +1379,8 @@ A claim is one transaction: it reads the entry and the account's player document
 | `recordedAt`, `rotation` | time and Rotation of recording |
 
 `codes/{token}`: the one-use QR tokens; fields as QR token mechanics needs (owner, Hitman at mint time, minted time, used).
+
+`portalMessages/{playerId}`: a Portal player's last 20 messages, `{ messages: { at, text }[] }`. Its own collection, so that no command's transaction reads it.
 
 `config/current`: `currentRoundId`, `lastSettings` per mode for prefilling the setup form, and `commandIds`, the IDs of the last 50 commands to commit. A command whose commit reply was lost finds its own ID there when it retries, even when others committed in between, so it is not applied twice and its messages go out once.
 
@@ -1383,7 +1400,7 @@ None of the names or storage below is decided; this is the proposed set.
 | Telegram bot token | secret |
 | Admin passcode | secret; the one shared GM passcode |
 | Webhook secret | secret; checked on every webhook call so only Telegram can post updates |
-| Public base URL | used to register the webhook on Cloud Run |
+| Public base URL | used to register the webhook on Cloud Run, and to make every Portal link, on localhost too |
 | Transport | webhook (Cloud Run) or polling (localhost) |
 | Firestore project, or emulator host | emulator on localhost |
 
@@ -1393,25 +1410,27 @@ Secrets are not committed. Proposed: Cloud Run environment variables backed by S
 
 - **TV board**: decided. It re-fetches every few seconds (proposed: 3 seconds) and counts the timer down in the browser from a server-given end time. No WebSockets.
 - **Admin panel**: not decided. Proposed: the same polling as the TV board (every few seconds), plus an immediate refresh after the GM's own action, so that a second GM's change shows within seconds and a refusal ("already dead: scanned by Ana, 21:42") always reflects the latest state.
-- Proposed, to keep reads cheap: the service keeps a Firestore listener on the current Round's documents, `players` and `namelist`, and serves both pages from that in-memory copy, so each poll costs no Firestore reads and the copy stays right whichever instance wrote. The send queue reads photo `file_id`s from the same copy. Nothing listens on `photos`: a photo is read only when the panel asks for it or when it is first uploaded to Telegram.
+- **Portal**: the same polling every 3 seconds, only while the page is visible, and at once when it becomes visible.
+- Proposed, to keep reads cheap: the service keeps a Firestore listener on the current Round's documents, `players`, `namelist` and `portalMessages`, and serves all three pages from that in-memory copy, so each poll costs no Firestore reads and the copy stays right whichever instance wrote. The send queue reads photo `file_id`s from the same copy. Nothing listens on `photos`: a photo is read only when the panel or the Portal asks for it or when it is first uploaded to Telegram.
 
 ## Operations on the night (provisional)
 
 ### Hard dependencies
 
-- **Internet is a hard dependency.** The system is cloud-hosted, because players' phones need Telegram whatever is hosted.
-- Players reach Telegram on their own mobile data. Venue Wi-Fi only carries the HQ laptops and the TV. That gives two failures:
+- **Internet is a hard dependency.** The system is cloud-hosted, because players' phones need Telegram, or the Portal, whatever is hosted.
+- Players reach Telegram and the Portal on their own mobile data. Venue Wi-Fi only carries the HQ laptops and the TV. That gives three failures:
   - **venue link down**: HQ and the TV are blind, the field plays on normally;
-  - **service down**: everyone is blind; no scans, no messages, no panel.
+  - **service down**: everyone is blind; no scans, no messages, no panel, no Portal;
+  - **Telegram down, service up**: Portal players play on; a code for a Hitman on Telegram goes to HQ.
 - HQ laptops fall back to a phone hotspot.
 - **Registration day depends on the service too**: the desk page, photo upload and joining all need the deployed service and internet at the desk (see Registration day).
 
 ### Deployment
 
-- Deploy the single service to Cloud Run before registration day, with a maximum of one instance. Before the night, set always-on (minimum one). Check the instance count is one.
+- Deploy the single service to Cloud Run before registration day, with a maximum of one instance. Before the night, set always-on (minimum one). Check the instance count is one. Google can briefly run a second instance.
 - The deployed service registers the Telegram webhook at startup.
 - Do not run a localhost copy against the real bot token on the night: it takes the bot away from the deployed service.
-- A redeploy mid-Round is safe by design: the clock resumes on its grid, Target re-sends cover missed messages, and the board reconnects by itself.
+- Do not redeploy during a Round. If it cannot be avoided, the design limits the harm: the clock resumes on its grid, Target re-sends cover missed messages, and the board reconnects by itself.
 
 ### Before camp
 
@@ -1419,16 +1438,18 @@ Secrets are not committed. Proposed: Cloud Run environment variables backed by S
 
 ### Registration day
 
-- The desk needs one or more phones with the admin panel open on the Registration desk page, on mobile data (or venue Wi-Fi if it reaches the desk), and the players' own phones with Telegram.
+- The desk needs one or more phones with the admin panel open on the Registration desk page, on mobile data (or venue Wi-Fi if it reaches the desk), and the players' own phones, with Telegram or, failing that, a browser.
 - For each person: find their entry, take the photo, save, and have them scan the join link and tap Start. Check the page shows them joined. If they are not on the Namelist, Add entry first.
-- A person without their phone or Telegram: take the photo anyway. They join later by typing their name in the bot, or by scanning their join link at HQ.
+- A person with a phone but no Telegram: press **No Telegram?** and have them join on the Portal. Check the page says "Joined on the Portal", and tell them to keep the page open and look at every Rotation.
+- A person without their phone: take the photo anyway. They join later by typing their name in the bot, or by scanning their join link or personal link at HQ.
 - **If the service or the desk's internet is down**: take each photo with the phone's own camera app, in the queue order, and write the names down in the same order. When the service is back, upload each from the photo library on the desk page against its entry. Players join later by name search; a GM can show a join link from the desk page at any time. A player whose photo is never uploaded plays with a name-only Target.
 
 ### Before each Round
 
-- Do the advised Roster check (see Admin panel): open claim flags, Roster players with no photo, Telegram names that do not fit their Namelist names, and who has not joined. Fix wrong links with Ask again.
+- Do the advised Roster check (see Admin panel): open claim flags, Roster players with no photo, Telegram names that do not fit their Namelist names (a Portal player has none: check the photo), and who has not joined. Fix wrong links with Ask again.
 - Check the setup form (prefilled from the last Round of the same mode): time limit for Deathmatch; Zones, closing Rotations, arena trigger count and arena name for Battle Royale.
 - Check the TV board is showing and connected.
+- When there are Portal players on the Roster, agree who whistles. The whistle means "stop and look at your phone": for a Pause, a Zone warning and closing, the Safe period, the Final arena and the end of play. A GM watching the TV board gives it for the events nobody presses a button for.
 - Start, and read the confirm step's mode and Roster count before confirming.
 
 ### Service outage procedure
@@ -1439,9 +1460,9 @@ Secrets are not committed. Proposed: Cloud Run environment variables backed by S
 4. Scans made during the outage are not trusted: when Telegram re-delivers them, the bot refuses any scan whose tap is more than 30 seconds old (see Scan refusals). The paper log is the only record for the outage.
 5. When the service is back (Cloud Run restart, or a redeploy):
    - the Rotation clock resumes on its original grid; Rotations missed while down collapse into one reshuffle on boot;
-   - the bot re-sends the current Target to every player not yet sent this Rotation's, and drops older unsent ones;
+   - the bot re-sends the current Target to every player on Telegram not yet sent this Rotation's, and drops older unsent ones; a Portal page shows the current Target by itself;
    - the TV board reconnects by itself.
-6. If GMs froze play, a GM presses Pause on the panel so players get the Pause message and the board shows "PAUSED".
+6. If GMs froze play, a GM presses Pause on the panel so players get the Pause message and the board shows "PAUSED". Whistle for the Portal players.
 7. Enter the paper log through HQ entry, one death at a time, picking the puller from recent Hitmen or "someone else" for older pulls. A late entry removes the dead player from the ring when it is entered; a Hitman sent that dead player meanwhile loses that Rotation.
 8. Press Resume. The panel advises entering the paper log first but does not require it.
 9. If the Round cannot continue, use End Round now. There is no void.
@@ -1455,23 +1476,24 @@ Secrets are not committed. Proposed: Cloud Run environment variables backed by S
 
 ### Photos and privacy
 
-- **Consent is an assumption.** This spec assumes the camp's sign-up consent covers photographing campers for the game, storing the photos in the project's Google Cloud project until after camp, showing them to GMs on the panel, and sending each to the players who draw that camper as a Target. The camp organisers must confirm it before registration day (see Open questions).
+- **Consent is an assumption.** This spec assumes the camp's sign-up consent covers photographing campers for the game, storing the photos in the project's Google Cloud project until after camp, showing them to GMs on the panel, and sending each to the players who draw that camper as a Target, on Telegram or on a web page (the Portal), where saving cannot be blocked. The camp organisers must confirm it before registration day (see Open questions).
 - Who sees a photo: anyone with the admin passcode, and every player sent that camper as a Target. The TV board never shows one.
-- Target photos are sent with `protect_content`, so they cannot be forwarded or saved in Telegram; a screenshot is still possible.
+- Target photos are sent with `protect_content`, so they cannot be forwarded or saved in Telegram; a screenshot is still possible. That is Telegram's protection only: on the Portal a photo can be saved.
 - Telegram keeps its own copies: every photo sent stays in the recipients' chats and on Telegram's servers. The service cannot delete them after camp (`deleteMessage` works only within 48 hours).
-- **After camp** (manual, within one week of the night): delete the `photos` collection, then the `namelist` and `players` collections, from the Firestore database, or delete the whole database if nothing in it is kept. Check in the Firestore console that `photos` is empty. Add this step to the deploy runbook.
+- **After camp** (manual, within one week of the night): delete the whole Firestore database. Deleting only `photos`, `namelist`, `players` and `portalMessages` is not enough: the Deathmatch results under `rounds` hold names. Also delete the logs, and the photos kept in the GMs' browsers. The steps are in the deploy runbook ([ticket 40](issues/40-cloud-run-deploy.md), After camp).
 
 ## Testing and rehearsal
 
 ### Local dev rehearsal
 
-There is no organised rehearsal with GMs or stand-in players. The developer runs a local dev rehearsal on a localhost instance and owns its timing, phones and drill order. Its checklist is `.scratch/night-game/test-checklist.md`, to be run in order; it predates the Namelist and photos and needs the lines below added. It needs three Telegram accounts (one on an Android phone) and the admin panel and TV board open. It covers:
+There is no organised rehearsal with GMs or stand-in players. The developer runs a local dev rehearsal on a localhost instance and owns its timing, phones and drill order. Its checklist is `.scratch/night-game/test-checklist.md`, to be run in order. It needs three Telegram accounts (one on an Android phone) and the admin panel and TV board open; its section 6, on the Portal, needs one iPhone and one Android, and is run with [the two-phone check](../web-portal/issues/08-two-phone-check.md). It covers:
 
 1. **Android phone, first**: the camera scan of a code opens Telegram and records the Kill; a scan in the dark at a dimmed screen; whether a screenshot of the code is blocked; whether a Target's name or photo shows on the lock screen (also on an iPhone; Telegram spoiler formatting on the name, and `has_spoiler` on the photo, are the fallbacks). If the Android scan fails, the Mini App scanner has to be built.
 2. **Namelist and joining**: CSV import with a duplicate and an empty row skipped; on a phone, Take photo with the camera and from the library, and the saved photo upright and small; join link scanned and claimed with no typing; name search with one, several, too many and no matches; Is this you? with and without a photo, Yes and No; a second claim of a claimed entry refused and flagged, then dismissed; Ask again freeing the entry for its owner; Add entry; Edit name to a taken name refused.
 3. **Deathmatch Round**: Round start and the board, a Rotation after one Rotation length, Target messages with a photo and, for a player with none, by name only; a retake showing in the next Target message; a scan Kill sent as two messages (Kill, then the new Target with its photo) and its board update, every scan refusal, Returned, HQ entry with a puller and with "no Kill", Change puller, Revive, two GMs entering the same death at once, Pause and Resume, a late joiner, Remove, time limit into Wrap-up, Confirm result locking the Round.
 4. **Battle Royale Round**: Roster carries over and Kills do not, Zone warning and closure, a permanent death with no Returned button, a late joiner told to wait for the next Round, Safe period, Final arena with GM-recorded deaths, Confirm result naming the last player alive.
-5. **Cloud Run**, on the deployed service: reply after idle, three Rotations firing on time with nothing touched, a redeploy mid-Round (next Rotation on time, no missed or doubled Target messages, board reconnects, Kills kept), instance count exactly one, a 50-message burst of Target photos sent by `file_id` arriving within a few seconds, the passcode working on the real URL, the desk page taking and saving a photo on a phone over mobile data.
+5. **Cloud Run**, on the deployed service: reply after idle, three Rotations firing on time with nothing touched, a redeploy mid-Round (next Rotation on time, no missed or doubled Target messages, board reconnects, Kills kept), instance count exactly one, a 50-message burst of Target photos sent by `file_id` arriving within a few seconds, the passcode working on the real URL, the desk page taking and saving a photo on a phone over mobile data, and the Portal over HTTPS: joining over mobile data, the screen staying awake, a scan each way.
+6. **Portal**: joining and signing back in, Kills between the Portal and Telegram both ways, a dim screen, the whistle reminders, the page after 10 minutes in the background, a lost connection, a scan in a browser that is not signed in, and Ask again.
 
 ### Untested before the night
 
@@ -1533,7 +1555,7 @@ Each ends with the decision ticket that came closest.
 3. **TV board access**: whether the TV board URL is behind the passcode or open. It shows nothing secret, but a public URL lets anyone watch. (TV board content)
 4. **TV board between Rounds**: what the board shows before the first Round and after Confirm result until the next Start (the last result, or a holding screen). (TV board content, GM round controls)
 5. **Announcement lifetime**: how long a Zone closure or other announcement stays in the slot before it clears. (TV board content)
-6. **Deathmatch count alive on the board**: the board decision gives a count alive for Battle Royale only; the test checklist expects one in Deathmatch too. (TV board content, test checklist)
+6. **Deathmatch count alive on the board**: the board decision gives a count alive for Battle Royale only; *settled 2026-12-29:* the board shows none in Deathmatch, and the test checklist no longer expects one. (TV board content, test checklist)
 7. **Kills credited after the freeze**: this spec has the board show Kills credited by HQ entry or Change puller after the Safe period or during Wrap-up even under the "final" mark; confirm that, or freeze the displayed counts. (Battle Royale additions, TV board content)
 8. **Deathmatch tie** at Confirm result: what the board and bot announce when two players share the most Kills. (GM round controls)
 9. **Confirm result in the Final arena with more than one survivor**: whether it is refused, or ends with the GM's pick or no winner. (Battle Royale additions, GM round controls)
@@ -1542,7 +1564,7 @@ Each ends with the decision ticket that came closest.
 12. **Hold Zone after its warning is out**: whether the warning is repeated at the new warning Rotation. (GM round controls)
 13. **Missed Rotations and the Zone schedule**: when Rotations missed in an outage collapse into one, whether Zone closures and warnings scheduled on the skipped Rotations fire at that one Rotation or are pushed back, and how the Rotation number advances. Likewise a Deathmatch time limit that passes during an outage. (Outage recovery)
 14. **Pause during a service outage**: GMs may whistle a freeze while the service is down, but the system can only record a Pause from when a GM presses it, so the time limit is shifted only by the recorded Pause. Whether that is accepted. (Outage recovery)
-15. *Settled by [ADR 0003](../../docs/adr/0003-roster-from-namelist-with-registration-photo.md):* HQ can add a Namelist entry by hand (Add entry) for a late sign-up. It is not on the Roster until a Telegram account claims it, so it never needs messages it cannot get. (Roster and onboarding, Join flow)
+15. *Settled by [ADR 0003](../../docs/adr/0003-roster-from-namelist-with-registration-photo.md):* HQ can add a Namelist entry by hand (Add entry) for a late sign-up. It is not on the Roster until a Telegram account or a Portal player claims it, so it never needs messages it cannot get. (Roster and onboarding, Join flow)
 16. **A removed player who rejoins mid-Round**: whether Kills they made earlier in the same Round are theirs again once they rejoin. (GM round controls)
 17. **HQ entry on a waiting late joiner**: whether a Deathmatch late joiner waiting for the next Rotation can be entered as dead, as a Returned player cannot. (Death registration at HQ, GM round controls)
 18. **Automated tests**: the decisions set no minimum. Candidates are the Rotation driver (grid, Resume, missed-Rotation collapse, no double Rotation) and the first-write-wins guards. (Rehearsal plan)
@@ -1553,9 +1575,9 @@ Each ends with the decision ticket that came closest.
 
 Choices this spec made for the Namelist and registration photo that the user has not confirmed. Each says whether it blocks building. Each ends with the ADR it belongs to.
 
-1. **Consent.** The camp's sign-up consent is assumed to cover taking, storing, showing and sending campers' photos as described in Photos and privacy, including Telegram's own copies, which cannot be deleted. Blocks registration day, not building. (ADR 0003)
-2. **Player identity is the Telegram account.** Kills and Round state follow the account, not the Namelist entry, so a wrong link fixed mid-Round keeps the Kills with the person who made them, and the existing engine keeps its player IDs. Blocks the data-model change. (ADR 0003)
-3. **Ask again is a Remove** that also asks the account for its name: the claim is released at once and the player leaves the ring until they claim again, as a late joiner. The alternative (stay in the ring while re-picking) leaves a player with no entry, or two players with one name. Blocks reworking Ask again. (ADR 0003)
+1. **Consent.** The camp's sign-up consent is assumed to cover taking, storing, showing and sending campers' photos as described in Photos and privacy, including Telegram's own copies, which cannot be deleted, and a photo on a web page (the Portal), where saving cannot be blocked. Blocks registration day, not building. (ADR 0003)
+2. **Player identity is the Telegram account** (for a Portal player, the entry: `web-<entryId>`, ADR 0007). On Telegram, Kills and Round state follow the account, not the Namelist entry, so a wrong link fixed mid-Round keeps the Kills with the person who made them, and the existing engine keeps its player IDs. Blocks the data-model change. (ADR 0003)
+3. **Ask again is a Remove** that also asks the account for its name: the claim is released at once and the player leaves the ring until they claim again, as a late joiner. For a Portal player it cancels the personal link and sends nothing. The alternative (stay in the ring while re-picking) leaves a player with no entry, or two players with one name. Blocks reworking Ask again. (ADR 0003)
 4. **Name search rule**: the typed text starts at the start of any word of the name, ignoring case, accents and punctuation; the whole name of a claimed entry is Already claimed, unless an unclaimed entry is spelled exactly as typed, which is then offered; otherwise only unclaimed entries are offered; up to eight candidates as buttons. Does not block (the rule is one function). (ADR 0003)
 5. **No "Is this you?" on the join link**: the desk GM watches the scan, so it claims at once. Does not block. (ADR 0003)
 6. **Already claimed is flagged, not resolved**: the refused account's Telegram name and username go on the entry's row until a GM dismisses them; the holder is not told. Does not block. (ADR 0003)
@@ -1564,5 +1586,5 @@ Choices this spec made for the Namelist and registration photo that the user has
 9. **Namelist uniqueness and import**: one `name` column; duplicate names in the sign-ups are skipped and added by hand with a distinguishing name. The real sign-up export's format is not known. Blocks the import, until a sample export is seen. (ADR 0003)
 10. **Photo size**: at most 800 pixels on the longest side, JPEG quality 0.8, refused over 700 KB. Big enough for a phone screen and for future altering; small enough for Firestore and a hotspot. Does not block. (ADR 0004)
 11. **Registration-day instance**: maximum one instance, allowed to scale to zero until the night. Does not block. (ADR 0004)
-12. **Deleting photos after camp**: by hand, within one week of the night. Whether the organisers want a different deadline, and whether Target photo messages should also be deleted from chats within the 48 hours Telegram allows. Does not block. (ADR 0004)
+12. **Deleting photos after camp**: by hand, within one week of the night, with the whole database (`portalMessages` included). Whether the organisers want a different deadline, and whether Target photo messages should also be deleted from chats within the 48 hours Telegram allows. Does not block. (ADR 0004)
 13. **Who may see photos on the panel**: anyone with the one shared passcode. A separate passcode for the desk, or hiding photos outside the desk and HQ, is not specified. Does not block. (ADR 0003)

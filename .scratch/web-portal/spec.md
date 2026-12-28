@@ -1,6 +1,6 @@
 # Portal spec: playing without Telegram
 
-Status: agreed with the user in a grilling session, 2026-12-29. Nothing is built.
+Status: agreed with the user in a grilling session, 2026-12-29. Tickets 01 to 07 are built; 08 and 09 are a person's.
 
 This spec adds to the [Night Game system spec](../night-game/spec.md); whatever it does not mention stays as that spec says. Vocabulary is in [GLOSSARY.md](../../GLOSSARY.md). The main decision is recorded in [ADR 0007](../../docs/adr/0007-portal-players-share-the-ring.md).
 
