@@ -696,3 +696,8 @@ it('no answer carries a portalKey; portal: true is on a Portal player\'s entry o
   await raw('/api/admin/namelist/w1/flags/dismiss', { at: 1 });
   await raw('/api/admin/players/web-w1/ask-again', {});
 });
+
+it('refuses a login body over 1 KB', async () => {
+  expect((await login('x'.repeat(1024))).status).toBe(413);
+  expect((await login('letmein')).status).toBe(200);
+});

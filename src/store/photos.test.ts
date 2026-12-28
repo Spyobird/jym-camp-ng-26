@@ -5,7 +5,7 @@ import { newEntry } from './namelist.ts';
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('save, retake and read back a photo; a retake clears the file_id; an unknown entry is refused', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const photos = photoStore(db);
   await db.doc('namelist/e1').set({ ...newEntry('Ana L'), photoFileId: 'old' });
 
@@ -23,7 +23,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('save, retake and read back a ph
 });
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a file_id is stored only for the photo it was uploaded from; a refused one is cleared only if still held', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const photos = photoStore(db);
   await db.doc('namelist/e1').set(newEntry('Ana L'));
   const takenAt = (await photos.save('e1', new Uint8Array([0xff, 0xd8, 0xff, 1])))!;

@@ -65,7 +65,7 @@ it("a write that fails for one player is logged; send still resolves and the oth
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two sends at once for one player lose no message; a qr is not stored; the live cache holds the document', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const cache = liveCache(db);
   const { send } = portalMessageStore(db);
   await Promise.all([

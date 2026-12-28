@@ -35,6 +35,9 @@ export const removedFromRoster = () => "🕶 47, the ICA has pulled your file. I
 
 export const showMyCodeCaption = (name: string) => `💀 ${name}\nThat's it, 47. Hold this up for your Hitman's camera. It burns in 2 minutes.`;
 
+// Not in the spec before ticket 53: a scan or a code request that failed on our side, for the user to review.
+export const tryAgain = () => "🕶 That didn't go through, 47. Try again.";
+
 export const codeRefusedNoRound = (name: string) => `🕶 No Round is running. You're on the books as ${name}.`;
 
 export const codeRefusedDead = () => "💀 You're already down, 47. Nothing to show.";

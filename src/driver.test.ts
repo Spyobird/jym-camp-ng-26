@@ -1,12 +1,14 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Firestore } from '@google-cloud/firestore';
-import { driverPass } from './driver.ts';
+import { driverPass, startDriver } from './driver.ts';
 import { ROTATION_MS } from './engine/clock.ts';
 import type { Game, Round } from './engine/round.ts';
 import type { Outbound } from './bot/sendQueue.ts';
 import { wrapUp } from './bot/messages.ts';
 import type { Rounds } from './store/rounds.ts';
 import { roundStore } from './store/rounds.ts';
+
+afterEach(() => vi.useRealTimers());
 
 const NOW = Date.UTC(2026, 11, 8, 19, 0);
 const ids = ['1', '2', '3', '4'];
@@ -116,17 +118,52 @@ it('two drivers past endsAt at once enter Wrap-up once', async () => {
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/driver.test.ts
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Firestore: two drivers running the same due step at once commit it once and send one message per player', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const { game } = memoryStore({});
   for (const p of game.roster) await db.doc(`players/${p.id}`).set({ chatId: p.chatId, name: p.name, onRoster: true });
   await db.doc('config/current').set(game.config!);
   await db.doc('rounds/r').set(game.round!);
   for (const [id, p] of Object.entries(game.participants)) await db.doc(`rounds/r/participants/${id}`).set(p);
   const sent: Outbound[] = [];
-  const rounds = roundStore(db, (messages) => sent.push(...messages));
-  const pass = () => driverPass(async () => (await rounds.current()).round, rounds, NOW + ROTATION_MS, Math.random);
+  const instance = () => roundStore(db, (messages) => sent.push(...messages)); // one store runs its commands in turn, so two
+  const rounds = instance();
+  const pass = (rounds: Rounds) => driverPass(async () => (await rounds.current()).round, rounds, NOW + ROTATION_MS, Math.random);
 
-  await Promise.all([pass(), pass()]);
+  await Promise.all([pass(rounds), pass(instance())]);
   expect(sent.map((m) => m.playerId).sort()).toEqual(ids);
   expect((await rounds.current()).round!.currentRotation).toBe(1);
+});
+
+it('startDriver goes on after a failed command: the next pass fires the Rotation', async () => {
+  vi.useFakeTimers({ now: NOW + ROTATION_MS });
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const store = memoryStore({});
+  const run = store.rounds.runCommand;
+  const runCommand = vi.fn(run).mockRejectedValueOnce(new Error('14 UNAVAILABLE'));
+  const timer = startDriver(() => store.game.round, { ...store.rounds, runCommand }, () => {});
+  await vi.advanceTimersByTimeAsync(500);
+  expect(runCommand).toHaveBeenCalledTimes(1);
+  expect(store.game.round!.currentRotation).toBe(0);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(store.game.round!.currentRotation).toBe(1);
+  expect(store.sent).toHaveLength(4);
+  clearInterval(timer);
+  log.mockRestore();
+});
+
+it('re-sends Targets about 10 s after the cached Round shows a new Rotation, once for each', async () => {
+  vi.useFakeTimers({ now: NOW });
+  const store = memoryStore({});
+  const resend = vi.fn();
+  const timer = startDriver(() => store.game.round, store.rounds, resend);
+  await vi.advanceTimersByTimeAsync(60_000);
+  resend.mockClear(); // the boot's
+  store.game.round!.currentRotation = 1; // applied by another instance
+  await vi.advanceTimersByTimeAsync(9_900);
+  expect(resend).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1_200);
+  expect(resend).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(resend).toHaveBeenCalledTimes(1);
+  clearInterval(timer);
 });

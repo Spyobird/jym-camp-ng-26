@@ -54,6 +54,11 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Fixed
 
+- Every Target is delivered, and quickly: sends no longer wait for each other's replies, a hung check no longer holds the queue, a Rotation whose instance died is sent by the next one, and a command whose commit reply was lost is not applied twice (ticket 53).
+- Scans and GM actions at the same moment no longer slow each other down: commands run one after another (ticket 53).
+- A scan or code request that fails is answered with "Try again" (ticket 53).
+- A slow Telegram no longer delays the panel and the board at boot, and a bot handler that fails late no longer stops the service (ticket 53).
+- Logs no longer hold the bot token or Target names, and login refuses a body over 1 KB (ticket 53).
 - Boot no longer waits on Telegram; photo reads time out; text fallbacks when a photo cannot be sent.
 - The bot waits for the cache at boot; bulk claim flags are capped.
 - CSV import review fixes.

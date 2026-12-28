@@ -85,7 +85,7 @@ export function createApp({
 }) {
   const app = new Hono();
 
-  app.post('/api/login', async (c) => {
+  app.post('/api/login', bodyLimit({ maxSize: 1024, onError: (c) => c.json({ error: 'That is too much to read.' }, 413) }), async (c) => {
     const { passcode } = await c.req.json().catch(() => ({}));
     if (typeof passcode !== 'string' || !timingSafeEqual(sha256(passcode), sha256(adminPasscode))) {
       return c.json({ error: 'Wrong passcode' }, 401);

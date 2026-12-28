@@ -624,7 +624,7 @@ The player-facing interface is small: `/start`, typed text while not joined, the
 - An NPC gets one death message, then only broadcasts: Zone warnings and closures, Safe period, Final arena, Pause, Resume, Wrap-up, result. Never a Target.
 - Nobody is sent a Target during a Pause, Safe period, Final arena or Wrap-up. An event that would hand someone a Target in those phases (an HQ entry, a Remove) changes the ring but sends no Target message; the player gets their Target at the next Rotation that assigns Targets.
 - A Rotation message is one message per player: any Zone lines first, then the Target block.
-- After a restart of the service or a failed send, the bot re-sends the current Target to every player who has not yet been sent this Rotation's Target, and drops any older unsent Target messages. The service must therefore record, per player, which Rotation's Target was last delivered.
+- After a restart of the service or a failed send, and about 10 seconds after each Rotation, the bot re-sends the current Target to every player who has not yet been sent this Rotation's Target, and drops any older unsent Target messages. The service must therefore record, per player, which Rotation's Target was last delivered.
 - A Rotation missed while the service was down collapses into one reshuffle on boot; players get one Target message for it, not one per missed Rotation.
 - **The Show my code button below the text box.** Every message the bot sends that has no inline buttons (Round messages, the code photo, the Show my code refusals) carries a persistent reply keyboard with one button, "💀 Show my code". Telegram keeps it on screen once any message has carried it, all night, between Rounds too; it is never removed. A message with inline buttons (Is this you?, Which one is you?, Joined, Code expired or used) cannot also carry it, as a message has one keyboard. The join flow's other replies do not carry it either, so an account not yet on the Roster never sees it. A player who has just joined first sees it on their next bot message, normally the Round start.
 
@@ -711,6 +711,7 @@ Must never contain, for all refusals: the name of the owner's Hitman to the owne
 | Already dead | Dead Deathmatch player or NPC taps Show my code | `💀 You're already down, 47. Nothing to show.` |
 | No Round | No Round running | `🕶 No Round is running. You're on the books as Ana L.` |
 | Pause, Safe period, Wrap-up | Round in one of these phases | `🕶 Nobody is fair game right now. If your sash was pulled before the stop, report to HQ.` |
+| Didn't go through | The service failed to handle a Show my code or a scan (sent to the player who tapped) | (draft) `🕶 That didn't go through, 47. Try again.` |
 
 ### Battle Royale broadcasts
 
@@ -1263,14 +1264,16 @@ on Resume:
 
 ### Message sending
 
-- Messages go through one in-process send queue paced within Telegram's rate limits, so a whole-Roster broadcast (up to 50 messages) arrives within a few seconds.
-- Target messages: after a restart or a failed send, the bot re-sends the current Target to every player not yet sent this Rotation's, and drops older unsent ones. This needs a per-player record of the last Rotation whose Target message was delivered.
+- Messages go through one in-process send queue paced within Telegram's rate limits, so a whole-Roster broadcast (up to 50 messages) arrives within a few seconds. Sends start 40 ms apart, also after a slow check, without waiting for Telegram's replies; a player's next message waits for the reply to their last, so each player's messages stay in order. A 429 holds the whole queue. A player's unsent code is dropped when a newer one is queued.
+- A scan or code request that fails on the service's side is answered with "Didn't go through" (see Show my code refusals), so the player tries again.
+- Logs hold only the reason of a Telegram error, never the error object: it carries the message (a Target's name) and the URL (the bot token).
+- Target messages: after a restart or a failed send, the bot re-sends the current Target to every player not yet sent this Rotation's, and drops older unsent ones. It does the same about 10 seconds after it sees a new Rotation, in case the instance that applied it died before sending. This needs a per-player record of the last Rotation whose Target message was delivered.
 - **Photos.** A queued message may name the Namelist entry whose photo it carries. When it goes out, the queue looks up that entry in the service's in-memory copy of the Namelist (see Live updates):
   - entry has a stored `photoFileId`: `sendPhoto` with that `file_id`, the text as caption, `protect_content` on;
   - entry has a photo but no `file_id` yet: read `photos/{entryId}`, upload the JPEG with `sendPhoto`, and store the returned `file_id` on the entry, unless the photo was retaken meanwhile;
   - no photo, or text over 1024 characters: `sendMessage`, as without photos.
   - A `sendPhoto` refused with 400 (bad request) clears the entry's `photoFileId` and sends the same message at once as text. Every other failure (blocked bot, 429, network) follows the existing rules, unchanged.
-- The rest of the send rules (pacing, Target re-sends, holding back a Target in a Pause or after a later Rotation, retries) do not change. A held-back or failed Target message falls back to its text without the Target exactly as before, and that fallback is never a photo.
+- The rest of the send rules (pacing, Target re-sends, holding back a Target in a Pause or after a later Rotation, retries) do not change. The check that holds back a Target has 3 seconds; when it fails or takes longer, the message goes. A held-back or failed Target message falls back to its text without the Target exactly as before, and that fallback is never a photo.
 
 ### Datastore
 
@@ -1351,9 +1354,9 @@ A claim is one transaction: it reads the entry and the account's player document
 
 `codes/{token}`: the one-use QR tokens; fields as QR token mechanics needs (owner, Hitman at mint time, minted time, used).
 
-`config/current`: `currentRoundId`, and `lastSettings` per mode for prefilling the setup form.
+`config/current`: `currentRoundId`, `lastSettings` per mode for prefilling the setup form, and `commandIds`, the IDs of the last 50 commands to commit. A command whose commit reply was lost finds its own ID there when it retries, even when others committed in between, so it is not applied twice and its messages go out once.
 
-Every write that a rule guards (a death, a Revive, a Returned, a Round control) runs as a Firestore transaction that re-checks the guard, which is how first write wins holds even across a redeploy overlap.
+Every write that a rule guards (a death, a Revive, a Returned, a Round control) runs as a Firestore transaction that re-checks the guard, which is how first write wins holds even across a redeploy overlap. Within one instance these commands run one after another, since each reads the whole Game and two at once would conflict; a command waits at most 10 seconds for the ones before it.
 
 ### Local run
 

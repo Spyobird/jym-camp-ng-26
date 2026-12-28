@@ -1,7 +1,7 @@
 # Fix: Target delivery, busy moments and outages
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -29,7 +29,23 @@ Every player gets every Target, scans stay fast when many people act at once, an
 
 ## Acceptance
 
-- [ ] A test for each of 1 to 10 that fails without its fix, and the tests in 11.
-- [ ] 50 Targets with a 200 ms stubbed Telegram go out in under 4 seconds, each player's messages in order.
-- [ ] CHANGELOG lines under Unreleased.
-- [ ] `npm run build` and the repo's tests pass, the emulator ones included.
+- [x] A test for each of 1 to 10 that fails without its fix, and the tests in 11.
+- [x] 50 Targets with a 200 ms stubbed Telegram go out in under 4 seconds, each player's messages in order.
+- [x] CHANGELOG lines under Unreleased.
+- [x] `npm run build` and the repo's tests pass, the emulator ones included.
+
+## Comments
+
+- 2026-12-29, built. Items 1 to 10 each reproduced as a failing test before the fix; the tests of 11 cover wiring that already worked (the `answerCallbackQuery` one also checks the logs, which failed).
+  - `src/store/rounds.ts`: `inTurn` runs `runCommand` calls one after another; a command waits at most 10 s in all for those before it, then runs beside them on the transaction's guard. `config/current` gets `commandIds`, the last 50. Each attempt of a call has its own ID, not one ID per call: attempts can draw different rings, so the outcome returned must be that of the attempt that committed.
+  - `src/driver.ts`: 10 s after the cached Round shows a new Rotation (or a new Round), `resend` runs. The first Round seen after boot counts too.
+  - `src/bot/sendQueue.ts`: sends start 40 ms apart, at most one in flight per player. A 429 puts its message back at the front and holds everyone. A newer code takes the older one out, also while it waits to retry. `targetsHeld` has 3 s. `reason(err)` is what logs hold of an error. "About 2 seconds" is now right, so the comment stays.
+  - `src/bot/bot.ts`, `src/bot/messages.ts`: `tryAgain`. `src/bot/transport.ts`: `handleUpdate` never rejects; `setWebhook` is not awaited. `src/web/app.ts`: 1 KB on `/api/login`. `src/main.ts`: logs only (no test covers it).
+  - The Firestore test of two drivers now uses two stores, as one store runs its commands in turn.
+  - For the user to review: `🕶 That didn't go through, 47. Try again.`
+  - Known limits: 50 other commands committing between a lost reply and its retry would push the ID out, and the command would run again. The re-send's own Game read has no time limit, and one that fails at boot or after a Rotation is tried again only at the next Rotation, unless a send has failed.
+- 2026-12-29, review fixes:
+  - `src/store/rounds.ts`: one stored ID was lost when another command committed before the retry (a hung commit let past after 10 s, or a second instance), so a Kill went untold and +1 Bonus Kill became +2. `config/current` now keeps the last 50 IDs. Emulator tests for both cases.
+  - `src/bot/sendQueue.ts`: the 40 ms pace and the 429 hold now also apply after the `targetsHeld` check, so a stall in it releases no burst. A message caught by a hold after its check is checked again when the hold ends.
+  - Tests added for behaviour nothing pinned: the longer of two 429 waits counts, a superseded code is not sent again after a 429, and the outcome returned is that of the attempt that committed. Each fails with its behaviour undone.
+  - The Firestore tests use a random project ID: files that started in the same millisecond shared one, which made them flaky.
