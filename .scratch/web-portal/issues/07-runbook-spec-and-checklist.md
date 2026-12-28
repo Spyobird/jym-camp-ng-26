@@ -99,7 +99,7 @@ In [the Portal spec](../spec.md): Identity and data; Personal link; Joining; Mes
 - [x] Every row of the night-game spec table above is done, or a comment here says why not.
 - [x] Searching the night-game spec for "Telegram account", "every player", "only player-facing", "no web join page" and "Two entry points" finds no sentence that is false for a Portal player.
 - [x] The test checklist has section 6, with a line for each item listed above, and every line that was there before has the same line number.
-- [ ] Every button label and message quoted matches the code. (All but the four from ticket 06, which is not merged here: the Account column, the Ask again question, and the whistle reminders beside Pause and in Broadcast.)
+- [x] Every button label and message quoted matches the code.
 - [x] CHANGELOG line under Unreleased.
 - [x] Existing tests still pass (`npm test`).
 
@@ -120,3 +120,8 @@ In [the Portal spec](../spec.md): Identity and data; Personal link; Joining; Mes
   - **Ticket 06 was not built here**, so the Account column, the Ask again question and the whistle reminders are quoted from its ticket. All other labels and messages were compared with the code. Ticket 53 may reword the log lines `getMe failed`, `setWebhook failed` and `Bot webhook registered at`: check the runbook's table after it.
   - **For people to fill in**: the whistle signals and the phones that cannot scan, both marked in the Portal section.
   - `npm test` passes: 426 tests, with 22 skipped that need the Firestore emulator.
+- 2026-12-29, after a review that carried the instructions out:
+  - The four places quoted from ticket 06 (the Account column, the Ask again question, the whistle reminders beside Pause and in Broadcast) match the built panel, and the log lines the runbook quotes are unchanged by ticket 53. The open box is ticked.
+  - Joining now replaces the personal link's key: the runbook and the night-game spec say that only **Show sign-in link** signs a player back in, and what to do when a phone misses the reply.
+  - Runbook: a project check before After camp, where a chat ID comes from, Show join link, Battle Royale when changing between Telegram and the Portal, the Revision history tab, checklist line numbers.
+  - Tickets 08 and 09: saving the real settings twice no longer overwrites them; the deploy is of a commit that passed CI in a pull request, from a clean copy. Ticket 48: step 3 before step 2. The checklist needs four Telegram accounts and keeps its line numbers. `decisions-needed.md` is up to date.

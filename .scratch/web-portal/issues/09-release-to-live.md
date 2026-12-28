@@ -18,12 +18,15 @@ Rules are in [the Portal spec](../spec.md), Release. The commands are in **the r
 - [ ] **Photo consent**: the organisers have said it covers a camper's photo on a web page, where saving cannot be blocked. Write who and when here. If the answer is no, or there is none, stop.
 - [ ] The deployed panel's Round bar shows No Round. A Round in Wrap-up is still running: confirm its result first.
 - [ ] Nobody's computer is running the service with the real bot token.
-- [ ] The repo folder is at the commit that passed ticket 08, `git status` shows no changes (the deploy sends the folder as it is), and `npm test` or that commit's CI run passed.
-- [ ] Write down the number of players on the Roster and of Namelist entries, and the name of the revision serving now (console: Cloud Run, night-game, Revisions).
+- [ ] The commit that passed ticket 08 (written in its Answer; `COMMIT` below) has passed CI. CI does not run on this branch by itself, so:
+  - Push that commit, and nothing newer: `git push origin COMMIT:refs/heads/web-portal`. If it is refused because GitHub has newer commits, stop and ask.
+  - Open a pull request from `web-portal` into `night-game-build`, on GitHub or with `gh pr create --base night-game-build --head web-portal`.
+  - Wait until `gh run list --commit COMMIT` shows CI, completed, success. If it fails, stop: the fix is a new commit, and ticket 08 is repeated for what it changed.
+- [ ] Write down the number of players on the Roster and of Namelist entries, and the name of the revision serving now (console: Cloud Run, night-game, Revision history tab).
 
 ### 2. Deploy
 
-- [ ] Run the runbook's command under "Later code changes: same command, keeps env, secrets and scaling".
+- [ ] Deploy that commit with the runbook, in this order: step 0 (on a Mac), step 6a with the same `COMMIT`, the command under "Later code changes", then step 6c. Never deploy from the repo folder itself.
 - [ ] The new revision serves 100% of traffic, and the maximum number of instances is still one.
 - [ ] The logs show `Bot webhook registered at <address>/telegram`, and no repeated errors. `<address>` is the `https://` address the GMs use, with no `/` at the end. If the line is missing, do the runbook's step 7.
 
@@ -46,12 +49,12 @@ Use an iPhone and an Android on **mobile data**, not Wi-Fi.
   - Start a Deathmatch, 120 minutes, Rotation length 2 minutes.
   - One phone taps **Show my code** and the other scans it with its camera app → the Kill is recorded with no further tap. With others in the ring this needs one test player to have the other as Target. Each Pause and Resume draws again, but messages everyone: with more than two or three others, End the Round and skip this line.
   - Press **Returned** on the dead player, then Pause and Resume, and scan the other way round → the same.
-  - End Round now, then Confirm result. The TV board shows this result until the next Start.
+  - End Round now, then Confirm result. The TV board shows this result until the next Start. The next Start form keeps this test's 120 minutes and 2-minute Rotations: tell the GMs to set the real ones before the first real Round.
 - [ ] Press **Remove** on both test players and confirm → each phone says "You're signed out. See HQ for a new link." The Roster count is as in part 1.
 
 ### 5. After
 
-- [ ] Set the minimum number of instances by the runbook's table "Which minimum applies when".
+- [ ] If the service was first deployed with `--min-instances` and `--max-instances`, first run the runbook's "Once only" command. Then set the minimum number of instances by the runbook's table "Which minimum applies when".
 - [ ] Close the Portal page on both phones, and every panel and board tab: a page left open on screen keeps the service running, and costs money.
 - [ ] Tell the GMs, and show them the runbook's Portal section.
 

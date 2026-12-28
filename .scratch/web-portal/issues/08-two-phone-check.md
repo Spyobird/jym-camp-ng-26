@@ -17,7 +17,7 @@ Rules are in [the Portal spec](../spec.md); vocabulary in [GLOSSARY.md](../../..
 **You need**
 - A Mac with this repo, Node 24 or newer, and Docker Desktop running.
 - One iPhone and one Android, each with Telegram signed in to its own account, on the **same Wi-Fi** as the computer. Guest Wi-Fi often stops devices seeing each other; a phone hotspot works.
-- A third phone of any kind for one step (E4), such as the GM's own.
+- A third phone of any kind for one step (E4), such as the GM's own, on the same Wi-Fi.
 - Two test photos. Do not use campers' photos.
 
 **Write down first**: the date, the output of `git rev-parse --short HEAD`, and for each phone the model, system version, default browser, camera app and Telegram version.
@@ -27,7 +27,11 @@ Rules are in [the Portal spec](../spec.md); vocabulary in [GLOSSARY.md](../../..
 Type the commands in Terminal, in the repo folder.
 
 - [ ] **A1.** `node -v` → `v24` or higher. Then `npm ci` → ends without an error.
-- [ ] **A2.** Move the existing settings, which may hold the real token, out of the repo: `mv .env ~/night-game-real.env`. "No such file" is fine. Do not rename it inside the repo: only the exact name `.env` is kept out of git and out of a deploy.
+- [ ] **A2.** Move the existing settings, which may hold the real token, out of the repo. First `ls ~/night-game-real.env`:
+  - "No such file" → `mv -n .env ~/night-game-real.env`. If that also says "No such file", there were no settings to save; go on.
+  - It prints the name → the real settings are already saved from an earlier run. Leave that file alone, and move the present `.env` aside under another name: `mv -n .env ~/night-game-other.env`. If `ls .env` still shows the file, that name is taken too: use a new one. Do not go on to A4 while there is a `.env` in the repo.
+
+  Do not rename it inside the repo: only the exact name `.env` is kept out of git and out of a deploy.
 - [ ] **A3.** In Telegram, open **@BotFather**, send `/newbot`, and follow it to make a throwaway bot. Keep its token and username.
 - [ ] **A4.** `cp .env.example .env`
 - [ ] **A5.** `ipconfig getifaddr en0` → the computer's address on the Wi-Fi, such as `192.168.1.23`. If nothing prints, read it in System Settings, Wi-Fi, Details. Below it is called `ADDRESS`.
@@ -48,15 +52,15 @@ Type the commands in Terminal, in the repo folder.
     gcloud emulators firestore start --host-port=0.0.0.0:8080
   ```
 
-  (`npm run emulator` does the same without Docker, but needs Java and Google's Firestore emulator installed.) Closing this window wipes the practice data.
-- [ ] **A8.** In a second Terminal window, in the repo folder: `npm run build`, then `npm start` → two lines: `Night Game on http://localhost:3000 (/admin, /board)` and `Bot @<username> polling`. **Check the username is the throwaway bot's.** If not, stop and see the warning above.
+  (`npm run emulator` does the same without Docker, but needs Java and Google's Firestore emulator installed.) Stop it with Ctrl+C, not by closing the window, which can leave it running. Stopping it wipes the practice data.
+- [ ] **A8.** In a second Terminal window, in the repo folder: `npm run build`, then `npm start` → two lines: `Night Game on http://localhost:3000 (/admin, /board, /play)` and `Bot @<username> polling`. **Check the username is the throwaway bot's.** If not, stop and see the warning above.
 - [ ] **A9.** On the computer open `http://localhost:3000/admin` and sign in → the Namelist is **empty**. If you see campers' names, press Ctrl+C at once: this is not the practice database.
 - [ ] **A10.** On each phone open `http://ADDRESS:3000/board` → the TV board loads. If not, see "If something fails". Allow incoming connections if the Mac asks.
 
 ### B. Join both phones on the Portal
 
 - [ ] **B1.** On the panel, add the entries `Ana Test` and `Ben Test`. On the Registration desk page, save a photo for each.
-- [ ] **B2.** Open Ana's entry on the desk page → the Telegram join link shows, with **No Telegram?**. Press it → another QR code, with a button back.
+- [ ] **B2.** Open Ana's entry on the desk page. If you see **Show join link**, press it first. → The Telegram join link shows, with **No Telegram?**. Press it → another QR code, with a button back.
 - [ ] **B3.** Scan it with the **iPhone's Camera app** and tap the link → "Is this you?" with Ana's name and photo. Once that shows, the address bar no longer has the long secret after `/play`. Write down which browser opened.
 - [ ] **B4.** Tap **Yes, that's me** → the game screen, "Waiting for the next Round", with the welcome message. The desk page says "Joined on the Portal". The Roster's Account column says "Portal".
 - [ ] **B5.** Do the same for Ben on the **Android**, but first tap "This isn't me" → told to show the GM; the desk still shows Ben not joined. Scan again and tap Yes → joined.
@@ -82,7 +86,7 @@ To bring a dead player back between steps: press **Returned** on their row, then
 ### D. Change Ben to Telegram
 
 - [ ] **D1.** Press **Ask again** on Ben → it asks "Cancel Ben Test's Portal link? They will need to scan a new one." Confirm → the Android page says "You're signed out. See HQ for a new link."
-- [ ] **D2.** On Ben's desk page show the **Telegram** join link, scan it with the Android and tap Start → the throwaway bot welcomes Ben; the Account column shows the Telegram name.
+- [ ] **D2.** On Ben's desk page show the **Telegram** join link (if you see **Show join link**, press it first), scan it with the Android and tap Start → the throwaway bot welcomes Ben; the Account column shows the Telegram name.
 
 ### E. Round 2: Portal iPhone, Telegram Android
 
@@ -96,7 +100,7 @@ Start a Deathmatch with the same settings.
 
 ### F. Round 3: the phones swapped
 
-- [ ] **F1.** Ask again on Ana, then join Ana on the iPhone by the Telegram join link. Ask again on Ben → the Android's Telegram gets the Ask again message; join Ben on the Android by **No Telegram?**.
+- [ ] **F1.** Ask again on Ana, then join Ana on the iPhone by the Telegram join link. Ask again on Ben → the Android's Telegram gets the Ask again message; join Ben on the Android by **No Telegram?**. On each desk page, if you see **Show join link**, press it first.
 - [ ] **F2.** Start a Deathmatch. The Android (Portal) scans the iPhone (Telegram), then after bringing Ana back the iPhone scans the Android → both Kills recorded, as in E1 and E2.
 - [ ] **F3.** End the Round and confirm the result.
 
@@ -104,17 +108,19 @@ Start a Deathmatch with the same settings.
 
 The bot's messages are settled. The words the page adds are drafts, for the **user** to approve. Read each on a phone and write "ok" or the new wording under `## Answer`:
 
-- the joining page: "Is this you?", "Yes, that's me", the "This isn't me" line, "This link no longer works. See HQ."
+- the joining page: "Is this you?", "Yes, that's me", "This isn't me" and its line "Wrong file, then. Show this screen to the GM, 47.", "This link no longer works. See HQ."
+- when joining fails: "Your link didn't get through, 47. Check your signal.", "That didn't get through, 47. Try again." and "You may be in, 47, but this phone missed the reply and is signed out. Ask the GM to show your sign-in link."
+- while waiting: "One moment, 47." and "Reporting your scan, 47. Hold on."
 - every status line in the table under Game screen in [the spec](../spec.md) (those not seen above can be read there)
 - "Connection lost. This may be out of date." and "You're signed out. See HQ for a new link."
-- the code screen, and the new lines in `src/bot/messages.ts` marked for your review: the code that cannot be made yet, and the scan already on the record
+- the code screen, "No connection. Try again." when no code comes, and the new lines in `src/bot/messages.ts`: the code that cannot be made yet (`codeRefusedNoLink`), the scan already on the record (`killOnRecord`), and the bot's "🕶 That didn't go through, 47. Try again." (`tryAgain`)
 - "That scan didn't get through" and "This browser isn't signed in. If they're your Target, take them to HQ."
 - on the panel: **No Telegram?**, **Show sign-in link**, the Ask again question and the whistle reminders
 
 ### H. Put the computer back
 
 - [ ] **H1.** Ctrl+C in both Terminal windows.
-- [ ] **H2.** `mv ~/night-game-real.env .env` (skip it if A2 said "No such file"; then `rm .env`).
+- [ ] **H2.** `mv ~/night-game-real.env .env` (if A2 found no settings to save, `rm .env` instead).
 - [ ] **H3.** In @BotFather, `/deletebot` for the throwaway bot, if nobody needs it again.
 
 ### What plain HTTP can and cannot show

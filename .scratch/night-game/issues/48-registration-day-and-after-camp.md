@@ -77,6 +77,7 @@ Left for the human: steps 1-9 above (consent, import, deploy, phone checks, test
 
 2026-12-29: the steps above change as follows, for the Portal and after the deploy review. Where they differ, follow this comment.
 
+- **Do step 3 before step 2**: the CSV is imported on the admin panel, which must be deployed first.
 - **Step 7, "No phone or Telegram"** is now two cases. A phone with a browser but no Telegram: take the photo, press **No Telegram?** on the desk page, and they join on the Portal ([the runbook's Portal section](40-cloud-run-deploy.md#portal)); check "Joined on the Portal". No phone at all: take the photo anyway, as before.
 - **Step 9** now deletes the **whole database**, because the results hold names too. That includes `portalMessages`. It also stops the service and deletes the logs, and clears the photos kept in the GMs' browsers. Follow the runbook's After camp section from top to bottom. If you delete collections instead, check that both `photos` and `portalMessages` are empty.
 - **Step 1**: ask the organisers about the Portal too. It shows a photo on a web page, where saving cannot be blocked.

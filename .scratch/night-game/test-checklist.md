@@ -2,7 +2,7 @@
 
 The checklist for [Rehearsal plan](issues/17-rehearsal-plan.md), in the order to run it. Each line is: do this → expect this. The rules behind each line are in the tickets on the [map](map.md).
 
-Needs: 3 Telegram accounts (A, B, C), one of them on an Android phone, and the admin panel and TV board open; a CSV of sign-ups (a few names including A's, B's and C's, plus one duplicate and one empty row); a phone with the admin panel open on the Registration desk page. Use the test accounts' own photos. For section 6: one iPhone and one Android, each with a browser.
+Needs: 4 Telegram accounts (A, B, C, and D, the "new account" that joins in the middle of a Round), one of them on an Android phone, and the admin panel and TV board open; a CSV of sign-ups (a few names including A's, B's, C's and D's, plus one duplicate and one empty row); a phone with the admin panel open on the Registration desk page. Use the test accounts' own photos. For section 6: one iPhone and one Android, each with a browser.
 
 ## 1. Android phone (do first)
 
@@ -58,12 +58,12 @@ Start a Deathmatch with A, B and C.
 
 ## 4. Battle Royale Round
 
-Start a Battle Royale with two Zones and one arena. The Roster should carry over; Kills should not.
+Start a Battle Royale with two Zones and one arena, at least three players on the Roster, and 2 as the living count that starts the Final arena. The Roster should carry over; Kills should not.
 
 - [ ] Round starts → each player gets one Target; the board shows the Zones.
 - [ ] One Rotation before a Zone closes → warning sent. On the closing Rotation → Zone shown closed.
 - [ ] A scans their Target → Target is dead for good, no Returned button.
-- [ ] A new account claims an entry mid-Round → told they are in from the next Round.
+- [ ] The account removed in line 55 claims an entry mid-Round → told they are in from the next Round.
 - [ ] Safe period starts → nobody has a Target, scans refused.
 - [ ] Final arena starts → no Targets; a GM records deaths; no Kills are counted.
 - [ ] GM confirms the winner → Round ends with the last player alive as winner.
@@ -74,7 +74,7 @@ On the deployed service, not localhost.
 
 - [ ] Send Start to the bot after it has sat idle → reply within a few seconds.
 - [ ] Start a Round and touch nothing for three Rotations → all three fire on time.
-- [ ] Redeploy mid-Round → the next Rotation fires at the original time, no missed or doubled Target messages, the board reconnects by itself, all Kills still there.
+- [ ] With test accounts only, never with real players: redeploy mid-Round → the next Rotation fires at the original time, no missed or doubled Target messages, the board reconnects by itself, all Kills still there.
 - [ ] Check the instance count during a Round → always exactly one.
 - [ ] Send 50 Target messages with photos in one burst (a test script is fine) → photos go by `file_id`; all arrive within a few seconds.
 - [ ] Open the admin panel on the HQ laptop → the passcode works on the real URL.
@@ -89,8 +89,8 @@ On the deployed service, not localhost.
 
 On localhost, with one iPhone and one Android. The steps in full are in [the two-phone check](../web-portal/issues/08-two-phone-check.md). Two entries, Ana and Ben, each with a photo.
 
-- [ ] Ana's desk page: No Telegram? → another QR code; scan it with the iPhone's camera app → "Is this you?" with Ana's name and photo; Yes, that's me → the game screen with the welcome message; the desk page says "Joined on the Portal"; the Roster's Account column says "Portal".
-- [ ] Ben's desk page: No Telegram?, scanned with the Android; This isn't me → told to show the screen to the GM, and the desk page still shows Ben not joined. Scan again, Yes, that's me → joined.
+- [ ] Ana's desk page (if you see Show join link, press it first): No Telegram? → another QR code; scan it with the iPhone's camera app → "Is this you?" with Ana's name and photo; Yes, that's me → the game screen with the welcome message; the desk page says "Joined on the Portal"; the Roster's Account column says "Portal".
+- [ ] Ben's desk page (if you see Show join link, press it first): No Telegram?, scanned with the Android; This isn't me → told to show the screen to the GM, and the desk page still shows Ben not joined. Scan again, Yes, that's me → joined.
 - [ ] Ana's desk page: Show sign-in link, scanned with the iPhone → straight to the game screen, no question; the Roster still has one Ana.
 - [ ] Portal to Portal, iPhone scans: start a Deathmatch; Ben taps Show my code on the Android; scan it with the iPhone's camera app → it opens in the browser Ana joined in, still signed in, and the Kill is recorded with no further tap; the Android says "Down: report to HQ".
 - [ ] Portal to Portal, Android scans: bring Ben back; the Android's camera app scans Ana's code → it opens in the browser Ben joined in, still signed in, and the Kill is recorded.
@@ -100,6 +100,6 @@ On localhost, with one iPhone and one Android. The steps in full are in [the two
 - [ ] Lock both phones for 10 minutes, then go back to the page → within a few seconds the present Target and the missed messages show; one more scan works, still signed in.
 - [ ] Stop the service → both pages keep the last view and say "Connection lost. This may be out of date." Start it → the note goes by itself, and both are still signed in.
 - [ ] Ask again on Ben → the panel asks "Cancel Ben's Portal link? They will need to scan a new one."; confirm → the Android's page says "You're signed out. See HQ for a new link."
-- [ ] Join Ben on Telegram on the Android and start a new Round. Portal to Telegram: the iPhone scans Ben's code → the Kill shows on the page, and Ben gets the death message in Telegram.
+- [ ] Join Ben on Telegram on the Android (on the desk page, if you see Show join link, press it first) and start a new Round. Portal to Telegram: the iPhone scans Ben's code → the Kill shows on the page, and Ben gets the death message in Telegram.
 - [ ] Telegram to Portal: bring Ben back; the Android scans Ana's code → Telegram opens; Start → the Kill arrives in Telegram; the iPhone says "Down: report to HQ".
 - [ ] Bring Ana back. Scan Ben's code with a phone that is not signed in → "This browser isn't signed in. If they're your Target, take them to HQ." with Open in Telegram; no death on the panel.

@@ -169,7 +169,9 @@ gcloud run services update night-game --region us-west1 --min 0
 # Back to one always-on instance before a test run or the night
 gcloud run services update night-game --region us-west1 --min 1
 
-# Burst test (line 79 of the checklist): from a laptop, in your own folder. Test accounts' chat IDs; only sends, so it does not steal the webhook.
+# Burst test (line 79 of the checklist): from a laptop, in your own folder. Only sends, so it does not steal the webhook.
+# The chat IDs: Firestore console, players collection, the ID of each test account's document (its telegramName says whose it is).
+# Check each one: a wrong one sends the messages to a real player.
 # The empty FIRESTORE_EMULATOR_HOST= is needed: .env usually points at the practice database, and this turns that off.
 FIRESTORE_EMULATOR_HOST= BURST_CHAT_IDS=111111,222222 node --env-file=.env scripts/burst.ts
 ```
@@ -177,7 +179,7 @@ FIRESTORE_EMULATOR_HOST= BURST_CHAT_IDS=111111,222222 node --env-file=.env scrip
 ### Operator notes
 
 - Do not run a localhost copy against the real bot token on the night or during a deployed test: polling takes the bot away from the deployed service until the next deploy or restart re-registers the webhook. After any local run with the real token, restart or redeploy the Cloud Run service (`gcloud run services update night-game --region us-west1 --update-env-vars RESTART=$(date +%s)` rolls a new revision).
-- **Do not redeploy during a Round**, and do not run any command that makes a new revision: a deploy, step 7, the `RESTART` command above, or a rollback. Two copies overlap for a while, and players can miss a Target. Wait for Confirm result. The one exception is a service that is already broken. `--min` and `--max` make no new revision, but never set `--min 0` during a Round.
+- **Do not redeploy during a Round**, and do not run any command that makes a new revision: a deploy, step 7, the `RESTART` command above, or a rollback. Two copies overlap for a while, and players can miss a Target. Wait for Confirm result. The exceptions are a service that is already broken, and the redeploy test on line 77 of the checklist, with test accounts only. `--min` and `--max` make no new revision, but never set `--min 0` during a Round.
 - Check the instance count is one before and during a Round (console: Cloud Run, night-game, Metrics, Instance count). Google can briefly run a second one, for example around a deploy, during maintenance or when many requests come at once. It should go away by itself, usually within 15 minutes. If it stays, check that the maximum is 1.
 - **A wrong bot token or webhook secret does not stop the service**: it starts, and the panel and board look healthy. After every deploy or changed secret, send `/start` to the bot from an account that is not on the Roster, and read the logs (the last command of step 7, or console: Cloud Run, night-game, Logs):
 
@@ -206,7 +208,7 @@ Fix pass (webhook): grammY rethrows handler errors in webhook mode (`bot.catch` 
 
 2026-12-08: scope change from [48](48-registration-day-and-after-camp.md): deploy before registration day (day 1), maximum one instance, may scale to zero until the night; 48 appends the registration-day and after-camp (photo deletion) steps to the runbook here. [42](42-test-checklist-namelist-and-photos.md) changes section 5 (burst of Target photos by `file_id`, desk page over mobile data) and shifts line numbers; [47](47-target-photos-and-kill-split.md) touches `scripts/burst.ts`.
 
-2026-12-08: checklist line numbers after [42](42-test-checklist-namelist-and-photos.md): 63 → 72, 64 → 73, 65 → 74, 66 → 75, 67 → 76 (now a burst of Target photos sent by `file_id`), 68 → 77. New line 78: the desk page takes and saves a photo on a phone over mobile data.
+2026-12-08: checklist line numbers after [42](42-test-checklist-namelist-and-photos.md): 63 → 72, 64 → 73, 65 → 74, 66 → 75, 67 → 76 (now a burst of Target photos sent by `file_id`), 68 → 77. New line 78: the desk page takes and saves a photo on a phone over mobile data. (2026-12-29, the lines have moved again. From the numbers in this ticket's body: 63 → 75, 64 → 76, 65 → 77, 66 → 78, 67 → 79, 68 → 80; the desk page is line 81.)
 
 2026-12-08: runbook additions from [48](48-registration-day-and-after-camp.md). Written by a coding agent that ran none of them and ran no `gcloud` command at all: every command below is unverified, including whether its flags exist in your installed `gcloud` version (`gcloud components update` first, and `gcloud <command> --help` if one is refused). The console route next to each is the fallback.
 
@@ -248,6 +250,15 @@ The entry ID is the last part of `#desk/<entryId>` when that entry is open on th
 ### After camp (within one week of the night)
 
 Deletes the campers' photos, names, Telegram accounts, Portal messages and personal links, and the results. Telegram's own copies in players' chats cannot be deleted (spec, Photos and privacy). Do it after the last Round is confirmed and nothing more from the database is wanted. Write down any results you want to keep first, by hand from the panel. Then do the steps in order.
+
+First, in the Terminal window you will use:
+
+```sh
+setopt interactivecomments             # on a Mac: accepts the # notes below
+gcloud config get-value project
+```
+
+Must print the game's project. If anything else uses that project, stop and ask.
 
 **1. Close the pages and stop the service.** Close every panel, board and Portal page. Then delete the service: a running copy still holds the names in memory. It can be deployed again from this runbook.
 
@@ -330,19 +341,21 @@ For players without Telegram. The rules are in [the Portal spec](../../web-porta
 **1. Joining a camper without Telegram**
 
 1. On the Registration desk page find their entry and take their photo, as for anyone.
-2. Press **No Telegram?**. Another QR code shows. (**Back to the Telegram link** goes back.)
+2. If you see **Show join link**, press it first. Then press **No Telegram?**. Another QR code shows. (**Back to the Telegram link** goes back.)
 3. They scan it with the **phone's own camera app** and tap the link. Not another QR app, and not a private window: later scans must open in the same browser.
-4. Their phone asks "Is this you?" with their name and photo. They tap **Yes, that's me**. If they tap **This isn't me**, find the right entry and start again.
+4. Their phone asks "Is this you?" with their name and photo. They tap **Yes, that's me**. If they tap **This isn't me**, find the right entry and start again. If the phone says "You may be in, 47, but this phone missed the reply and is signed out. Ask the GM to show your sign-in link.", press **Show sign-in link** on the desk page and have them scan that.
 5. The desk page says "Joined on the Portal".
 6. Tell them: keep this page open, and look at it at every Rotation. The phone will not buzz.
 
-The QR code is a key: whoever scans it plays as that camper. Show it only to them, and do not photograph or send it.
+The QR code is a key: whoever scans it plays as that camper. Show it only to them, and do not photograph or send it. It works for joining only once: when they have joined, it is replaced, and any other phone that opened it is signed out.
 
-They lost the page, or changed phone: open their entry on the desk page and press **Show sign-in link**. They scan it the same way and are back as the same player, with the same Kills.
+They lost the page, or changed phone: open their entry on the desk page and press **Show sign-in link**. They scan it the same way and are back as the same player, with the same Kills. The QR code they joined with never signs them back in.
 
 **2. Changing between Telegram and the Portal**
 
-Between Rounds: press **Ask again** on the player's row, then show them the other QR code on the desk page. In the middle of a Round it also works, but they lose their place, come back as a late joiner, and start from zero Kills.
+Between Rounds: press **Ask again** on the player's row, then open their entry on the desk page and show them the other QR code. If you see **Show join link**, press it first. For the Portal, then press **No Telegram?**.
+
+In the middle of a Round it also works, but they lose their place, come back as a late joiner, and start from zero Kills. In Battle Royale they are out until the next Round.
 
 **3. Whistle**
 
@@ -377,5 +390,5 @@ Phones that ticket 08 finds cannot scan (write them here): _____________________
 
 **6. Rollback**, not during a Round unless play is already broken:
 
-- Console: Cloud Run, night-game, Revisions, Manage traffic, send all traffic to the previous revision. (Or `gcloud run services update-traffic night-game --region us-west1 --to-revisions=REVISION=100`, with a name from `gcloud run revisions list --service night-game --region us-west1`.)
+- Console: Cloud Run, night-game, Revision history tab, Manage traffic, send all traffic to the previous revision. (Or `gcloud run services update-traffic night-game --region us-west1 --to-revisions=REVISION=100`, with a name from `gcloud run revisions list --service night-game --region us-west1`.)
 - The Portal page is gone until the fix is deployed. After deploying the fix, run `gcloud run services update-traffic night-game --region us-west1 --to-latest`, or the old revision may go on serving.

@@ -1,6 +1,6 @@
 # Decisions for you
 
-From the review of 2026-12-29 (14 reviewers over the whole game, before the Portal). Clear bugs are being fixed in tickets 53 to 56. What is here needs you, most important first. "If you do nothing" is what happens today.
+From the review of 2026-12-29 (14 reviewers over the whole game, before the Portal). The clear bugs are fixed (tickets 53 to 56). What is here needs you, most important first. "If you do nothing" is what happens today.
 
 ## Decide
 
@@ -55,7 +55,7 @@ If you do nothing: everyone is listed.
 
 ## Test on real phones
 
-None of the 54 lines in [test-checklist.md](test-checklist.md) are ticked. In this order:
+None of the 72 lines in [test-checklist.md](test-checklist.md) are ticked. In this order:
 
 1. **An Android phone scans a code from a second account.** The game rests on this and it has never been tried. If it fails, Kills go through HQ entry.
 2. **Lock screen**: does a Target's name or photo show in the notification?
@@ -63,7 +63,7 @@ None of the 54 lines in [test-checklist.md](test-checklist.md) are ticked. In th
 
 ## Know, no decision needed
 
-- **Do not redeploy during a Round** until ticket 53 is in.
+- **Do not redeploy during a Round.**
 - **After camp, delete the whole database.** Deleting only photos, names and players leaves names in the Deathmatch results.
 - **Cost** is a few cents for the night, slightly over the free tier.
 - **Left as they are**, all rare: one person spamming the bot can slow everyone's messages for some seconds; a restart at the wrong moment can leave one Hitman on a dead Target until the next Rotation; a Hitman waiting at HQ after Jail can still score with a code shown before they died.
