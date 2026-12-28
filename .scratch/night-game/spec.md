@@ -1,6 +1,6 @@
 # Night Game system spec
 
-Status: draft, built from the 17 resolved decisions in [map.md](map.md), amended by the Namelist and registration photo decisions ([ADR 0003](../../docs/adr/0003-roster-from-namelist-with-registration-photo.md), [ADR 0004](../../docs/adr/0004-photos-stored-in-firestore.md)). Vocabulary is in [GLOSSARY.md](../../GLOSSARY.md); the ring-repair, Namelist and photo-storage decisions are in [docs/adr/](../../docs/adr/).
+Status: draft, built from the 17 resolved decisions in [map.md](map.md), amended by the Namelist and registration photo decisions ([ADR 0003](../../docs/adr/0003-roster-from-namelist-with-registration-photo.md), [ADR 0004](../../docs/adr/0004-photos-stored-in-firestore.md)). Players without Telegram play on the Portal, specified in [its own spec](../web-portal/spec.md) ([ADR 0007](../../docs/adr/0007-portal-players-share-the-ring.md)), which amends this one once built. Vocabulary is in [GLOSSARY.md](../../GLOSSARY.md); the ring-repair, Namelist and photo-storage decisions are in [docs/adr/](../../docs/adr/).
 
 How the sections group, and the names cross-references use:
 
