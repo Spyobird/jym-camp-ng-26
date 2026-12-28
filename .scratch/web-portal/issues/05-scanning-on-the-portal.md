@@ -1,7 +1,7 @@
 # Scanning on the Portal
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 04
 
 ## Goal
@@ -62,19 +62,29 @@ In [spec.md](../spec.md):
 
 **Test stand-in first** (`src/web/app.test.ts`): the in-memory `rounds.runCommand` ignores the code token, does not keep codes, and drops a refusal's messages. The real store does all three (`src/store/rounds.ts`). Bring it in line: keep each outcome's `code` by token, put the token's code in `game.code`, and push a refusal's messages to `outbound`. Without this the tests below pass whatever the route does.
 
-- [ ] Engine test (`src/engine/scan.test.ts`): a Portal Hitman's scan records the Kill, uses the code and gives the scanner's messages `chatId: null`.
-- [ ] Route test: a Portal Hitman scans a live code → 200 with the Kill line and the inherited Target's line; the owner's death message is in `outbound`; the Kill count is 1.
-- [ ] Route test: the same post again → 200 with only the "already on the record" line, nothing new in `outbound`, and the Kill count still 1.
-- [ ] Route test: a bystander gets only their own line, never the owner's; an unknown and a malformed token get "That code is dead"; `{}` and `{ token: 42 }` are a 400.
-- [ ] Route test: no cookie, and a cookie whose key was cleared → 401 with `botUsername`, the code still live, nothing in `outbound`; `botUsername` is `null` when the bot's is not known.
-- [ ] Manual, Chrome device mode with in-memory stand-ins:
+- [x] Engine test (`src/engine/scan.test.ts`): a Portal Hitman's scan records the Kill, uses the code and gives the scanner's messages `chatId: null`.
+- [x] Route test: a Portal Hitman scans a live code → 200 with the Kill line and the inherited Target's line; the owner's death message is in `outbound`; the Kill count is 1.
+- [x] Route test: the same post again → 200 with only the "already on the record" line, nothing new in `outbound`, and the Kill count still 1.
+- [x] Route test: a bystander gets only their own line, never the owner's; an unknown and a malformed token get "That code is dead"; `{}` and `{ token: 42 }` are a 400.
+- [x] Route test: no cookie, and a cookie whose key was cleared → 401 with `botUsername`, the code still live, nothing in `outbound`; `botUsername` is `null` when the bot's is not known.
+- [x] Manual, Chrome device mode with in-memory stand-ins:
   - opening `/play#scan=<token>` signed in records the Kill with no tap, and the token leaves the address bar once the answer comes; a reload does not scan again;
   - with `/play` already open, changing only the fragment to `#scan=<token>` scans too;
   - with the network off, "That scan didn't get through", the token still in the address bar, and no retry by itself; with it back on, Try again records it;
   - with the answer held back past 10 seconds after the Kill was recorded, Try again shows "already on the record" and the count goes up once;
   - in a private window, the not-signed-in screen with Open in Telegram linking to the same token, and it does not turn into "You're signed out".
-- [ ] CHANGELOG line under Unreleased, Added.
-- [ ] Existing tests still pass (`npm run build` and `npm test`).
+- [x] CHANGELOG line under Unreleased, Added.
+- [x] Existing tests still pass (`npm run build` and `npm test`).
 
 Whether a real phone's camera app opens the signed-in browser is in [Two-phone check](08-two-phone-check.md).
 
+## Comments
+
+- 2026-12-29, built:
+  - `src/web/app.ts`: `POST /api/play/scan`, and `botUsername` in the session check's 401.
+  - `web/play.tsx`, `web/style.css`: the scan is posted on load and on `hashchange`; its result is at the top of the page, which scrolls up to it. A sign-in that is answered late no longer clears a scan opened since from the address bar, nor the other way round.
+  - `src/web/app.test.ts`: the stand-in keeps codes and sends a refusal's messages. The engine test asked for was already there, from ticket 01 (`src/engine/scan.test.ts`, "a Portal scanner and a Portal owner").
+  - Leftovers from the review of ticket 04: a route test for a code whose Hitman is on the Portal, which fails without `publicBaseUrl` in `src/web/app.ts`; the open code is a native `<dialog>` (focus stays inside, Escape closes it), ignores taps in its first 500 ms, and shows "Connection lost" under the code while polls fail.
+  - Browser checks: headless Chrome at 360 x 560, driven by a script, against `createApp` with an in-memory game. The private window was a separate browser context. Not checked on a real phone (ticket 08).
+  - After a review: while a first scan is being posted, the page shows only "Reporting your scan, 47. Hold on.", so "You're signed out" does not show first and no code opens over the result. A scan that is answered 200 drops a personal link that never got through, since the browser is signed in, and polling starts. Before iOS 16 there is no `AbortSignal.timeout`: the page works, but a request there ends at the browser's own limit, not after 10 seconds.
+  - Drafts for the user to review: the page's lines in the table above, "Reporting your scan, 47. Hold on.", "Close" on a scan's result, and "Connection lost" under the code.

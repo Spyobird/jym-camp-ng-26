@@ -6,6 +6,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- Scanning on the Portal: a Portal Hitman's scan records the Kill as the page opens, with Try again when it does not get through and Open in Telegram when the browser is not signed in (web-portal ticket 05).
 - Show my code on the Portal, full screen for 2 minutes; every code now carries the link that suits its Hitman, the bot's or the Portal's (web-portal ticket 04).
 - Game screen on the Portal: status, countdown, Target with photo, Kills and the bot's messages, updated every 3 seconds (web-portal ticket 03).
 - Joining on the Portal: a personal link shown as a QR code at the registration desk, which joins a player without Telegram and signs them back in (web-portal ticket 02).

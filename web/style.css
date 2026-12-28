@@ -651,17 +651,20 @@ body.play {
   font-size: inherit;
 }
 
-.play button {
+.play button,
+.play a.yes {
   font: inherit;
   padding: 0.9rem;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: transparent;
   color: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 
-.play button.yes {
+.play button.yes,
+.play a.yes {
   border-color: var(--gold);
   background: var(--gold);
   color: var(--bg);
@@ -670,6 +673,20 @@ body.play {
 
 .play button:disabled {
   opacity: 0.5;
+}
+
+/* What a scan led to, over everything else on the page. */
+.scanned {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+}
+
+.scanned p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The game screen: sizes keep the Target and room for a button under the Kills above the fold on a small phone. */
@@ -740,9 +757,15 @@ body.play {
   --muted: #6b6b70;
   position: fixed;
   inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 1rem;
+  padding: 0 0 1rem;
   background: #fff;
   color: var(--ink);
 }

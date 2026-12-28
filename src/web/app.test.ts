@@ -8,23 +8,28 @@ import type { Entry, Namelist } from '../store/namelist.ts';
 import type { Photo, Photos } from '../store/photos.ts';
 import type { Account, Player, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
-import type { Game, Round } from '../engine/round.ts';
+import type { Code, Game, Round } from '../engine/round.ts';
 import type { Outbound } from '../bot/sendQueue.ts';
 import { playerView } from '../engine/playerView.ts';
+import { showMyCode } from '../engine/code.ts';
 import { targetOf } from '../engine/ring.ts';
 import { qrPng } from '../bot/qr.ts';
 
 // No Firestore needed for these routes; the Roster comes from a stand-in.
 const roster = [{ id: '42', name: 'Ana L' }];
 // In-memory stand-in for the Round store: an outcome's writes are merged one level deep (participants two); a null death is deleted;
-// a player write of onRoster false takes them off the Roster; Namelist writes are merged into the entries.
+// a player write of onRoster false takes them off the Roster; Namelist writes are merged into the entries;
+// codes are kept by token, and a refusal's messages go out too.
 let game: Game = { participants: {}, roster: [{ ...roster[0], chatId: 42 }] };
 const outbound: Outbound[] = [];
+const codes: Record<string, Code> = {};
 const rounds: Rounds = {
   current: async () => game,
-  runCommand: async (command) => {
-    const outcome = command(game);
+  runCommand: async (command, codeToken) => {
+    const outcome = command({ ...game, code: codeToken ? codes[codeToken] : undefined });
+    outbound.push(...(outcome.messages ?? []));
     if ('refusal' in outcome) return outcome;
+    if (outcome.code) codes[outcome.code.token] = outcome.code;
     for (const [id, e] of Object.entries(outcome.namelist ?? {})) entries[id] = { ...entries[id], ...e };
     game = {
       ...game,
@@ -36,7 +41,6 @@ const rounds: Rounds = {
       ) as Game['participants'],
       deaths: Object.fromEntries(Object.entries({ ...game.deaths, ...outcome.deaths }).filter(([, d]) => d)) as Game['deaths'],
     };
-    outbound.push(...outcome.messages);
     return outcome;
   },
 };
@@ -521,7 +525,7 @@ it('Battle Royale from the panel: refused with the reason on a bad setting, star
 const KEY = 'k'.repeat(22);
 const ALREADY = "🕶 Someone already holds that file. See HQ and they'll sort it out.";
 const DEAD_LINK = { error: 'This link no longer works. See HQ.' };
-const SIGNED_OUT = { error: "You're signed out. See HQ for a new link." };
+const SIGNED_OUT = { error: "You're signed out. See HQ for a new link.", botUsername: 'night_game_bot' };
 function portalEntry(over: Partial<Entry> = {}) {
   for (const store of [entries, accounts, stored]) for (const id of Object.keys(store)) delete store[id];
   entries.w1 = { ...newEntry('Wes P'), portalKey: KEY, ...over };
@@ -608,7 +612,7 @@ it('sign-in: a wrong key, an entry with no key, an unknown entry and a malformed
 it('a body over 1 KB is a 413 on every Portal route, before the session check', async () => {
   portalEntry();
   const raw = JSON.stringify({ entryId: 'w1', key: KEY, more: 'x'.repeat(1024) });
-  for (const path of ['sign-in', 'join', 'code']) {
+  for (const path of ['sign-in', 'join', 'code', 'scan']) {
     expect(await play(path, { raw })).toMatchObject({ status: 413, body: { error: expect.any(String) } });
     expect((await play(path, { raw, headers: { 'content-length': String(raw.length) } })).status).toBe(413);
   }
@@ -728,6 +732,14 @@ it('code: the caption, the QR code of the link and its end, 2 minutes after the 
   expect(Buffer.from(body.qr.split(',')[1], 'base64')).toEqual(qrPng(outbound[0].qr!));
 });
 
+it("code: the Portal's link when the Hitman is on the Portal", async () => {
+  await wesInPlay();
+  game = { ...game, roster: game.roster.map((p) => (p.id === '7' ? { ...p, chatId: null } : p)) };
+  outbound.length = 0;
+  expect((await play('code', { cookie: COOKIE, body: {} })).body).toHaveProperty('qr');
+  expect(outbound[0].qr).toMatch(/^https:\/\/game\.example\/play#scan=[\w-]{22}$/);
+});
+
 it('code: a refusal is a 200 with its text, empty when not joined; no session is a 401 and runs no command', async () => {
   await wesInPlay();
   outbound.length = 0;
@@ -749,6 +761,59 @@ it('code: a refusal is a 200 with its text, empty when not joined; no session is
   expect(await code(COOKIE)).toEqual([401, SIGNED_OUT]);
   expect(run).not.toHaveBeenCalled();
   run.mockRestore();
+  expect(outbound).toEqual([]);
+});
+
+// Mints owner's code in the game of wesInPlay, for whoever hunts them, and empties outbound.
+async function codeOf(owner: string) {
+  const token = owner.repeat(22);
+  await rounds.runCommand((g) => showMyCode(g, owner, token, Date.now(), 'night_game_bot', 'https://game.example'));
+  outbound.length = 0;
+  return token;
+}
+const scanned = async (body: unknown, cookie: string | undefined = COOKIE) => {
+  const answer = await play('scan', { cookie, body });
+  return [answer.status, answer.body];
+};
+const DEAD_CODE = '❌ That code is dead. Have your target show a fresh one.';
+
+it('scan: the Kill and the inherited Target for the scanner, the death for the owner; the same scan again is on the record and counts once', async () => {
+  await wesInPlay();
+  const token = await codeOf('8');
+  expect(await scanned({ token })).toEqual([200, { messages: ["✅ Zoe Q is down. Well done, 47. That's 1.", '🎯 New Target\nSarah T'] }]);
+  expect(outbound.filter((m) => m.playerId === 'web-w1').map((m) => m.chatId)).toEqual([null, null]);
+  expect(outbound.filter((m) => m.playerId !== 'web-w1')).toEqual([expect.objectContaining({ playerId: '8', chatId: 8, text: expect.stringContaining("You're down, 47.") })]);
+  expect(game.participants['web-w1'].kills).toBe(1);
+
+  outbound.length = 0;
+  expect(await scanned({ token })).toEqual([200, { messages: ['✅ That one is already on the record, 47.'] }]);
+  expect(outbound.filter((m) => m.playerId !== 'web-w1')).toEqual([]);
+  expect(game.participants['web-w1'].kills).toBe(1);
+});
+
+it("scan: a bystander gets only their own line, a player's own code both; an unknown or malformed token is dead; no token is a 400", async () => {
+  await wesInPlay();
+  expect(await scanned({ token: await codeOf('7') })).toEqual([200, { messages: [expect.stringMatching(/^❌ No Kill\. Sarah T is a non-target\./)] }]);
+  expect(outbound.map((m) => m.playerId)).toEqual(['web-w1', '7']);
+  expect(await scanned({ token: await codeOf('web-w1') })).toEqual([200, { messages: outbound.map((m) => m.text) }]);
+  expect(outbound).toHaveLength(2);
+  for (const token of ['x'.repeat(22), 'no/such', '']) expect(await scanned({ token })).toEqual([200, { messages: [DEAD_CODE] }]);
+  const run = vi.spyOn(rounds, 'runCommand');
+  for (const body of [{}, { token: 42 }, null]) expect(await scanned(body)).toEqual([400, { error: expect.any(String) }]);
+  expect(run).not.toHaveBeenCalled();
+  run.mockRestore();
+});
+
+it("scan: no session is a 401 with the bot's username, null when not known, and records nothing", async () => {
+  await wesInPlay();
+  const token = await codeOf('8');
+  expect(await scanned({ token }, '')).toEqual([401, SIGNED_OUT]);
+  entries.w1 = { ...entries.w1, portalKey: null };
+  expect(await scanned({ token })).toEqual([401, SIGNED_OUT]);
+  botUsername = undefined;
+  expect(await scanned({ token })).toEqual([401, { ...SIGNED_OUT, botUsername: null }]);
+  botUsername = 'night_game_bot';
+  expect(codes[token].state).toBe('live');
   expect(outbound).toEqual([]);
 });
 

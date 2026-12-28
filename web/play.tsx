@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hhmm, mmss, timeLeft } from './countdown.ts';
 import { CODE_LIFETIME_MS } from '../src/engine/scan.ts';
@@ -7,24 +7,37 @@ import type { PlayerView } from '../src/engine/playerView.ts';
 const POLL_MS = 3000;
 const POST_MS = 10_000;
 const NEW_MS = 60_000; // how long a message stays highlighted
+const DOUBLE_TAP_MS = 500;
 
 type Code = { caption: string; qr: string; expiresAt: number };
+// A scan's answer: the texts to show, or not signed in, or neither (failed: with Try again).
+type Scanned = { messages: string[] } | { token: string; botUsername: string | null } | { token: string; failed: true };
 type Player = { joined: false; entryId: string; name: string; photoAt: number | null };
 // What the page shows: a line of text (retry: with Try again), the signed-in player not yet joined, or the game.
 // offset: server time minus this phone's time.
 type Screen = { text: string; retry?: boolean } | { player: Player } | { view: PlayerView; offset: number };
 
-// The personal link in the address bar, "<entryId>.<key>".
+// The personal link in the address bar, "<entryId>.<key>", and a scanned code's token.
 const JOIN = '#join=';
-const linkInAddress = () => (location.hash.startsWith(JOIN) ? location.hash.slice(JOIN.length) : undefined);
+const SCAN = '#scan=';
+const inAddress = (prefix: string) => (location.hash.startsWith(prefix) ? location.hash.slice(prefix.length) : undefined);
+const linkInAddress = () => inAddress(JOIN);
+const scanInAddress = () => {
+  const token = inAddress(SCAN);
+  return token === undefined ? undefined : { token };
+};
+// Once the server has answered it. One opened since stays.
+const clearAddress = (hash: string) => {
+  if (location.hash === hash) history.replaceState(null, '', location.pathname);
+};
 
-// Undefined when there was no answer in time.
+// Undefined when there was no answer in time. AbortSignal.timeout is missing before iOS 16: the browser's own limit then.
 const post = (path: string, body = {}) =>
   fetch(`/api/play/${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(POST_MS),
+    signal: AbortSignal.timeout?.(POST_MS),
   }).catch(() => undefined);
 
 // A 401 or 409 carries the text to show; anything else is no answer.
@@ -38,11 +51,18 @@ function Play() {
   const [refused, setRefused] = useState(false); // the link was refused: no polling, which would replace the reason
   const [screen, setScreen] = useState<Screen>();
   const [lost, setLost] = useState(false); // the last poll failed: the last view stays, counting down
+  const [sending, setSending] = useState(scanInAddress); // the scan being posted; each new object is one post
+  const [scanned, setScanned] = useState<Scanned>();
+  const pollNow = useRef(() => {});
 
-  // A second link opened in the same tab does not reload the page.
+  // A second link or a scan opened in the same tab does not reload the page. Either replaces the last scan.
   useEffect(() => {
     const follow = () => {
-      if (linkInAddress() === undefined) return;
+      const scan = scanInAddress();
+      if (!scan && linkInAddress() === undefined) return;
+      setScanned(undefined);
+      setSending(scan);
+      if (scan) return;
       setLink(linkInAddress());
       setAttempt((n) => n + 1);
     };
@@ -62,7 +82,7 @@ function Play() {
       const refusal = await refusalOf(res);
       if (stale) return;
       if (!res?.ok && !refusal) return setScreen({ text: "Your link didn't get through, 47. Check your signal.", retry: true });
-      history.replaceState(null, '', location.pathname);
+      clearAddress(JOIN + link);
       setLink(undefined);
       if (!refusal) return;
       setRefused(true);
@@ -72,6 +92,30 @@ function Play() {
       stale = true;
     };
   }, [link, attempt]);
+
+  // Reports a scan at once. Never by itself again: only Try again does.
+  useEffect(() => {
+    if (!sending) return;
+    let stale = false;
+    const { token } = sending;
+    post('scan', { token }).then(async (res) => {
+      const answer = res?.ok || res?.status === 401 ? await res.json().catch(() => undefined) : undefined;
+      if (stale) return;
+      setSending(undefined);
+      scrollTo(0, 0);
+      if (res?.status === 401) setScanned({ token, botUsername: answer?.botUsername ?? null });
+      else if (answer) setScanned({ messages: answer.messages });
+      else return setScanned({ token, failed: true });
+      clearAddress(SCAN + token);
+      if (!res?.ok) return;
+      setLink(undefined); // signed in after all, whatever became of a link
+      setRefused(false);
+      pollNow.current();
+    });
+    return () => {
+      stale = true;
+    };
+  }, [sending]);
 
   // Polls while the page is visible, and at once when it becomes visible. A hidden page would keep the service awake.
   useEffect(() => {
@@ -86,7 +130,7 @@ function Play() {
     }
     async function load() {
       const mine = run;
-      const res = await fetch('/api/play/state', { signal: AbortSignal.timeout(POLL_MS) }).catch(() => undefined);
+      const res = await fetch('/api/play/state', { signal: AbortSignal.timeout?.(POLL_MS) }).catch(() => undefined);
       const arrived = Date.now();
       const answer: Player | ({ joined: true } & PlayerView) | undefined = res?.ok ? await res.json().catch(() => undefined) : undefined;
       const refusal = await refusalOf(res);
@@ -104,30 +148,64 @@ function Play() {
       timer = setInterval(load, POLL_MS);
     }
     follow();
+    pollNow.current = follow;
     document.addEventListener('visibilitychange', follow);
     document.addEventListener('pointerup', stayAwake); // an iPhone may refuse a lock that no tap asked for
     return () => {
       run++;
       clearInterval(timer);
+      pollNow.current = () => {};
       document.removeEventListener('visibilitychange', follow);
       document.removeEventListener('pointerup', stayAwake);
       lock?.release();
     };
   }, [link, refused]);
 
+  if (sending && !scanned) return <p role="status">Reporting your scan, 47. Hold on.</p>;
+  if (scanned && 'botUsername' in scanned)
+    return (
+      <>
+        <p role="alert">This browser isn't signed in. If they're your Target, take them to HQ.</p>
+        {scanned.botUsername && (
+          <a className="yes" href={`https://t.me/${scanned.botUsername}?start=${encodeURIComponent(scanned.token)}`}>
+            Open in Telegram
+          </a>
+        )}
+      </>
+    );
   return (
     <>
+      {scanned && 'messages' in scanned && (
+        <section className="scanned" role="alert">
+          {scanned.messages.map((text, i) => (
+            <p key={i}>{text}</p>
+          ))}
+          <button type="button" onClick={() => setScanned(undefined)}>
+            Close
+          </button>
+        </section>
+      )}
+      {scanned && 'failed' in scanned && (
+        <section className="scanned" role="alert">
+          <p>That scan didn't get through</p>
+          <button type="button" className="yes" disabled={!!sending} onClick={() => setSending({ token: scanned.token })}>
+            Try again
+          </button>
+          <p>or take them to HQ</p>
+        </section>
+      )}
       {lost && !(screen && 'text' in screen) && (
         <p className="lost" role="status">
           Connection lost. This may be out of date.
         </p>
       )}
-      <Shown screen={screen} tryAgain={() => setAttempt((n) => n + 1)} refuse={(text) => setScreen({ text })} />
+      <Shown screen={screen} lost={lost} scan={scanned ?? sending} tryAgain={() => setAttempt((n) => n + 1)} refuse={(text) => setScreen({ text })} />
     </>
   );
 }
 
-function Shown({ screen, tryAgain, refuse }: { screen?: Screen; tryAgain: () => void; refuse: (text: string) => void }) {
+// scan: the latest scan or its answer, a new object at each step.
+function Shown({ screen, lost, scan, tryAgain, refuse }: { screen?: Screen; lost: boolean; scan?: object; tryAgain: () => void; refuse: (text: string) => void }) {
   if (!screen) return <p role="status">One moment, 47.</p>;
   if ('text' in screen)
     return (
@@ -140,14 +218,16 @@ function Shown({ screen, tryAgain, refuse }: { screen?: Screen; tryAgain: () => 
         )}
       </>
     );
-  if ('view' in screen) return <Game {...screen} refuse={refuse} />;
+  if ('view' in screen) return <Game {...screen} lost={lost} scan={scan} refuse={refuse} />;
   return <IsThisYou key={screen.player.entryId} player={screen.player} refuse={refuse} />;
 }
 
+const openModal = (dialog: HTMLDialogElement | null) => dialog?.showModal(); // one function, so it runs once per dialog
+
 // The game screen (spec, Game screen), top to bottom.
-function Game({ view, offset, refuse }: { view: PlayerView; offset: number; refuse: (text: string) => void }) {
+function Game({ view, offset, lost, scan, refuse }: { view: PlayerView; offset: number; lost: boolean; scan?: object; refuse: (text: string) => void }) {
   const [now, setNow] = useState(Date.now());
-  const [code, setCode] = useState<Code>(); // open, full screen
+  const [code, setCode] = useState<Code & { openedAt: number }>(); // open, full screen
   const [asking, setAsking] = useState(false);
   const [noCode, setNoCode] = useState(''); // why the last tap gave none
   useEffect(() => {
@@ -156,6 +236,7 @@ function Game({ view, offset, refuse }: { view: PlayerView; offset: number; refu
   }, []);
 
   useEffect(() => setNoCode(''), [view.status]); // "Nobody is fair game" is out of date once play goes on
+  useEffect(() => setCode(undefined), [scan]); // so the scan's result is seen
   const codeOver = !!code && (view.dead || timeLeft(code.expiresAt, now, offset) <= 0);
   useEffect(() => {
     if (codeOver) setCode(undefined);
@@ -172,7 +253,7 @@ function Game({ view, offset, refuse }: { view: PlayerView; offset: number; refu
     if (!answer) return setNoCode('No connection. Try again.');
     if ('refusal' in answer) return setNoCode(answer.refusal);
     setNow(Date.now());
-    setCode(answer);
+    setCode({ ...answer, openedAt: Date.now() });
   }
 
   const left = (endsAt: number) => mmss(timeLeft(endsAt, now, offset));
@@ -222,17 +303,26 @@ function Game({ view, offset, refuse }: { view: PlayerView; offset: number; refu
         </button>
       </div>
       {code && !codeOver && (
-        <div className="code" role="dialog" aria-modal="true" aria-label="Your code" onClick={() => setCode(undefined)}>
+        <dialog
+          className="code"
+          aria-label="Your code"
+          ref={openModal}
+          onClose={() => setCode(undefined)}
+          onClick={() => Date.now() - code.openedAt >= DOUBLE_TAP_MS && setCode(undefined)}
+        >
           <img src={code.qr} alt="QR code for your Hitman to scan" />
           <div className="burns">
             <span className="timer">{left(code.expiresAt)}</span>
-            <button type="button" autoFocus>
-              Close
-            </button>
+            <button type="button">Close</button>
           </div>
+          {lost && (
+            <p className="lost" role="status">
+              Connection lost
+            </p>
+          )}
           {messages(view.messages.filter((m) => m.at >= code.expiresAt - CODE_LIFETIME_MS))}
           <p>{code.caption}</p>
-        </div>
+        </dialog>
       )}
     </>
   );
