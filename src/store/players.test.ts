@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { Firestore, Timestamp } from '@google-cloud/firestore';
+import { expect, it, vi } from 'vitest';
+import { Firestore, Timestamp, Transaction } from '@google-cloud/firestore';
 import { decideClaim, playerStore } from './players.ts';
 import type { Player } from './players.ts';
 import { newEntry } from './namelist.ts';
@@ -93,4 +93,21 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a late joiner's claim in a runn
   await db.doc('config/current').set({ currentRoundId: 'r1' });
   expect(await playerStore(db).claim(account('1'), 'e1')).toMatchObject({ result: 'joined', reply: expect.stringContaining('next Rotation') });
   expect((await db.doc('rounds/r1/participants/1').get()).data()).toMatchObject({ state: 'waiting', kills: 0 });
+});
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Portal claim whose commit reply is lost is still joined, with its own new key', async () => {
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
+  await db.doc('namelist/e1').set({ ...newEntry('John Doe'), portalKey: 'k1' });
+  const proto = Transaction.prototype as unknown as { commit(): Promise<void> };
+  const commit = proto.commit;
+  const lossy = vi.spyOn(proto, 'commit').mockImplementationOnce(async function (this: unknown) {
+    await commit.call(this as never);
+    throw Object.assign(new Error('14 UNAVAILABLE: the reply was lost'), { code: 14 });
+  });
+  const portal = { userId: 'web-e1', chatId: null, telegramName: 'Portal', username: null };
+  expect(await playerStore(db).claim(portal, 'e1', { key: 'k1', newKey: 'k2' })).toMatchObject({ result: 'joined' });
+  expect(lossy).toHaveBeenCalled();
+  lossy.mockRestore();
+  expect((await db.doc('namelist/e1').get()).data()).toMatchObject({ claimedBy: 'web-e1', portalKey: 'k2' });
+  expect((await db.doc('portalMessages/web-e1').get()).data()).toEqual({ messages: [{ at: expect.any(Number), text: JOINED }] });
 });

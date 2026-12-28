@@ -61,6 +61,8 @@ export function playerStore(db: Firestore): Players {
         const entryRef = db.doc(`namelist/${entryId}`);
         const playerRef = db.doc(`players/${account.userId}`);
         const entry = (await t.get(entryRef)).data() as Entry | undefined;
+        // This claim's own commit went through and only its reply was lost, so the client ran it again. The bot, which sends the reply, has no link.
+        if (link && entry?.portalKey === link.newKey) return { result: 'joined', reply: '' };
         if (account.chatId === null && (!entry?.portalKey || entry.portalKey !== link?.key)) return { result: 'badEntry' };
         const player = (await t.get(playerRef)).data() as Player | undefined;
         const roundId = ((await t.get(db.doc('config/current'))).data() as Config | undefined)?.currentRoundId;

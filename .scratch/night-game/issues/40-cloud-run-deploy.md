@@ -344,7 +344,7 @@ For players without Telegram. The rules are in [the Portal spec](../../web-porta
 2. If you see **Show join link**, press it first. Then press **No Telegram?**. Another QR code shows. (**Back to the Telegram link** goes back.)
 3. They scan it with the **phone's own camera app** and tap the link. Not another QR app, and not a private window: later scans must open in the same browser.
 4. Their phone asks "Is this you?" with their name and photo. They tap **Yes, that's me**. If they tap **This isn't me**, find the right entry and start again. If the phone says "You may be in, 47, but this phone missed the reply and is signed out. Ask the GM to show your sign-in link.", press **Show sign-in link** on the desk page and have them scan that.
-5. The desk page says "Joined on the Portal".
+5. The desk page says "Joined on the Portal". If it says so but their phone says "You're signed out. See HQ for a new link." or "This link no longer works. See HQ.", and it did not say "You may be in, 47", another phone joined as them: press **Ask again** on the player's row, then show a new QR code from step 2.
 6. Tell them: keep this page open, and look at it at every Rotation. The phone will not buzz.
 
 The QR code is a key: whoever scans it plays as that camper. Show it only to them, and do not photograph or send it. It works for joining only once: when they have joined, it is replaced, and any other phone that opened it is signed out.
