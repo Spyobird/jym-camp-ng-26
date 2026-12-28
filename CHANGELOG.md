@@ -42,6 +42,7 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Changed
 
+- Revive and Undo Returned ask for a confirm tap (ticket 55).
 - The bot's messages take the revised Handler voice, addressing each player as "47" and naming the agency the ICA (ticket 50).
 - Start refuses a Deathmatch time limit that is not longer than the Rotation length (ticket 49).
 - The Round start messages, the Zone warning and the ceasefire name the Round's Rotation length instead of "5 minutes" (ticket 49).
@@ -54,6 +55,12 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Fixed
 
+- Admin panel: a repeat press of any control counts once, and Start Round locks its fields while confirming (ticket 55).
+- Admin panel: a lost connection is shown, also at sign-in, and a failed Enter death or Change puller keeps its form open with the error (ticket 55).
+- Admin panel: a new search in "Who pulled them?" clears the pick, and Battle Royale setup no longer shows Deathmatch values (ticket 55).
+- Registration desk: a slow photo save no longer wipes the next person's photo, a failed one is reported by name, and a QR code that does not load has a Retry (ticket 55).
+- HQ desk: no sideways scrolling on a phone (ticket 55).
+- HQ desk: failed actions stay in a list, with the player and the action, until a GM closes them (ticket 55).
 - Boot no longer waits on Telegram; photo reads time out; text fallbacks when a photo cannot be sent.
 - The bot waits for the cache at boot; bulk claim flags are capped.
 - CSV import review fixes.

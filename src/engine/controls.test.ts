@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { availableControls } from './controls.ts';
 import type { Mode, PanelState } from './phase.ts';
 
-const CONFIRM_TAP = ['Start Round', 'End Round now', 'Start Final arena', 'Confirm result', 'Ask again', 'Remove', 'Broadcast'];
+const CONFIRM_TAP = ['Start Round', 'End Round now', 'Start Final arena', 'Revive', 'Undo Returned', 'Confirm result', 'Ask again', 'Remove', 'Broadcast'];
 const EVERY_STATE = ['Edit name', 'Ask again', 'Remove', 'Broadcast'];
 
 // Every cell of the spec's table, written out per mode, with no Final arena trigger pending.

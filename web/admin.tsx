@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { mmss } from './countdown.ts';
 import { shrinkPhoto } from './photo.ts';
@@ -38,11 +38,34 @@ const accountText = (a: Account) => `${a.telegramName}${a.username ? ` @${a.user
 type Skipped = { row: number; name: string; reason: string };
 
 const POLL_MS = 3000;
+const POLL_WAIT_MS = 8000; // a poll with no answer by then counts as failed
+const ANSWER_MS = 15_000; // an action with no answer by then has its control offered again
+const UPLOAD_MS = 60_000; // a photo on a weak signal
+
+// GM actions on /api/admin/. busy holds the paths still running: each disables its own control, so a repeat press sends nothing.
+// error is the reason to show, '' on success. With no answer the action may have gone through all the same, so it says to check.
+function useActions(refresh: () => void) {
+  const [busy, setBusy] = useState<string[]>([]);
+  async function send(path: string, body?: BodyInit, type = 'application/json', wait = ANSWER_MS) {
+    setBusy((paths) => [...paths, path]);
+    const res = await fetch(`/api/admin/${path}`, { method: 'POST', headers: { 'content-type': type }, body, signal: AbortSignal.timeout(wait) }).catch(() => undefined);
+    const answer = await res?.json().catch(() => undefined);
+    setBusy((paths) => paths.filter((p) => p !== path));
+    refresh(); // on a refusal too: the state has changed, or a 401 shows the sign-in again
+    const error: string = !res || (res.ok && !answer) ? 'Connection lost. This may or may not have gone through: check before you try again.' : res.ok ? '' : (answer?.error ?? 'Something went wrong.');
+    return { answer, error };
+  }
+  return { busy, send };
+}
 
 function Admin() {
   const [signedIn, setSignedIn] = useState<boolean>();
   const [error, setError] = useState('');
   const [state, setState] = useState<PanelData>();
+  const [lost, setLost] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const newest = useRef(0); // when the newest answered poll was sent: an older one that ends later is ignored
+  const [unsaved, setUnsaved] = useState<Entry[]>([]); // entries as they were when a photo save failed with their page no longer open
   const [hash, setHash] = useState(location.hash); // #desk, or #desk/<entryId>: the Registration desk page
   useEffect(() => {
     const follow = () => setHash(location.hash);
@@ -52,12 +75,17 @@ function Admin() {
 
   // Polls while signed in, and right after a GM action; a lapsed session drops back to the passcode form.
   async function load() {
-    const res = await fetch('/api/admin/state').catch(() => undefined);
-    if (!res) return; // network blip: keep the last state, try again on the next poll
-    if (res.status === 401) return setSignedIn(false); // a 5xx blip must not ask for the passcode again
-    if (!res.ok) return;
+    // no-store: Chrome queues requests for one URL behind a slow one, unless they skip its cache.
+    const sent = performance.now(); // not Date.now(): a corrected laptop clock can go back
+    const res = await fetch('/api/admin/state', { cache: 'no-store', signal: AbortSignal.timeout(POLL_WAIT_MS) }).catch(() => undefined);
+    const next: PanelData | undefined = res?.ok ? await res.json().catch(() => undefined) : undefined;
+    if (sent < newest.current) return;
+    if (res?.status === 401) return setSignedIn(false); // a 5xx blip must not ask for the passcode again
+    setLost(!next);
+    if (!next) return; // network blip: keep the last state, try again on the next poll
+    newest.current = sent;
     setSignedIn(true);
-    setState(await res.json());
+    setState(next);
   }
   // After a GM action: the listener cache may not have the write yet, so load again a second later.
   function refresh() {
@@ -73,16 +101,25 @@ function Admin() {
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setError('');
+    setSigningIn(true);
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ passcode: new FormData(event.currentTarget).get('passcode') }),
-    });
-    if (res.ok) setSignedIn(true);
-    else setError('Wrong passcode. Try again.');
+      signal: AbortSignal.timeout(ANSWER_MS),
+    }).catch(() => undefined);
+    setSigningIn(false);
+    if (res?.ok) setSignedIn(true);
+    else setError(!res ? 'No connection. Try again.' : res.status === 401 ? 'Wrong passcode. Try again.' : 'Something went wrong. Try again.');
   }
 
-  if (signedIn === undefined) return null;
+  const connection = lost && (
+    <p className="lost connection" role="status">
+      connection lost
+    </p>
+  );
+  if (signedIn === undefined) return connection;
 
   if (!signedIn) {
     return (
@@ -90,16 +127,36 @@ function Admin() {
         <h1>Night Game HQ</h1>
         <label htmlFor="passcode">Passcode</label>
         <input id="passcode" name="passcode" type="password" autoFocus required />
-        <button>Enter</button>
+        <button disabled={signingIn}>Enter</button>
         {error && <p role="alert">{error}</p>}
       </form>
     );
   }
 
-  if (hash.startsWith('#desk')) return state ? <RegistrationDesk entries={state.namelist} entryId={hash.split('/')[1]} refresh={refresh} /> : null;
+  // A photo saved since, or one that did arrive, has a new photoAt and clears its line.
+  const notSaved = state?.namelist.filter((e) => unsaved.some((u) => u.id === e.id && u.photoAt === e.photoAt));
+  const alerts = (
+    <>
+      {connection}
+      {notSaved?.map((e) => (
+        <p key={e.id} className="notice unsaved" role="alert">
+          The photo of {e.name} was not saved. <a href={`#desk/${e.id}`}>Take it again</a>
+        </p>
+      ))}
+    </>
+  );
+
+  if (hash.startsWith('#desk'))
+    return (
+      <>
+        {alerts}
+        {state && <RegistrationDesk entries={state.namelist} entryId={hash.split('/')[1]} refresh={refresh} photoNotSaved={(e) => setUnsaved((all) => [...all, e])} />}
+      </>
+    );
 
   return (
     <div className="panel">
+      {alerts}
       <section className="area round-bar">
         <h2>Round bar</h2>
         {state && <RoundBar round={state.round} />}
@@ -170,15 +227,14 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
   const [editing, setEditing] = useState<string>();
   const [notice, setNotice] = useState('');
   const [skipped, setSkipped] = useState<Skipped[]>([]);
+  const { busy, send } = useActions(refresh);
   const rows = entries.filter((e) => !notJoinedOnly || !e.account).sort((a, b) => a.name.localeCompare(b.name));
 
   // A Namelist action; a refusal is shown to the GM. The answer's body on success, undefined on a refusal.
-  async function act(path: string, body: string, type = 'application/json') {
-    const res = await fetch(`/api/admin/${path}`, { method: 'POST', headers: { 'content-type': type }, body }).catch(() => undefined);
-    refresh();
-    const answer = res ? await res.json().catch(() => ({})) : {};
-    if (res?.ok) return answer;
-    setNotice(!res ? 'No connection. Try again.' : (answer.error ?? 'Something went wrong.'));
+  async function act(path: string, body: string, type?: string) {
+    const { answer, error } = await send(path, body, type);
+    if (!error) return answer;
+    setNotice(error);
   }
 
   async function importCsv(input: HTMLInputElement) {
@@ -197,7 +253,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
     const form = event.currentTarget;
     const name = String(new FormData(form).get('name'));
     if (!(await act('namelist', JSON.stringify({ name })))) return;
-    form.reset();
+    if (new FormData(form).get('name') === name) form.reset(); // not a name typed since
     setNotice(`Added ${name.trim()}.`);
   }
 
@@ -205,7 +261,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name'));
     if (!(await act(`namelist/${e.id}/name`, JSON.stringify({ name })))) return;
-    setEditing(undefined);
+    setEditing((open) => (open === e.id ? undefined : open));
     setNotice(`Renamed ${e.name} to ${name.trim()}.`);
   }
 
@@ -213,11 +269,11 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
     <>
       <label>
         Import Namelist (CSV with a name column){' '}
-        <input type="file" accept=".csv,text/csv" onChange={(e) => importCsv(e.currentTarget)} />
+        <input type="file" accept=".csv,text/csv" disabled={busy.includes('namelist/import')} onChange={(e) => importCsv(e.currentTarget)} />
       </label>
       <form className="rename" onSubmit={add}>
         <input name="name" aria-label="New entry's name" placeholder="Name of a late sign-up" required />
-        <button>Add entry</button>
+        <button disabled={busy.includes('namelist')}>Add entry</button>
       </form>
       {notice && <p className="notice" role="status">{notice}</p>}
       {skipped.length > 0 && (
@@ -257,7 +313,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
                   {editing === e.id ? (
                     <form className="rename" onSubmit={(event) => editName(event, e)}>
                       <input name="name" aria-label={`New name for ${e.name}`} defaultValue={e.name} autoFocus required />
-                      <button>Save</button>
+                      <button disabled={busy.includes(`namelist/${e.id}/name`)}>Save</button>
                       <button type="button" onClick={() => setEditing(undefined)}>
                         Cancel
                       </button>
@@ -271,7 +327,7 @@ function NamelistArea({ entries, refresh }: { entries: Entry[]; refresh: () => v
                   {e.flags.map((f) => (
                     <p key={f.at} className="notice" role="alert">
                       Refused claim: {accountText(f)}, {hhmm(f.at)}{' '}
-                      <button type="button" onClick={() => act(`namelist/${e.id}/flags/dismiss`, JSON.stringify({ at: f.at }))}>
+                      <button type="button" disabled={busy.includes(`namelist/${e.id}/flags/dismiss`)} onClick={() => act(`namelist/${e.id}/flags/dismiss`, JSON.stringify({ at: f.at }))}>
                         Dismiss flag
                       </button>
                     </p>
@@ -300,13 +356,41 @@ function EntryPhoto({ entry, large }: { entry: Pick<Entry, 'id' | 'name' | 'phot
   return <img className={large ? 'photo large' : 'photo'} loading="lazy" src={`/api/admin/namelist/${entry.id}/photo?t=${entry.photoAt}`} alt={`Photo of ${entry.name}`} />;
 }
 
+// A QR code by its route. One that does not load says why, with a Retry.
+function QrCode({ route, alt }: { route: string; alt: string }) {
+  const [t, setT] = useState(Date.now); // a URL new on each showing and each Retry
+  const [error, setError] = useState('');
+  const url = `/api/admin/${route}?t=${t}`;
+
+  // An image cannot say why it failed: ask the route again for its reason.
+  async function failed() {
+    setError('The QR code did not load.');
+    const res = await fetch(url).catch(() => undefined);
+    const reason = res && (await res.json().catch(() => ({}))).error;
+    setError((shown) => shown && (!res ? 'The QR code did not load: no connection.' : (reason ?? shown))); // unless a Retry came first
+  }
+
+  if (!error) return <img className="join-qr" src={url} onError={failed} alt={alt} />;
+  return (
+    <>
+      <p className="notice" role="alert">{error}</p>
+      <button type="button" className="take" onClick={() => { setError(''); setT(Date.now()); }}>
+        Retry
+      </button>
+    </>
+  );
+}
+
 // The Registration desk, a phone page: find an entry (or add one), then take, check and save its photo. A retake replaces it.
-function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; entryId?: string; refresh: () => void }) {
+// photoNotSaved: a save that failed after the GM left the entry's page.
+function RegistrationDesk({ entries, entryId, refresh, photoNotSaved }: { entries: Entry[]; entryId?: string; refresh: () => void; photoNotSaved: (e: Entry) => void }) {
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
+  const [addNotice, setAddNotice] = useState(''); // Add entry's, on the search page only
   const [shrunk, setShrunk] = useState<Blob>(); // the picked picture, shrunk, until saved
   const [showJoinLink, setShowJoinLink] = useState(false);
-  const [portalQr, setPortalQr] = useState<string>(); // the personal link's QR code, by a URL new on each press
+  const [portalQr, setPortalQr] = useState(false); // the personal link's QR code is shown
+  const { busy, send } = useActions(refresh);
   const preview = useMemo(() => shrunk && URL.createObjectURL(shrunk), [shrunk]);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview);
@@ -319,29 +403,12 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
   }, [entryId]);
   // A join, or an Ask again, puts the personal link away: Ask again has cancelled it.
   const joined = !!entry?.account;
-  useEffect(() => setPortalQr(undefined), [entryId, joined]);
+  useEffect(() => setPortalQr(false), [entryId, joined]);
   const matches = entries.filter((e) => e.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
 
-  // A desk action; a refusal is shown to the GM. True on success.
-  async function act(path: string, body: BodyInit, type: string) {
-    const res = await fetch(`/api/admin/${path}`, { method: 'POST', headers: { 'content-type': type }, body }).catch(() => undefined);
-    refresh();
-    if (!res?.ok) setNotice(!res ? 'No connection. Try again.' : ((await res.json().catch(() => ({}))).error ?? 'Something went wrong.'));
-    return !!res?.ok;
-  }
-
-  function showPortalQr(e: Entry) {
+  function showPortalQr() {
     setNotice('');
-    setPortalQr(`/api/admin/namelist/${e.id}/portal-qr?t=${Date.now()}`);
-  }
-
-  // An image cannot say why it failed: ask the route again for its reason.
-  async function portalQrFailed(url: string) {
-    setPortalQr(undefined);
-    const opened = location.hash; // names the entry
-    const res = await fetch(url).catch(() => undefined);
-    const reason = !res ? 'No connection. Try again.' : ((await res.json().catch(() => ({}))).error ?? 'Something went wrong. Try again.');
-    if (location.hash === opened) setNotice(reason);
+    setPortalQr(true);
   }
 
   async function pick(input: HTMLInputElement) {
@@ -349,16 +416,21 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
     input.value = ''; // the same picture can be picked again
     if (!file) return;
     setNotice('');
+    const opened = location.hash; // names the entry: a picture ready after the GM left it is dropped
     try {
-      setShrunk(await shrinkPhoto(file));
+      const photo = await shrinkPhoto(file);
+      if (location.hash === opened) setShrunk(photo);
     } catch {
-      setNotice('Could not read that picture. Try another.');
+      if (location.hash === opened) setNotice('Could not read that picture. Try another.');
     }
   }
 
   async function save(e: Entry) {
-    if (!(await act(`namelist/${e.id}/photo`, shrunk!, 'image/jpeg'))) return;
-    setShrunk(undefined);
+    const opened = location.hash; // names the entry
+    const { error } = await send(`namelist/${e.id}/photo`, shrunk!, 'image/jpeg', UPLOAD_MS);
+    if (location.hash !== opened) return error ? photoNotSaved(e) : undefined;
+    if (error) return setNotice(`Photo of ${e.name}: ${error}`);
+    setShrunk((now) => (now === shrunk ? undefined : now)); // a newer picture stays, unsaved
     setNotice(`Photo of ${e.name} saved.`);
     setShowJoinLink(true);
   }
@@ -366,11 +438,14 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const name = String(new FormData(form).get('name')).trim();
-    if (!(await act('namelist', JSON.stringify({ name }), 'application/json'))) return;
-    form.reset();
-    setSearch(name); // the new entry shows below once the panel refreshes
-    setNotice(`Added ${name}.`);
+    const typed = String(new FormData(form).get('name'));
+    const name = typed.trim();
+    setAddNotice('');
+    const { error } = await send('namelist', JSON.stringify({ name }));
+    if (error) return setAddNotice(`Add entry, ${name}: ${error}`);
+    if (new FormData(form).get('name') === typed) form.reset(); // not a name typed since, nor a search
+    setSearch((now) => (now === search ? name : now)); // the new entry shows below once the panel refreshes
+    setAddNotice(`Added ${name}.`);
   }
 
   return (
@@ -387,8 +462,8 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
             <input type="file" accept="image/*" onChange={(e) => pick(e.currentTarget)} />
           </label>
           {shrunk && (
-            <button type="button" className="save" onClick={() => save(entry)}>
-              Save photo
+            <button type="button" className="save" disabled={busy.includes(`namelist/${entry.id}/photo`)} onClick={() => save(entry)}>
+              {busy.includes(`namelist/${entry.id}/photo`) ? 'Saving…' : 'Save photo'}
             </button>
           )}
           {notice && <p className="notice" role="status">{notice}</p>}
@@ -396,19 +471,19 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
           {entry.account && <p className="joined">{entry.portal ? 'Joined on the Portal' : `Joined as ${accountText(entry.account)}`}</p>}
           {portalQr ? (
             <>
-              <img className="join-qr" src={portalQr} onError={() => portalQrFailed(portalQr)} alt={`Portal link for ${entry.name}: scan with the phone camera`} />
-              <button type="button" className="take" onClick={() => setPortalQr(undefined)}>
+              <QrCode key={`portal ${entry.id}`} route={`namelist/${entry.id}/portal-qr`} alt={`Portal link for ${entry.name}: scan with the phone camera`} />
+              <button type="button" className="take" onClick={() => setPortalQr(false)}>
                 {entry.portal ? 'Hide sign-in link' : 'Back to the Telegram link'}
               </button>
             </>
           ) : entry.portal ? (
-            <button type="button" className="take" onClick={() => showPortalQr(entry)}>
+            <button type="button" className="take" onClick={showPortalQr}>
               Show sign-in link
             </button>
           ) : entry.account ? null : showJoinLink ? (
             <>
-              <img className="join-qr" src={`/api/admin/namelist/${entry.id}/join-qr`} alt={`Join link for ${entry.name}: scan with the phone camera`} />
-              <button type="button" className="take" onClick={() => showPortalQr(entry)}>
+              <QrCode key={`join ${entry.id}`} route={`namelist/${entry.id}/join-qr`} alt={`Join link for ${entry.name}: scan with the phone camera`} />
+              <button type="button" className="take" onClick={showPortalQr}>
                 No Telegram?
               </button>
             </>
@@ -423,9 +498,9 @@ function RegistrationDesk({ entries, entryId, refresh }: { entries: Entry[]; ent
           <input className="search" type="search" placeholder="Search the Namelist" aria-label="Search the Namelist" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
           <form className="rename" onSubmit={add}>
             <input name="name" aria-label="New entry's name" placeholder="Not on the Namelist? Their name" required />
-            <button>Add entry</button>
+            <button disabled={busy.includes('namelist')}>Add entry</button>
           </form>
-          {notice && <p className="notice" role="status">{notice}</p>}
+          {addNotice && <p className="notice" role="status">{addNotice}</p>}
           <ul className="matches">
             {matches.map((e) => (
               <li key={e.id}>
@@ -458,42 +533,45 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
   const [entering, setEntering] = useState<string>(); // the player whose death is being entered
   const [changing, setChanging] = useState<string>(); // the death whose puller is being changed
   const [notice, setNotice] = useState('');
+  const { busy, send } = useActions(refresh);
   const rows = roster
     .filter((p) => p.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  // A desk action; a refusal is shown to the GM. True on success.
-  async function act(path: string, body = {}) {
-    const res = await fetch(`/api/admin/${path}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    }).catch(() => undefined);
-    refresh();
-    const refusal: { error?: string; death?: DeathRow } = res && !res.ok ? await res.json().catch(() => ({})) : {};
+  // Failures stay until the GM closes them, apart from the successes. what: the player and the action.
+  const [failures, setFailures] = useState<string[]>([]);
+  const fail = (what: string, reason: string) => setFailures((all) => [...all.filter((f) => f !== `${what}: ${reason}`), `${what}: ${reason}`]);
+
+  // A desk action; a refusal is shown to the GM. The reason it failed, '' on success.
+  async function act(what: string, path: string, body = {}): Promise<string> {
+    const { answer, error } = await send(path, JSON.stringify(body));
     // A death already recorded comes back with its record: "Already dead: scanned by Ana L, 21:42."
-    if (!res?.ok) setNotice(!res ? 'No connection. Try again.' : refusal.death ? `${refusal.error}: ${how(refusal.death)}.` : (refusal.error ?? 'Something went wrong.'));
-    return !!res?.ok;
+    const reason = error && answer?.death ? `${error}: ${how(answer.death)}.` : error;
+    if (reason) fail(what, reason);
+    return reason;
   }
 
+  // A failed save keeps its form open. A success closes only its own: the GM may have opened another since.
   async function enterDeath(p: Player, pullerId: string | null) {
-    const ok = await act(`players/${p.id}/death`, { pullerId });
-    setEntering(undefined);
-    if (ok) setNotice(`${p.name} entered dead.`);
+    const error = await act(`${p.name}, Enter death`, `players/${p.id}/death`, { pullerId });
+    if (error) return error;
+    setEntering((open) => (open === p.id ? undefined : open));
+    setNotice(`${p.name} entered dead.`);
   }
 
   async function changePuller(d: State['deaths'][number], pullerId: string | null) {
-    const ok = await act(`deaths/${d.id}/puller`, { pullerId });
-    setChanging(undefined);
-    if (ok) setNotice(`Changed the puller of ${d.name}.`);
+    const error = await act(`${d.name}, Change puller`, `deaths/${d.id}/puller`, { pullerId });
+    if (error) return error;
+    setChanging((open) => (open === d.id ? undefined : open));
+    setNotice(`Changed the puller of ${d.name}.`);
   }
 
   async function awardBonus(event: FormEvent<HTMLFormElement>, p: Player) {
     event.preventDefault();
     const form = event.currentTarget;
     const amount = Number(new FormData(form).get('amount'));
-    if (!(await act(`players/${p.id}/bonus-kill`, { amount }))) return;
-    form.reset();
+    if (await act(`${p.name}, Bonus Kill ${amount}`, `players/${p.id}/bonus-kill`, { amount })) return;
+    if (Number(new FormData(form).get('amount')) === amount) form.reset(); // not an amount typed since
     setNotice(amount > 0 ? `${p.name}: ${amount} Bonus ${amount === 1 ? 'Kill' : 'Kills'} given.` : `${p.name}: ${-amount} taken back.`);
   }
 
@@ -501,8 +579,8 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
   async function rename(event: FormEvent<HTMLFormElement>, p: Player) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get('name'));
-    if (!(await act(`namelist/${p.entryId}/name`, { name }))) return;
-    setRenaming(undefined);
+    if (await act(`${p.name}, Edit name`, `namelist/${p.entryId}/name`, { name })) return;
+    setRenaming((open) => (open === p.id ? undefined : open));
     setNotice(`Renamed ${p.name} to ${name.trim()}.`);
   }
 
@@ -534,6 +612,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
           <tbody>
             {rows.map((p) => {
               const death = p.state === 'dead' ? deaths.find((d) => d.playerId === p.id) : undefined;
+              const failed = (action: string, reason: string) => fail(`${p.name}, ${action}`, reason);
               return (
                 <Fragment key={p.id}>
                   <tr>
@@ -542,7 +621,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                       {renaming === p.id ? (
                         <form className="rename" onSubmit={(e) => rename(e, p)}>
                           <input name="name" aria-label={`New name for ${p.name}`} defaultValue={p.name} autoFocus required />
-                          <button>Save</button>
+                          <button disabled={busy.includes(`namelist/${p.entryId}/name`)}>Save</button>
                           <button type="button" onClick={() => setRenaming(undefined)}>
                             Cancel
                           </button>
@@ -565,19 +644,19 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                         </button>
                       )}
                       {controls.includes('Arena death') && (p.state === 'alive' || p.state === 'waiting') && (
-                        <button type="button" onClick={async () => (await act(`players/${p.id}/arena-death`)) && setNotice(`${p.name} is down in the arena.`)}>
+                        <button type="button" disabled={busy.includes(`players/${p.id}/arena-death`)} onClick={async () => (await act(`${p.name}, Arena death`, `players/${p.id}/arena-death`)) || setNotice(`${p.name} is down in the arena.`)}>
                           Arena death
                         </button>
                       )}
-                      {p.state === 'dead' && controls.includes('Returned') && <ConfirmControl label="Returned" path={`players/${p.id}/returned`} refresh={refresh} />}
-                      {p.state === 'dead' && controls.includes('Revive') && <ConfirmControl label="Revive" path={`players/${p.id}/revive`} refresh={refresh} />}
+                      {p.state === 'dead' && controls.includes('Returned') && <ConfirmControl label="Returned" path={`players/${p.id}/returned`} refresh={refresh} failed={failed} />}
+                      {p.state === 'dead' && controls.includes('Revive') && <ConfirmControl label="Revive" question={`Revive ${p.name}? This deletes the death and its Kill.`} path={`players/${p.id}/revive`} refresh={refresh} failed={failed} />}
                       {p.returned && controls.includes('Undo Returned') && (
-                        <ConfirmControl label="Undo Returned" path={`players/${p.id}/undo-returned`} refresh={refresh} />
+                        <ConfirmControl label="Undo Returned" question={`Undo Returned for ${p.name}?`} path={`players/${p.id}/undo-returned`} refresh={refresh} failed={failed} />
                       )}
                       {controls.includes('Bonus Kill') && p.kills !== undefined && (
                         <form className="rename" onSubmit={(e) => awardBonus(e, p)}>
                           <input name="amount" type="number" min={-10} max={10} step={1} required aria-label={`Bonus Kills for ${p.name}`} title="−10 to 10; a minus amount takes back" placeholder="Bonus" />
-                          <button>Save</button>
+                          <button disabled={busy.includes(`players/${p.id}/bonus-kill`)}>Save</button>
                         </form>
                       )}
                       {p.entryId && (
@@ -590,14 +669,15 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                         question={`Unlink ${p.name}'s Telegram account and ask it for its name again?`}
                         path={`players/${p.id}/ask-again`}
                         refresh={refresh}
+                        failed={failed}
                       />
-                      <ConfirmControl label="Remove" question={`Remove ${p.name} from the Roster?`} path={`players/${p.id}/remove`} refresh={refresh} />
+                      <ConfirmControl label="Remove" question={`Remove ${p.name} from the Roster?`} path={`players/${p.id}/remove`} refresh={refresh} failed={failed} />
                     </td>
                   </tr>
                   {entering === p.id && (
                     <tr>
                       <td colSpan={5}>
-                        <WhoPulled player={p} roster={roster} save={(pullerId) => enterDeath(p, pullerId)} cancel={() => setEntering(undefined)} />
+                        <WhoPulled player={p} roster={roster} busy={busy.includes(`players/${p.id}/death`)} save={(pullerId) => enterDeath(p, pullerId)} cancel={() => setEntering(undefined)} />
                       </td>
                     </tr>
                   )}
@@ -645,6 +725,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                           player={{ id: d.playerId, name: d.name, hitmen: d.hitmen }}
                           roster={roster}
                           action="Save puller"
+                          busy={busy.includes(`deaths/${d.id}/puller`)}
                           save={(pullerId) => changePuller(d, pullerId)}
                           cancel={() => setChanging(undefined)}
                         />
@@ -657,6 +738,18 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
           </table>
         </>
       )}
+      {failures.length > 0 && (
+        <ul className="failures" role="alert">
+          {failures.map((f) => (
+            <li key={f}>
+              {f}{' '}
+              <button type="button" onClick={() => setFailures((all) => all.filter((x) => x !== f))}>
+                Close
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }
@@ -666,34 +759,38 @@ function WhoPulled({
   player,
   roster,
   action = 'Save death',
+  busy,
   save,
   cancel,
 }: {
   player: Player;
   roster: Player[];
   action?: string;
-  save: (pullerId: string | null) => void;
+  busy: boolean;
+  save: (pullerId: string | null) => Promise<string | undefined>; // the reason it failed
   cancel: () => void;
 }) {
   const [pick, setPick] = useState<string | null>(); // undefined until the GM picks; null is "no Kill"
   const [search, setSearch] = useState('');
+  const [error, setError] = useState<string>();
   const others = search ? roster.filter((p) => p.id !== player.id && p.name.toLowerCase().includes(search.toLowerCase())) : [];
   const option = (value: string | null, label: string, key: string) => (
     <label key={key}>
-      <input type="radio" name="puller" checked={pick === value} onChange={() => setPick(value)} /> {label}
+      <input type="radio" name="puller" checked={pick === value} disabled={busy} onChange={() => setPick(value)} /> {label}
     </label>
   );
 
   return (
-    <form className="who-pulled" onSubmit={(e) => { e.preventDefault(); if (pick !== undefined) save(pick); }}>
+    <form className="who-pulled" onSubmit={async (e) => { e.preventDefault(); setError(undefined); if (pick !== undefined) setError(await save(pick)); }}>
       <p>Who pulled {player.name}?</p>
       {player.hitmen?.map((h) => option(h.id, `${h.name} (Rotation ${h.rotation})`, `${h.id}-${h.rotation}`))}
       {option(null, 'No Kill', 'none')}
-      <input type="search" placeholder="Someone else: search names" aria-label="Someone else: search names" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <input type="search" placeholder="Someone else: search names" aria-label="Someone else: search names" value={search} disabled={busy} onChange={(e) => { setSearch(e.target.value); setPick(undefined); }} />
       {others.map((p) => option(p.id, p.name, `other-${p.id}`))}
+      {error && <p className="notice" role="alert">{error}</p>}
       <div className="actions">
-        <button disabled={pick === undefined}>{action}</button>
-        <button type="button" onClick={cancel}>
+        <button disabled={busy || pick === undefined}>{action}</button>
+        <button type="button" onClick={cancel} disabled={busy}>
           Cancel
         </button>
       </div>
@@ -746,16 +843,13 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
   const [notice, setNotice] = useState('');
   const setZone = (i: number, zone: Partial<Zone>) => setZones(zones.map((z, j) => (j === i ? { ...z, ...zone } : z)));
   const br = mode === 'Battle Royale';
+  const locked = confirming !== undefined; // what is confirmed is what starts
+  const { busy, send } = useActions(refresh);
 
   async function start() {
-    const res = await fetch('/api/admin/start-round', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(confirming),
-    }).catch(() => undefined);
+    const { error } = await send('start-round', JSON.stringify(confirming));
     setConfirming(undefined);
-    refresh();
-    if (!res?.ok) setNotice(res ? ((await res.json().catch(() => ({}))).error ?? 'Something went wrong.') : 'No connection. Try again.');
+    setNotice(error);
   }
 
   return (
@@ -775,7 +869,7 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
     >
       <label>
         Mode
-        <select name="mode" value={mode} onChange={(e) => setMode(e.target.value)}>
+        <select name="mode" value={mode} disabled={locked} onChange={(e) => setMode(e.target.value)}>
           <option>Deathmatch</option>
           <option>Battle Royale</option>
         </select>
@@ -783,11 +877,11 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
       <label>
         Rotation length (minutes)
         {/* key: each mode remembers its own length, so the prefill follows the mode. Five when that mode has none. */}
-        <input key={mode} name="rotationMinutes" type="number" min={1} max={15} step={1} defaultValue={last[br ? 'Battle Royale' : 'Deathmatch']?.rotationMinutes ?? 5} required />
+        <input key={mode} name="rotationMinutes" disabled={locked} type="number" min={1} max={15} step={1} defaultValue={last[br ? 'Battle Royale' : 'Deathmatch']?.rotationMinutes ?? 5} required />
       </label>
       {br ? (
         <>
-          <fieldset>
+          <fieldset disabled={locked}>
             <legend>Zones, in closing order</legend>
             {zones.map((z, i) => (
               <div key={i} className="zone">
@@ -807,26 +901,26 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
           </fieldset>
           <label>
             Living count that triggers the Final arena
-            <input name="arenaTriggerCount" type="number" min={2} step={1} defaultValue={last['Battle Royale']?.arenaTriggerCount} required />
+            <input key={mode} name="arenaTriggerCount" disabled={locked} type="number" min={2} step={1} defaultValue={last['Battle Royale']?.arenaTriggerCount} required />
           </label>
           <label>
             Final arena name
-            <input name="arenaName" defaultValue={last['Battle Royale']?.arenaName} required />
+            <input key={mode} name="arenaName" disabled={locked} defaultValue={last['Battle Royale']?.arenaName} required />
           </label>
         </>
       ) : (
         <>
           <label>
             Time limit (minutes)
-            <input name="timeLimit" type="number" min={1} step={1} defaultValue={last.Deathmatch?.timeLimitMinutes} required />
+            <input name="timeLimit" disabled={locked} type="number" min={1} step={1} defaultValue={last.Deathmatch?.timeLimitMinutes} required />
           </label>
           <label>
             Top ring size (0 is off)
-            <input name="topRingSize" type="number" min={0} step={1} defaultValue={last.Deathmatch?.topRingSize ?? 10} required />
+            <input name="topRingSize" disabled={locked} type="number" min={0} step={1} defaultValue={last.Deathmatch?.topRingSize ?? 10} required />
           </label>
           <label>
             Split the Top ring off from (players in the ring)
-            <input name="topRingSplitAt" type="number" min={0} step={1} defaultValue={last.Deathmatch?.topRingSplitAt ?? 20} required />
+            <input name="topRingSplitAt" disabled={locked} type="number" min={0} step={1} defaultValue={last.Deathmatch?.topRingSplitAt ?? 20} required />
           </label>
         </>
       )}
@@ -839,10 +933,10 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
             {rosterCount}{' '}
             {rosterCount === 1 ? 'player' : 'players'} on the Roster?
           </p>
-          <button type="button" onClick={start}>
+          <button type="button" onClick={start} disabled={busy.length > 0}>
             Confirm Start
           </button>
-          <button type="button" onClick={() => setConfirming(undefined)}>
+          <button type="button" onClick={() => setConfirming(undefined)} disabled={busy.length > 0}>
             Cancel
           </button>
         </div>
@@ -856,18 +950,15 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
 function BroadcastArea({ rosterCount, refresh }: { rosterCount: number; refresh: () => void }) {
   const [text, setText] = useState('');
   const [confirming, setConfirming] = useState(false);
-  const [sending, setSending] = useState(false); // nothing server-side refuses a repeat, so a second tap must not send twice
   const [notice, setNotice] = useState('');
+  const { busy, send } = useActions(refresh);
+  const sending = busy.length > 0;
 
-  async function send() {
-    setSending(true);
-    const res = await fetch('/api/admin/broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).catch(() => undefined);
-    setSending(false);
+  async function sendBroadcast() {
+    const { answer, error } = await send('broadcast', JSON.stringify({ text }));
     setConfirming(false);
-    refresh(); // as the other controls: a 401 shows the sign-in again
-    const answer = res ? await res.json().catch(() => ({})) : {};
-    if (res?.ok) setText('');
-    setNotice(res?.ok ? `Sent to ${answer.sent} ${answer.sent === 1 ? 'player' : 'players'}.` : res ? (answer.error ?? 'Something went wrong.') : 'No connection. Try again.');
+    if (!error) setText((now) => (now === text ? '' : now)); // not a message typed since
+    setNotice(error || `Sent to ${answer.sent} ${answer.sent === 1 ? 'player' : 'players'}.`);
   }
 
   return (
@@ -879,7 +970,7 @@ function BroadcastArea({ rosterCount, refresh }: { rosterCount: number; refresh:
       {confirming ? (
         <div className="confirm">
           <p>Send to {rosterCount} {rosterCount === 1 ? 'player' : 'players'}?</p>
-          <button type="button" onClick={send} disabled={sending}>
+          <button type="button" onClick={sendBroadcast} disabled={sending}>
             Confirm Send
           </button>
           <button type="button" onClick={() => setConfirming(false)} disabled={sending}>
@@ -895,15 +986,17 @@ function BroadcastArea({ rosterCount, refresh }: { rosterCount: number; refresh:
 }
 
 // A Round control, with one confirm tap when it has a question; a refusal (such as another GM's earlier press) is shown with the current state.
-function ConfirmControl({ label, question, path, refresh }: { label: string; question?: string; path: string; refresh: () => void }) {
+// failed: a player's row passes its failures to the desk's list instead, since a search can take the row away.
+function ConfirmControl({ label, question, path, refresh, failed }: { label: string; question?: string; path: string; refresh: () => void; failed?: (label: string, reason: string) => void }) {
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState('');
+  const { busy, send } = useActions(refresh);
 
   async function press() {
-    const res = await fetch(`/api/admin/${path}`, { method: 'POST' }).catch(() => undefined);
+    const { error } = await send(path);
     setConfirming(false);
-    refresh();
-    setNotice(res?.ok ? '' : res ? ((await res.json().catch(() => ({}))).error ?? 'Something went wrong.') : 'No connection. Try again.');
+    if (error && failed) failed(label, error);
+    else setNotice(error);
   }
 
   return (
@@ -911,15 +1004,15 @@ function ConfirmControl({ label, question, path, refresh }: { label: string; que
       {confirming ? (
         <div className="confirm">
           <p>{question}</p>
-          <button type="button" onClick={press}>
+          <button type="button" onClick={press} disabled={busy.length > 0}>
             Confirm {label}
           </button>
-          <button type="button" onClick={() => setConfirming(false)}>
+          <button type="button" onClick={() => setConfirming(false)} disabled={busy.length > 0}>
             Cancel
           </button>
         </div>
       ) : (
-        <button type="button" onClick={() => { setNotice(''); if (question) setConfirming(true); else press(); }}>
+        <button type="button" disabled={busy.length > 0} onClick={() => { setNotice(''); if (question) setConfirming(true); else press(); }}>
           {label}
         </button>
       )}

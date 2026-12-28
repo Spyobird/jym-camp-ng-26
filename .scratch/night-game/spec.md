@@ -981,6 +981,8 @@ The panel is one app with these areas. Exact visual layout is the builder's choi
 7. **Namelist**: every Namelist entry with its photo, name, the Telegram account that claimed it (or "not joined") and any claim flags; the CSV import and Add entry.
 8. **Registration desk**: a phone page to find an entry, take its photo and show its join link.
 
+While its polls fail, the panel keeps the last state it got and shows a "connection lost" mark, on the Registration desk page too. The mark clears by itself when a poll succeeds.
+
 ### Control availability
 
 "Yes" means the control is shown and works; otherwise it is not offered.
@@ -998,9 +1000,9 @@ The panel is one app with these areas. Exact visual layout is the builder's choi
 | HQ entry | | Yes | Yes | Yes | | Yes | No |
 | Arena death (BR) | | | | | Yes | | No |
 | Change puller | | Yes | Yes | Yes | Yes | Yes | No |
-| Revive | | Yes | Yes | Yes | Yes | Yes | No |
+| Revive | | Yes | Yes | Yes | Yes | Yes | Yes |
 | Returned (DM) | | Yes | Yes | | | | No |
-| Undo Returned (DM) | | Yes, until the next Rotation | Yes | | | | No |
+| Undo Returned (DM) | | Yes, until the next Rotation | Yes | | | | Yes |
 | Confirm result | | | | | Yes | Yes | Yes |
 | Broadcast | Yes | Yes | Yes | Yes | Yes | Yes | Yes (shows the Roster count) |
 | Bonus Kill | | Yes | Yes | Yes | Yes | Yes | No |
