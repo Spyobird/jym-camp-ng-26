@@ -1,7 +1,7 @@
 # Runbook, night-game spec and test checklist for the Portal
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 05, 06
 
 ## Goal
@@ -93,12 +93,30 @@ In [the Portal spec](../spec.md): Identity and data; Personal link; Joining; Mes
 
 ## Acceptance
 
-- [ ] Ticket 40's After camp commands and console route name `portalMessages`, and its body above `## Comments` is unchanged.
-- [ ] Ticket 40 has a `### Portal` section with the six items above.
-- [ ] Ticket 48 has the dated comment, and its body is unchanged.
-- [ ] Every row of the night-game spec table above is done, or a comment here says why not.
-- [ ] Searching the night-game spec for "Telegram account", "every player", "only player-facing", "no web join page" and "Two entry points" finds no sentence that is false for a Portal player.
-- [ ] The test checklist has section 6, with a line for each item listed above, and every line that was there before has the same line number.
-- [ ] Every button label and message quoted matches the code.
-- [ ] CHANGELOG line under Unreleased.
-- [ ] Existing tests still pass (`npm test`).
+- [x] Ticket 40's After camp commands and console route name `portalMessages`, and its body above `## Comments` is unchanged.
+- [x] Ticket 40 has a `### Portal` section with the six items above.
+- [x] Ticket 48 has the dated comment, and its body is unchanged.
+- [x] Every row of the night-game spec table above is done, or a comment here says why not.
+- [x] Searching the night-game spec for "Telegram account", "every player", "only player-facing", "no web join page" and "Two entry points" finds no sentence that is false for a Portal player.
+- [x] The test checklist has section 6, with a line for each item listed above, and every line that was there before has the same line number.
+- [ ] Every button label and message quoted matches the code. (All but the four from ticket 06, which is not merged here: the Account column, the Ask again question, and the whistle reminders beside Pause and in Broadcast.)
+- [x] CHANGELOG line under Unreleased.
+- [x] Existing tests still pass (`npm test`).
+
+## Comments
+
+- 2026-12-29, built. Documents only; no command was run against a Google Cloud project.
+  - **Ticket 40**: the runbook edits this ticket lists, and the `### Portal` section. **Ticket 48**: the dated comment. **Night-game spec**: every row of the table above. **Test checklist**: four lines at the end of section 5, and section 6.
+  - **From the deploy review of 2026-12-29**, also fixed in ticket 40's runbook:
+    - After camp deletes the whole database (Deathmatch results under `rounds` hold names), the service, the logs, and the photos kept in GMs' browsers. Deleting by collection stays as the second choice; it names `portalMessages`, as this ticket asks, and every other collection.
+    - `--min` and `--max` replace `--min-instances` and `--max-instances`, with one command for a service first deployed with the old flags. Google can briefly run a second instance.
+    - Deploys run from a clean copy (`git worktree`) of a commit that passed CI.
+    - The burst commands start with `FIRESTORE_EMULATOR_HOST=`.
+    - A random passcode of 24 characters, how to change it, and `roles/run.builder`.
+    - Where a wrong bot token or webhook secret shows. No redeploy during a Round.
+  - **Found while checking**: a Mac's Terminal (zsh) does not accept `# notes` after a typed command, so several runbook lines would have failed; step 0 fixes that. After a rollback, the fixed version needs `update-traffic --to-latest`.
+  - **Other passages changed**: checklist line 35 expected a count alive in Deathmatch, which the board shows only in Battle Royale (`src/engine/board.ts`), and spec Open questions, Admin panel 6, now says so; the spec no longer says the checklist predates the Namelist; spec Deployment said a redeploy mid-Round is safe; a stray empty table under Joining and the Roster is gone; ADR 0004 is accepted; `.gitignore` covers `*.csv` (none is tracked).
+  - **Commands checked** with `gcloud --help` (577.0.0): every command and flag in the runbook exists. Checked in Google's current documentation: service-level scaling and brief extra instances, `roles/run.builder`, secrets read when an instance starts, rollback, deleting the database. Checked by running: the empty `FIRESTORE_EMULATOR_HOST=` wins over `.env`. **Not checked**: what any command does on a real project; that `run.googleapis.com/stdout`, `stderr` and `requests` are all the logs there are (the step lists them first); the `Scaling:` line of `run services describe` (from Google's documentation); phone and console menu names.
+  - **Ticket 06 was not built here**, so the Account column, the Ask again question and the whistle reminders are quoted from its ticket. All other labels and messages were compared with the code. Ticket 53 may reword the log lines `getMe failed`, `setWebhook failed` and `Bot webhook registered at`: check the runbook's table after it.
+  - **For people to fill in**: the whistle signals and the phones that cannot scan, both marked in the Portal section.
+  - `npm test` passes: 426 tests, with 22 skipped that need the Firestore emulator.

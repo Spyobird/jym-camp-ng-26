@@ -1,12 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Registration photos are stored in Firestore, one small document per Namelist entry, and reused on Telegram by file_id
 
 Each registration photo is shrunk on the desk phone to a JPEG of at most 800 pixels on its longest side (typically under 150 KB) and stored as bytes in its own Firestore document, `photos/{entryId}`. It is kept out of every document a command's transaction reads: those transactions read the whole `players` collection on every action, and photo bytes there would multiply every read. The first time a photo is sent on Telegram, its `file_id` is stored on the small Namelist entry, and every later send reuses it and uploads nothing. We chose this because the service already runs on Firestore and its local emulator, and a shrunk photo fits well inside a document.
-
-Status is proposed until the user confirms it.
 
 ## Considered Options
 
