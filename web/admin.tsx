@@ -2,15 +2,16 @@ import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from '
 import { createRoot } from 'react-dom/client';
 import { hhmm, mmss } from './countdown.ts';
 import { shrinkPhoto } from './photo.ts';
+import { whistleReminder } from './whistle.ts';
 import { nameHas } from '../src/store/namelist.ts';
 
 // hitmen: the "Who pulled them?" choices, for a player who can be entered dead. deaths: this Round's, newest first.
 // returned: a Deathmatch player marked Returned, waiting for the next Rotation. Each listed death carries its Change puller choices.
 // kills and bonus: a player in this Round's Kill count and its Bonus Kills part.
 type Hitmen = { id: string; name: string; rotation: number }[];
-// A Roster row carries its Namelist entry's photo and the claiming Telegram account, side by side with the Namelist name.
+// A Roster row carries its Namelist entry's photo and the claiming account, side by side with the Namelist name; portal: true for a Portal player.
 type State = {
-  roster: { id: string; name: string; entryId?: string; photoAt?: number | null; telegramName?: string; username?: string | null; state?: string; hitmen?: Hitmen; returned?: boolean; kills?: number; bonus?: number }[];
+  roster: { id: string; name: string; entryId?: string; photoAt?: number | null; telegramName?: string; username?: string | null; portal?: boolean; state?: string; hitmen?: Hitmen; returned?: boolean; kills?: number; bonus?: number }[];
   deaths: (DeathRow & { id: string; hitmen: Hitmen })[];
 };
 type DeathRow = { playerId: string; name: string; puller: string | null; source: string; recordedAt: number };
@@ -155,13 +156,20 @@ function Admin() {
       </>
     );
 
+  const reminder = whistleReminder(state?.roster.filter((p) => p.portal).length ?? 0); // the dead too: a Pause and a Broadcast go to the whole Roster
+
   return (
     <div className="panel">
       {alerts}
       <section className="area round-bar">
         <h2>Round bar</h2>
         {state && <RoundBar round={state.round} />}
-        {state?.controls.includes('Pause') && <ConfirmControl label="Pause" path="pause" refresh={refresh} />}
+        {state?.controls.includes('Pause') && (
+          <div className="pause">
+            <ConfirmControl label="Pause" path="pause" refresh={refresh} />
+            {reminder && <p className="advice">{reminder}</p>}
+          </div>
+        )}
         {state?.controls.includes('Resume') && (
           <>
             <p className="advice">Enter the paper log at HQ before you resume.</p>
@@ -211,7 +219,7 @@ function Admin() {
       {state?.controls.includes('Broadcast') && (
         <section className="area">
           <h2>Broadcast</h2>
-          <BroadcastArea rosterCount={state.roster.length} refresh={refresh} />
+          <BroadcastArea rosterCount={state.roster.length} reminder={reminder} refresh={refresh} />
         </section>
       )}
       <section className="area">
@@ -603,7 +611,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
             <tr>
               <th>Photo</th>
               <th>Name</th>
-              <th>Telegram</th>
+              <th>Account</th>
               <th>State</th>
               <th>Actions</th>
             </tr>
@@ -665,7 +673,7 @@ function HqDesk({ roster, deaths, controls, mode, refresh }: State & { controls:
                       )}
                       <ConfirmControl
                         label="Ask again"
-                        question={`Unlink ${p.name}'s Telegram account and ask it for its name again?`}
+                        question={p.portal ? `Cancel ${p.name}'s Portal link? They will need to scan a new one.` : `Unlink ${p.name}'s Telegram account and ask it for its name again?`}
                         path={`players/${p.id}/ask-again`}
                         refresh={refresh}
                         failed={failed}
@@ -946,7 +954,7 @@ function RoundSetup({ rosterCount, last, refresh }: { rosterCount: number; last:
 }
 
 // A text box and Send, with a confirm tap showing the Roster count; the answer says how many players it went to.
-function BroadcastArea({ rosterCount, refresh }: { rosterCount: number; refresh: () => void }) {
+function BroadcastArea({ rosterCount, reminder, refresh }: { rosterCount: number; reminder: string; refresh: () => void }) {
   const [text, setText] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState('');
@@ -969,6 +977,7 @@ function BroadcastArea({ rosterCount, refresh }: { rosterCount: number; refresh:
       {confirming ? (
         <div className="confirm">
           <p>Send to {rosterCount} {rosterCount === 1 ? 'player' : 'players'}?</p>
+          {reminder && <p>{reminder}</p>}
           <button type="button" onClick={sendBroadcast} disabled={sending}>
             Confirm Send
           </button>

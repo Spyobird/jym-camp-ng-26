@@ -127,6 +127,7 @@ export function createApp({
         photoAt: (entryId && entries[entryId]?.photoAt) ?? null,
         telegramName: players[id]?.telegramName,
         username: players[id]?.username,
+        portal: players[id]?.chatId === null || undefined, // a Portal player
         // A Roster player with no participant, or a removed one, is Not in this Round.
         state: live && (participants[id] && participants[id].state !== 'removed' ? participants[id].state : 'waiting for the next Round'),
         // The "Who pulled them?" choices, for a player who can be entered dead.

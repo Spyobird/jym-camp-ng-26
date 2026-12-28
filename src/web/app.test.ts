@@ -847,6 +847,18 @@ it("scan: no session is a 401 with the bot's username, null when not known, and 
   expect(outbound).toEqual([]);
 });
 
+it("portal: true is on a Portal player's Roster row only", async () => {
+  portalEntry();
+  await play('join', { cookie: COOKIE, body: {} });
+  accounts['7'] = { ...accounts['web-w1'], chatId: 7, entryId: 'e7', name: 'Sarah T', telegramName: 'Sarah Tan', username: 'saraht' };
+  game.roster.push({ id: '7', name: 'Sarah T', chatId: 7, entryId: 'e7' });
+  const cookie = sessionCookie(await login('letmein'));
+  const [wes, sarah] = (await (await app.request('/api/admin/state', { headers: { cookie } })).json()).roster;
+  expect(wes).toMatchObject({ id: 'web-w1', telegramName: 'Portal', username: null, portal: true });
+  expect(sarah).toMatchObject({ id: '7', telegramName: 'Sarah Tan', username: 'saraht' });
+  expect(sarah).not.toHaveProperty('portal');
+});
+
 it('no answer carries a portalKey; portal: true is on a Portal player\'s entry only', async () => {
   portalEntry();
   await play('join', { cookie: COOKIE, body: {} }); // play checks each Portal answer

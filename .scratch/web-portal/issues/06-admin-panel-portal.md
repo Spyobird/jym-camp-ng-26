@@ -1,7 +1,7 @@
 # Admin panel: Portal labels, Ask again and whistle reminders
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 02
 
 ## Goal
@@ -42,8 +42,15 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Route test (`src/web/app.test.ts`): with one Telegram and one Portal player on the Roster, only the Portal player's row has `portal: true`, and the Telegram row has no `portal` field.
-- [ ] Unit test (`web/whistle.test.ts`): 0 gives `''`; 1 and 6 give the exact lines above.
-- [ ] Manual, Chrome with in-memory stand-ins, with 2 Portal players: the Account column; both Ask again questions; the Broadcast confirm with the reminder and the full count; the reminder beside Pause, which still acts on one press. With no Portal player there is no reminder in either place.
-- [ ] CHANGELOG line under Unreleased, Added.
-- [ ] Existing tests still pass (`npm run build` and `npm test`).
+- [x] Route test (`src/web/app.test.ts`): with one Telegram and one Portal player on the Roster, only the Portal player's row has `portal: true`, and the Telegram row has no `portal` field.
+- [x] Unit test (`web/whistle.test.ts`): 0 gives `''`; 1 and 6 give the exact lines above.
+- [x] Manual, Chrome with in-memory stand-ins, with 2 Portal players: the Account column; both Ask again questions; the Broadcast confirm with the reminder and the full count; the reminder beside Pause, which still acts on one press. With no Portal player there is no reminder in either place.
+- [x] CHANGELOG line under Unreleased, Added.
+- [x] Existing tests still pass (`npm run build` and `npm test`).
+
+## Comments
+
+- 2026-12-29, built:
+  - `src/web/app.ts`: `portal: true` on a Portal player's Roster row. Its route test fails without it.
+  - `web/whistle.ts`, `web/admin.tsx`, `web/style.css`: the Account column, the Portal player's Ask again question, and the whistle reminder beside Pause and in the Broadcast confirm step. `ConfirmControl` is unchanged and Pause stays one press.
+  - Browser checks: headless Chrome at 1280 x 800 and 390 x 844, driven by a script, against `createApp` with an in-memory game and made-up names. With 0, 1, 2, 6 and 100 Portal players, Pause and End Round now stay in exactly the same place and nothing scrolls sideways because of the reminder; at 390 px the text wraps to two lines when it is long. Both Ask again questions were confirmed, and the count followed. A Pause that fails shows its error under the button, which does not move.

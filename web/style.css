@@ -547,6 +547,13 @@ body.tv {
   font-size: 0.9rem;
 }
 
+/* The whistle reminder beside Pause: the button keeps its place and size, and the text wraps. */
+.pause {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .control [role='alert'] {
   margin: 0.5rem 0 0;
   color: var(--accent);
