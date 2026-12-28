@@ -1,11 +1,11 @@
 import type { Outbound } from '../bot/sendQueue.ts';
-import { killByScan, newTarget, scanRefused } from '../bot/messages.ts';
-import { recordDeath } from './death.ts';
+import { killByScan, killOnRecord, newTarget, scanRefused } from '../bot/messages.ts';
+import { currentDeath, recordDeath } from './death.ts';
 import { stopAtLastAlive } from './living.ts';
 import type { Game, Outcome } from './round.ts';
 
 const MAX_SCAN_AGE_MS = 30_000;
-const CODE_LIFETIME_MS = 2 * 60_000;
+export const CODE_LIFETIME_MS = 2 * 60_000;
 
 // A scan: /start <token> from scanner, tapped at tapAt (the message date), handled at now. game.code is the code
 // looked up by the token, read in the same transaction. The checks run in the spec's order; the first refusal wins.
@@ -18,24 +18,30 @@ export function scan(
   const scanner = (text: string): Outbound => ({ playerId: scannerId, roundId, chatId: scannerChatId, text });
   if (!code) return { refusal: 'Code expired or used', messages: [scanner(scanRefused['Code expired or used']()[0])] };
 
+  // A second Start tap by the Hitman whose Kill it is, before every other check; the owner is not messaged again.
+  if (code.state === 'used' && scannerId === code.hitman) return { refusal: 'Already on the record', messages: [scanner(killOnRecord())] };
+
   const owner = game.roster.find((p) => p.id === code.owner);
   const refuse = (refusal: keyof typeof scanRefused): Outcome => {
     // shortcut: an owner off the Roster (removed) is named "That player" and not told, use game.names if GMs want the name.
     // Remove cancels no code: a removed owner's live code is refused as Not your Target by the alive check below.
     const [toScanner, toOwner] = scanRefused[refusal](owner?.name ?? 'That player');
     const messages = [scanner(toScanner)];
-    if (owner) messages.push({ playerId: owner.id, roundId, chatId: owner.chatId, text: toOwner, ...(refusal === 'Code expired or used' ? { showMyCode: true } : {}) });
+    // A dead owner is told nothing: every owner's line speaks to a living player.
+    if (owner && game.participants[owner.id]?.state !== 'dead') messages.push({ playerId: owner.id, roundId, chatId: owner.chatId, text: toOwner, ...(refusal === 'Code expired or used' ? { showMyCode: true } : {}) });
     return { refusal, messages };
   };
 
   const round = game.round;
   if (now - tapAt > MAX_SCAN_AGE_MS) return refuse('Scan arrived late');
-  if (code.state !== 'live' || tapAt > code.mintedAt + CODE_LIFETIME_MS || code.round !== game.config?.currentRoundId) {
+  const lastDeath = currentDeath(game, code.owner)?.[1]; // a code minted before its owner's death is dead, even once they are back in the ring
+  if (code.state !== 'live' || tapAt > code.mintedAt + CODE_LIFETIME_MS || code.round !== game.config?.currentRoundId || (lastDeath && code.mintedAt < lastDeath.recordedAt)) {
     return refuse('Code expired or used');
   }
   if (round?.state !== 'In play') return refuse(round?.state === 'Final arena' ? 'Final arena' : 'Safe period, Pause or Wrap-up');
-  if (scannerId !== code.hitman || scannerId === code.owner || game.participants[code.owner]?.state !== 'alive') return refuse('Not your Target');
-  if (game.participants[scannerId]?.state === 'dead') return refuse('You are dead');
+  const scannerState = game.participants[scannerId]?.state;
+  if (scannerId !== code.hitman || scannerId === code.owner || scannerState === 'removed' || game.participants[code.owner]?.state !== 'alive') return refuse('Not your Target');
+  if (scannerState === 'dead') return refuse('You are dead');
 
   const recorded = recordDeath(game, { playerId: code.owner, pullerId: scannerId, source: 'scan', at: tapAt });
   if ('refusal' in recorded) return refuse('Not your Target'); // unreachable: check 5 refuses a dead owner

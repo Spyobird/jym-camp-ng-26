@@ -54,7 +54,7 @@ This is the conceptual model. Physical storage is in Architecture.
 
 The **Namelist** is the list of people signed up for camp. A **Namelist entry** holds a name and, once taken at registration, a **registration photo**. Entries come from a CSV import before camp, or from HQ adding one by hand for a late sign-up.
 
-- A Namelist name is unique, compared ignoring case and spaces. (Import and edit rules: see Admin panel.)
+- A Namelist name is unique, compared ignoring case and spaces. An accent typed composed or decomposed is the same; names that differ by an accent are different names. (Import and edit rules: see Admin panel.)
 - An entry is **claimed** when one Telegram account is linked to it. An entry has at most one claim, and an account claims at most one entry. (Linking rules: see Join flow.)
 
 A **player** is a claimed Namelist entry together with the Telegram account that claimed it. The **Roster** is the set of players for the whole night.
@@ -99,7 +99,7 @@ A Round is **running** from Start until Confirm result, Wrap-up included. Phase 
 | Playing (Deathmatch) | time limit reached | Wrap-up |
 | Playing, Paused or Safe period (Battle Royale) | living count reaches one | Wrap-up |
 | any running phase except Wrap-up | GM presses "end Round now" | Wrap-up |
-| Wrap-up (Battle Royale, entered because the living count reached one) | a Revive brings the living count back to two or more | Playing, with a fresh Rotation at once |
+| Wrap-up (Battle Royale, entered because the living count reached one) | a Revive brings the living count back to two or more | Playing, with a fresh Rotation at once; or the Safe period, if play stopped in it or that Rotation starts it |
 | Wrap-up or Final arena | GM presses Confirm result | Ended |
 
 An Ended Round is locked: nothing in it can be edited and it cannot be reopened. Its result stays viewable.
@@ -186,7 +186,7 @@ Fixed at Confirm result:
 
 1. A GM picks the mode and fills its settings (see Domain model, Round).
 2. Start is one button with a confirm step that shows the mode and the Roster count.
-3. Start is refused while a Round is running (Wrap-up included) and when the Roster has fewer than two players.
+3. Start is refused while a Round is running (Wrap-up included) and when the Roster has fewer than two players. In Battle Royale it is also refused when the living count that triggers the Final arena is at or above the Roster count: the first death would force the arena with no undo. As that number is at least two, Battle Royale needs at least three players, which Start checks before any setting.
 4. On Start every Roster player is In ring, alive with zero Kills, and Rotation zero fires at once: a random ring is drawn (in Deathmatch, split into a random Top ring and the rest when the Top ring is on and the Roster reaches the split threshold) and every player is sent their first Target. There is no scheduled start and no countdown.
 
 ### Rotation tick
@@ -201,7 +201,7 @@ At each tick, in this order:
 
 The clock is computed from stored values, never kept only in memory, so a restarted instance resumes on the same grid. The Round stores:
 
-- `anchorTime` and `anchorIndex`: a time at which Rotation `anchorIndex` fired. Set to the Start time and 0 at Start; moved by Resume and by a Revive that reopens play.
+- `anchorTime` and `anchorIndex`: a time at which Rotation `anchorIndex` fired. Set to the Start time and 0 at Start; moved by Resume, by a Revive that reopens play and by the start of the Safe period.
 - `lastFiredIndex`: the last Rotation whose tick has been applied.
 - Deathmatch `endTime`: Start time plus the time limit, plus the length of every Pause.
 
@@ -216,7 +216,7 @@ Deathmatch play stops when `now >= endTime`: the Round enters Wrap-up at once, m
 
 ### Missed Rotations
 
-When the service starts and finds a Round in Playing or Safe period with `dueIndex(now) > lastFiredIndex + 1`, the missed Rotations collapse into one tick, fired as Rotation `dueIndex(now)`: one reshuffle, one Target message per player. (How the collapsed tick applies Battle Royale events from the skipped Rotations is an open question.) If a Deathmatch `endTime` passed while the service was down, the Round enters Wrap-up instead. Re-sending Target messages that failed is in Telegram bot.
+When the service starts and finds a Round in Playing or Safe period with `dueIndex(now) > lastFiredIndex + 1`, the missed Rotations collapse into one tick, fired as Rotation `dueIndex(now)`: one reshuffle, one Target message per player. (How the collapsed tick applies Battle Royale events from the skipped Rotations is an open question.) A Safe period that starts at a collapsed tick still lasts one full Rotation from when it starts: `anchorTime` becomes that moment and `anchorIndex` that Rotation. If a Deathmatch `endTime` passed while the service was down, the Round enters Wrap-up instead. Re-sending Target messages that failed is in Telegram bot.
 
 ### Stopping play
 
@@ -231,11 +231,11 @@ In the Final arena play does not stop on its own; a GM presses Confirm result.
 ### Wrap-up
 
 - Nobody has a Target, no tick fires, every scan is refused and no new pull counts.
-- HQ entry, Change puller and Revive stay open, for pulls made before play stopped. Remove stays open.
+- HQ entry, Change puller and Revive stay open, for pulls made before play stopped. Remove stays open, except on the last living player when the Round is in Wrap-up because the living count reached one (see Ring rules, Remove).
 - A player who finishes joining during Wrap-up is Not in this Round and waits for the next Round.
 - Every player is told time is up and to report to HQ if their sash was pulled; the TV board shows "Round over, results soon".
 - Pause is not offered.
-- **Revive that reopens play**: in a Battle Royale Wrap-up entered because the living count reached one, a Revive that brings the living count back to two or more returns the Round to Playing. A fresh Rotation fires at once (numbered and anchored as on Resume), with the revived player In ring.
+- **Revive that reopens play**: in a Battle Royale Wrap-up entered because the living count reached one, a Revive that brings the living count back to two or more returns the Round to Playing. A fresh Rotation fires at once (numbered and anchored as on Resume), with the revived player In ring. If play had stopped in the Safe period, or a Final arena trigger is due at that Rotation, the Round goes to a full Safe period instead and nobody gets a Target.
 
 ### Confirm result
 
@@ -297,13 +297,13 @@ Between Rotations each loop is repaired on its own (Repair at a death, Remove). 
 A scan records a Kill only when all of these hold; otherwise it is refused and nothing changes. Code minting, expiry and refusal wording are in Telegram bot.
 
 - The phase is Playing.
-- The code is valid: not expired (two minutes from minting), not replaced by a newer code, not already used by a Kill.
+- The code is valid: not expired (two minutes from minting), not replaced by a newer code, not already used by a Kill, not minted before the owner's latest recorded death.
 - The scanner is the player who was the code owner's Hitman when the code was minted. A Rotation passing in between does not matter.
-- The scanner is not dead.
+- The scanner is not dead and has not been removed from the Round. A Waiting scanner still scores.
 - The code owner is not dead (first write wins, below).
 - The scan's tap time (the Telegram message date) is at most 30 seconds before it reaches the bot.
 
-A scan of an NPC, of the scanner's own code, or by anyone other than the mint-time Hitman is refused as not their Target.
+A scan of the scanner's own code, or by anyone other than the mint-time Hitman is refused as not their Target. A code minted before its owner's latest death, so any code of a dead player or an NPC, is refused as expired. A second scan by the Hitman whose Kill the code recorded changes nothing and is answered as already on the record.
 
 ### HQ entry (engine side)
 
@@ -323,7 +323,7 @@ A death is recorded only if the player is not dead at the moment of writing; the
 
 ### Change puller
 
-On any death of the running Round (scanned, entered or arena; current or past), a GM moves the Kill to another Roster player or removes it ("no Kill"). The ring is not touched. The old and new puller are both told. Allowed until Confirm result.
+On any scanned or entered death of the running Round (current or past), a GM moves the Kill to another Roster player or removes it ("no Kill"). The ring is not touched. The old and new puller are both told. Allowed until Confirm result. Not offered on an arena death, which never carries a Kill.
 
 ### Revive
 
@@ -353,6 +353,7 @@ Deletes a player's current death and its Kill.
 - If they were In ring, the ring is repaired as at a death: their Hitman inherits their Target. No Kill is credited and no death is recorded.
 - Kills they already made stay counted for that Round; existing death records are unchanged.
 - In Battle Royale a Remove of a living player lowers the living count like a death, both for the Final arena count trigger and for the count reaching one.
+- In a Battle Royale Wrap-up entered because the living count reached one, Remove and Ask again are refused on the last living player, with the reason: without them the Round has no true result. Confirm the result first.
 - Remove releases the player's claim on their Namelist entry. To come back, the person claims an entry again (types their name in the bot, or scans their join link), and is then a late joiner. There is no restore and no "sit out this Round" control.
 - **Ask again** is a Remove with a different message: it asks the account to name itself again (see Join flow). Every rule above applies to it.
 
@@ -397,13 +398,13 @@ Whichever comes first:
 2. **Count**: the living count drops to or below the number set before the Round.
 3. **Button**: a GM presses Start Final arena (one confirm tap).
 
-The count and button triggers act like this: the pending trigger is set at once; Kills carry on as normal until the next tick; at that tick the Safe period starts; at the tick after, the Final arena starts. The button can be undone until the Safe period starts. If the living count reaches one before the Safe period starts, the Round enters Wrap-up and there is no Safe period or Final arena.
+The count and button triggers act like this: the pending trigger is set at once; Kills carry on as normal until the next tick; at that tick the Safe period starts; at the tick after, the Final arena starts. The button can be undone until the Safe period starts, while Paused too. If the living count reaches one before the Safe period starts, the Round enters Wrap-up and there is no Safe period or Final arena.
 
 When the Safe period starts, every Zone still open is closed without its own warning or closure announcements. One announcement, to everyone including NPCs, says every Zone is closed, no Kills, and names the Final arena to move to.
 
 ### Safe period
 
-- Exactly one Rotation. Nobody has a Target, no new pull counts and every scan is refused.
+- Exactly one Rotation, counted from when it starts, even when an outage made it start late. Nobody has a Target, no new pull counts and every scan is refused.
 - HQ entry stays open for pulls made before the Safe period began, with the puller credited.
 - The Kill scoreboard freezes when the Safe period starts: no pull from then on is a Kill. Kills entered at HQ for earlier pulls, and corrections, still change counts (see Open questions).
 - A Pause during the Safe period restarts it as a full Rotation on Resume.
@@ -438,7 +439,7 @@ At Resume time `R`, for a Pause that began at `S` during Rotation `n`:
 
 - Deathmatch `endTime` moves later by `R - S`.
 - **Paused from Playing**: Rotation `n + 1` fires at once as a fresh Rotation: `anchorTime = R`, `anchorIndex = n + 1`. Everything scheduled for Rotation `n + 1` happens at that tick (Waiting players join, Zone events, a pending Final arena trigger starts the Safe period). Because Zone closures are keyed to Rotation numbers, they shift with the grid.
-- **Paused from a Safe period**: the Safe period restarts as a full Rotation: `anchorTime = R`, `anchorIndex = n`, no reshuffle. The Final arena starts at the tick after.
+- **Paused from a Safe period**: the Safe period restarts as a full Rotation: `anchorTime = R`, `anchorIndex = n`, no reshuffle. Everyone is sent the Safe period message again, under the Resume line. The Final arena starts at the tick after.
 - The panel advises entering the paper log before Resume, but does not require it.
 
 A death entered after Resume removes the dead player from the ring at the moment of entry. A Hitman sent that dead player as a Target in the meantime has spent that Rotation hunting a dead player; nothing compensates them.
@@ -492,8 +493,8 @@ For a player who missed the desk, could not scan, or was unlinked:
 
 1. On `/start` with no payload from an account that is not on the Roster, the bot sends the join prompt.
 2. Any text from an account not on the Roster is taken as a name and searched for on the Namelist. The bot keeps no conversation state: every step is either a fresh search or a button whose data names the entry.
-3. **Match rule**: an entry matches when its whole name, or any single word of it, starts with the typed text, ignoring case and with runs of spaces treated as one. "john", "John D" and "doe" all match "John Doe"; "ohn" and "Doe John" do not. Typed text shorter than 3 characters matches nothing and gets the Too many matches reply, unless it is an entry's whole name, so one stray letter cannot flag half the Namelist (decided by the user, 2026-12-08).
-4. The bot answers by the matching **unclaimed** entries:
+3. **Match rule**: an entry matches when the typed text starts at the start of any of its words and runs on from there, ignoring case, accents and punctuation, with runs of spaces treated as one. "john", "John D" and "doe" all match "John Doe"; "ohn" and "Doe John" do not. "Tan Wei Ming" matches "Tan, Wei Ming", "Jose" matches "José", "OBrien" and "O’Brien" match "O'Brien", and "Siew Hoon" matches "Siew-Hoon"; a missing space is not ignored ("Li An" does not match "Lian"). Typed text of fewer than 3 letters or digits (punctuation and spaces not counted) matches nothing and gets the Too many matches reply, unless it is an entry's whole name, so one stray letter cannot flag half the Namelist (decided by the user, 2026-12-08). In a script without upper and lower case, such as Chinese or Tamil, 2 letters are enough: "李明" matches "李明 Li Ming". Text that is the whole name of a claimed entry gets Already claimed and flags that entry, whatever else matches. The exception is an entry spelled exactly as typed (ignoring only case and spaces): it alone is then the answer, Is this you? if it is unclaimed, Already claimed and a flag if it is claimed. So "Jose" finds Jose even when José is claimed; with both unclaimed, both are offered. Nobody is offered another entry because their own is taken (ticket 56).
+4. Otherwise the bot answers by the matching **unclaimed** entries:
 
    | Unclaimed matches | Bot sends |
    | --- | --- |
@@ -650,7 +651,7 @@ Lines marked "(draft)" are new with the Namelist and are to be confirmed (see Op
 | Too many matches | Name search with more than eight unclaimed matches | That account | Type more of the name | | (draft) `🕶 Too many files match that. Give me more of your name.` |
 | No match | Name search with no match at all | That account | Try again as signed up; see HQ | | (draft) `🕶 Nobody by that name on my list. Try again the way you signed up, or see HQ.` |
 | Said no | [No] tapped on Is this you? | That account | Type the name again; see HQ if not on the list | | (draft) `🕶 Then give me your name again, the way you signed up. Not on my list? See HQ.` |
-| Already claimed | A claim of an entry claimed by another account: join link, [Yes], or a name search whose only matches are claimed | That account. HQ is flagged (see Admin panel) | Someone already holds that file; see HQ | The holder's Telegram name; that the holder is told (they are not) | (draft) `🕶 Someone already holds that file. See HQ and they'll sort it out.` |
+| Already claimed | A claim of an entry claimed by another account: join link, [Yes], or a name search for a claimed entry's whole name (unless an unclaimed entry is spelled exactly as typed) or whose only matches are claimed | That account. HQ is flagged (see Admin panel) | Someone already holds that file; see HQ | The holder's Telegram name; that the holder is told (they are not) | (draft) `🕶 Someone already holds that file. See HQ and they'll sort it out.` |
 | Bad join link | `/start join_<entryId>` naming no Namelist entry | That account | Type the name instead | | (draft) `🕶 That link is no good. Type your name instead.` |
 | Already on the Roster | A join link or join button from an account that has claimed an entry | That account | Their Roster name; see HQ if it is wrong | | (draft) `🕶 You're already on the books as Ana L. If that's wrong, see HQ.` |
 | Joined | Entry claimed, no Round running | The player | Their own photo, if any; their Roster name; wait for the Round; Show my code explained; [Show my code] button | | `🕶 Welcome to the ICA, Ana L.`<br>`Sit tight until the Round starts. If someone pulls your sash, tap Show my code and let them scan it. Keep our honour sacred.`<br>`[Show my code]` |
@@ -674,6 +675,7 @@ The Target block has two forms. The long form, `🎯 47, here is your new target
 | Kill by scan | Every accepted scan | The scanner | Dead player's name; running count | A Target; any photo | `✅ Ben K is down. Well done, 47. That's 3.` |
 | New Target after a Kill by scan | Accepted scan where the scanner is the dead player's current Hitman, so inherits their Target. Sent right after Kill by scan, as its own message, and only in a phase where Targets are held | The scanner | Neutral first line; the inherited Target's name last; their photo, if any | The Target name on line 1 | Short form: `🎯 New Target`<br>`Dee M` |
 | Inherited Target | The ring is repaired outside a scan by the scanner: an HQ entry, a scan by the code's mint-time Hitman after a Rotation, or a Remove (or Ask again). Sent at once, and only in a phase where Targets are held | The dead (or removed) player's current Hitman, who may not be the puller | Neutral first line that there is a new Target and the last one is gone; new Target name last | The puller's name; Target name on line 1 | (draft, reordered so the photo above it is not read as the dead Target's) `🎯 New Target. Your last one is already down.`<br>`Dee M` |
+| Kill already on the record | The Hitman scans again a code that already recorded their Kill | The scanner only | The Kill stands | The running count; a Target | (draft) `✅ That one is already on the record, 47.` |
 | Kill recorded at HQ | HQ entry with a puller | The credited puller, alive or dead | Dead player's name; running count | | `✅ The ICA has confirmed it: Ben K is down. That's 3. Keep going, 47.` |
 
 ### Codes, deaths and corrections
@@ -684,7 +686,7 @@ The Target block has two forms. The long form, `🎯 47, here is your new target
 | Death, Deathmatch | Death recorded in a Deathmatch Round by scan or HQ entry | The dead player | They are down; report to HQ now; hands off sashes until back | The killer's name; how the death was recorded | `💀 You're down, 47.`<br>`Report back to HQ now. Hands off every sash until you're back.` |
 | Death, Battle Royale (NPC) | Death recorded in a Battle Royale Round by scan, HQ entry, or a GM tapping an arena death | The dead player | They are down; report to HQ; NPC for the rest of the Round: sash stays on, cannot kill or be killed | The killer's name; how the death was recorded | `💀 You're down, 47.`<br>`Report back to HQ. You're an NPC for the rest of this Round: sash stays on, and you can't kill or be killed.` |
 | Returned from Jail | GM taps Returned on a dead Deathmatch player | That player | Back in play; stay at HQ; Target at the next Rotation | | `🕶 Welcome back, 47. Stay at HQ. Your Target arrives at the next Rotation.` |
-| Revive | GM revives a dead player | That player | The death is struck; alive; Target at the next Rotation | Who recorded the death or who pulled | `🕶 HQ has struck your death from the record. You're alive, 47. Target arrives at the next Rotation.` |
+| Revive | GM revives a dead player | That player | The death is struck; alive; Target at the next Rotation, only when that Rotation will deal one | Who recorded the death or who pulled | `🕶 HQ has struck your death from the record. You're alive, 47. Target arrives at the next Rotation.`<br>With no Target coming (the Safe period is next or running, the Final arena, a Wrap-up, a Deathmatch time limit before the next Rotation, nobody else in the ring) it stops after `You're alive, 47.` A Revive that reopens play uses this form too: any Target is in the Resume message right after it. |
 | Change puller, Kill taken away | GM moves the credit away from a puller (to someone else or to "no Kill") | The old puller | Dead player's name; not their Kill; new running count | The new puller's name | `✅ Correction from HQ: Ben K was not your Kill. You're back to 2.` |
 | Change puller, Kill given | GM moves the credit to a puller | The new puller | Dead player's name; their Kill; new running count | The old puller's name | `✅ Correction from HQ: Ben K was yours after all. That's 3.` |
 
@@ -692,12 +694,12 @@ Change puller never moves the ring, so it never sends a Target. The dead player 
 
 ### Scan refusals
 
-Each refusal sends one line to the Hitman (the scanner) and one to the code's owner. If the scanner is the owner (their own code), both lines go to that one chat. When the token is unknown there is no owner to tell (see Death by scan).
+Each refusal sends one line to the Hitman (the scanner) and one to the code's owner. If the scanner is the owner (their own code), both lines go to that one chat. When the token is unknown there is no owner to tell (see Death by scan). A dead owner is sent nothing. A second scan by the Hitman whose Kill the code recorded is not a refusal line: see Kill already on the record.
 
 | Refusal | To the Hitman | To the code's owner |
 | --- | --- | --- |
-| Not your Target (also an NPC's code, your own code, a code whose owner is no longer alive in the Round) | `❌ No Kill. Ben K is a non-target. Leave them be.` | `❌ That scan didn't count. You're still alive, 47. Get back to business.` |
-| Code expired or already used | `❌ That code is dead. Have your target show a fresh one.` | `❌ Your code burned out. Tap Show my code again.`<br>`[Show my code]` |
+| Not your Target (also your own code, a code whose owner was removed, a removed scanner) | (draft) `❌ No Kill. Ben K is a non-target. Leave them be. If you pulled them before your new Target came, take them to HQ.` | (draft) `❌ That scan didn't count. If your sash was pulled, report to HQ. If not, you're still alive, 47. Get back to business.` |
+| Code expired or already used (also the code of a dead player or an NPC) | `❌ That code is dead. Have your target show a fresh one.` | `❌ Your code burned out. Tap Show my code again.`<br>`[Show my code]` |
 | Safe period, Pause or Wrap-up | `❌ CEASEFIRE. Stand down for the time being, 47.` | `❌ That scan didn't count. If your sash was pulled before the stop, report to HQ.` |
 | Scan arrived late | `❌ That scan reached me too late. Take Ben K to HQ to make it count.` | `❌ A scan of your code came in too late. If your sash was pulled, report to HQ.` |
 | You are dead | `❌ No Kill. You're down yourself. If you pulled first, take it up with HQ.` | `❌ That scan didn't count. If your sash was pulled, report to HQ.` |
@@ -739,7 +741,7 @@ A Broadcast is plain text with no formatting and no photo; it carries the Show m
 | Message | Trigger | Recipient | Must contain | Must never contain | Wording |
 | --- | --- | --- | --- | --- | --- |
 | Pause | GM presses Pause (service up) | Everyone | Paused; hold position; nobody fair game; pulled before now, report to HQ | A Target | `⏸ ROUND PAUSE. Hold where you are, 47. Nobody is fair game. If your sash was pulled before now, report to HQ.` |
-| Resume | GM presses Resume (a fresh Rotation starts) | Everyone; living players get a fresh Target | Live again; fresh Target name last | Target name on line 1 | `▶️ We are live again, 47.`<br>`🎯 New Target`<br>`Dee M` |
+| Resume | GM presses Resume (a fresh Rotation starts) | Everyone; living players get a fresh Target | Live again; fresh Target name last | Target name on line 1 | `▶️ We are live again, 47.`<br>`🎯 New Target`<br>`Dee M`<br>Into a Safe period, the Safe period message goes under the first line instead. |
 | Wrap-up | Play stops: Deathmatch time limit, "end Round now", or a Battle Royale ring down to one outside the Final arena | Everyone | Time; stand down; pulled and never scanned, report to HQ now; results soon | A Target; a winner | `⏹ Time's up, 47. Stand down. If your sash was pulled and never scanned, report to HQ now. Results soon.` |
 | Result, Deathmatch | GM presses Confirm result | Everyone | Round over; ranked players with Kills; the recipient's own count | | `🏆 Round over. Here's how you fare against the other agents:`<br>`1. Cal W, 7`<br>`2. Ana L, 5`<br>`3. Dee M, 4`<br>`Your count: 5.` |
 | Result, Battle Royale | GM presses Confirm result with a winner | Everyone | Round over; the winner's name | | `🏆 Round over. Last one standing: Cal W.` |
@@ -791,15 +793,19 @@ on "/start <payload>" from scanner, with message date tapAt, received at now:
   code = lookup(payload)
   1. if code is null (never minted, or garbage):
        tell scanner "Code expired or used" (Hitman line); stop       # no owner to tell
+     if code.state is used and scanner is code.hitman:
+       tell scanner "Kill already on the record"; stop                  # nobody else is told
   2. if now - tapAt > 30 seconds:
        refuse "Scan arrived late"; stop
   3. if code.state is used or cancelled, or tapAt > code.mintedAt + 2 minutes,
-     or code.round is not the current Round:
+     or code.round is not the current Round,
+     or code.mintedAt is before the owner's latest recorded death:
        refuse "Code expired or used"; stop
   4. if the current Round is not in play (no Round, Pause, Safe period,
      Final arena, Wrap-up, or ended):
        refuse "Safe period, Pause or Wrap-up"; stop
   5. if scanner is not code.hitman, or scanner is code.owner,
+     or scanner was removed from this Round,
      or code.owner is no longer alive in this Round (dead, NPC, removed):
        refuse "Not your Target"; stop
   6. if scanner is dead (or an NPC) in this Round:
@@ -829,7 +835,7 @@ A scanned death is complete. It needs no HQ confirmation and nothing is pending 
 
 ### Same death twice
 
-A death can arrive by scan and by HQ entry, or by two HQ desks. The first write wins. A later scan of a player already recorded dead fails check 5 and gets "Not your Target". A later HQ entry is refused on the admin panel (see Admin panel). The write of a scan must be atomic against an HQ entry of the same player, so one death and at most one Kill are recorded.
+A death can arrive by scan and by HQ entry, or by two HQ desks. The first write wins. A later scan of a code minted before that death fails check 3 and gets "Code expired or used"; the dead player is sent nothing. The Hitman whose scan recorded the Kill is told it is already on the record. A later HQ entry is refused on the admin panel (see Admin panel). The write of a scan must be atomic against an HQ entry of the same player, so one death and at most one Kill are recorded.
 
 ### When a scan cannot happen
 
@@ -851,6 +857,7 @@ A join link claims a Namelist entry (see Join flow). It is not a code and none o
 - A code lives **2 minutes** from the moment the service handles the tap on Show my code (`mintedAt`).
 - A scan counts as within the lifetime if its tap time (`date` field) is at or before `mintedAt + 2 minutes`.
 - A fresh tap on Show my code cancels the owner's previous code at once, whether or not it had expired.
+- A code minted before its owner's latest recorded death is no good, even once they are back in the ring. If that death is revived it no longer counts, and the code is good again for what is left of its 2 minutes.
 - A code belongs to the Round it was minted in; it is never good in another Round.
 
 ### Who it is good for
@@ -862,7 +869,7 @@ A join link claims a Namelist entry (see Join flow). It is not a code and none o
 ### What uses it up
 
 - **Only a recorded Kill.** Every refused scan (bystander, wrong Hitman, own code, late, wrong phase, dead scanner) leaves the code live until it expires or is cancelled.
-- Replays are therefore harmless: after a Kill the code is used, and any later Start on it gets "Code expired or used". In the device test, three Start taps on one code during an outage produced one acceptance and two refusals as used.
+- Replays are therefore harmless: after a Kill the code is used, and any later Start on it records nothing: the Hitman whose Kill it is gets "Kill already on the record", anyone else "Code expired or used". In the device test, three Start taps on one code during an outage produced one acceptance and two refusals as used.
 
 ### The 30-second scan-age rule
 
@@ -884,13 +891,13 @@ The service refuses to mint a code that could never be scanned:
 
 | Refusal | Condition | Hitman is told | Owner is told |
 | --- | --- | --- | --- |
-| Not your Target | Scanner is not the mint-time Hitman; or is the owner; or the owner is already dead, an NPC or removed | No Kill; the scanned player is not your Target | The scan did not count; you are still alive |
-| Code expired or already used | Unknown token, cancelled, used, past 2 minutes, or from another Round | The code is dead; ask for a fresh one | Tap Show my code again (with the button) |
+| Not your Target | Scanner is not the mint-time Hitman; or is the owner; or was removed; or the owner was removed | No Kill; the scanned player is not your Target; a pull made before the new Target goes to HQ | The scan did not count; if your sash was pulled, report to HQ; if not, you are still alive |
+| Code expired or already used | Unknown token, cancelled, used (by another's Kill), past 2 minutes, from another Round, or minted before the owner's latest death (so any code of a dead player or an NPC) | The code is dead; ask for a fresh one | Tap Show my code again (with the button) |
 | Safe period, Pause or Wrap-up | The Round is not in play | No Kills now | If your sash was pulled before the stop, report to HQ |
 | Scan arrived late | Tap more than 30 s before receipt | Go to HQ to make it count | If your sash was pulled, report to HQ |
 | You are dead | Scanner is dead or an NPC | You are dead; a pull before your death goes to HQ | If your sash was pulled, report to HQ |
 
-The exact lines are in the message catalogue.
+A dead owner is told nothing. The exact lines are in the message catalogue.
 
 ## Known device facts and limits
 
@@ -982,6 +989,8 @@ The panel is one app with these areas. Exact visual layout is the builder's choi
 7. **Namelist**: every Namelist entry with its photo, name, the Telegram account that claimed it (or "not joined") and any claim flags; the CSV import and Add entry.
 8. **Registration desk**: a phone page to find an entry, take its photo and show its join link.
 
+While its polls fail, the panel keeps the last state it got and shows a "connection lost" mark, on the Registration desk page too. The mark clears by itself when a poll succeeds.
+
 ### Control availability
 
 "Yes" means the control is shown and works; otherwise it is not offered.
@@ -995,13 +1004,13 @@ The panel is one app with these areas. Exact visual layout is the builder's choi
 | Close Zone early (BR) | | Yes | | | | | No |
 | Hold Zone (BR) | | Yes | | | | | No |
 | Start Final arena (BR) | | Yes | | | | | Yes |
-| Undo Start Final arena (BR) | | Yes, until the Safe period starts | | | | | No |
+| Undo Start Final arena (BR) | | Yes, until the Safe period starts | Yes, until the Safe period starts | | | | No |
 | HQ entry | | Yes | Yes | Yes | | Yes | No |
 | Arena death (BR) | | | | | Yes | | No |
 | Change puller | | Yes | Yes | Yes | Yes | Yes | No |
-| Revive | | Yes | Yes | Yes | Yes | Yes | No |
+| Revive | | Yes | Yes | Yes | Yes | Yes | Yes |
 | Returned (DM) | | Yes | Yes | | | | No |
-| Undo Returned (DM) | | Yes, until the next Rotation | Yes | | | | No |
+| Undo Returned (DM) | | Yes, until the next Rotation | Yes | | | | Yes |
 | Confirm result | | | | | Yes | Yes | Yes |
 | Broadcast | Yes | Yes | Yes | Yes | Yes | Yes | Yes (shows the Roster count) |
 | Bonus Kill | | Yes | Yes | Yes | Yes | Yes | No |
@@ -1022,7 +1031,7 @@ The Namelist area lists every entry, Roster or not. Each row shows the entry's p
 - **Take photo** (any time): opens the entry on the Registration desk page (below). Retaking replaces the photo; nobody is messaged, and the next Target message carrying that player uses the new photo.
 - **Claim flag**: shown on an entry when an account was refused because the entry was already claimed (see Join flow, Wrong links): the refused account's Telegram name and username, and when. **Dismiss flag** clears it once HQ has checked. Ask again or Remove on the holder does not clear it; the GM dismisses it.
 - **Ask again** (any time, any player state; confirm tap): unlinks the account from its entry and asks it to name itself again. It is a Remove (below) with the Ask again message instead of the Removed message. The entry is unclaimed at once, so its rightful owner can claim it.
-- **Remove** (any time, any player state; confirm tap): takes the player off the Roster at once and releases the claim. If they are in the ring, the ring is repaired as at a death (their Hitman inherits their Target; see Game engine rules). No Kill is credited and nothing is added to the death list. Kills they already made stay for that Round. In Battle Royale a Remove lowers the living count like a death, for the Final arena trigger and for the ring down to one. The removed player is told, with how to come back (see Message catalogue). There is no restore button: a removed player comes back by claiming an entry again in the bot, and is then a late joiner.
+- **Remove** (any time, any player state; confirm tap; refused on the last living player of a Battle Royale Wrap-up, see Ring rules, as is Ask again): takes the player off the Roster at once and releases the claim. If they are in the ring, the ring is repaired as at a death (their Hitman inherits their Target; see Game engine rules). No Kill is credited and nothing is added to the death list. Kills they already made stay for that Round. In Battle Royale a Remove lowers the living count like a death, for the Final arena trigger and for the ring down to one. The removed player is told, with how to come back (see Message catalogue). There is no restore button: a removed player comes back by claiming an entry again in the bot, and is then a late joiner.
 - There is no control to delete a Namelist entry. An entry for someone who never came stays unclaimed and harmless.
 - **Roster check** (advised, not enforced): before a Round a GM looks over the Namelist for open claim flags, Roster players with no photo (a joker on an absent camper's entry has none), a Telegram name that does not fit its Namelist name, and who has not joined. Nothing stops a Round starting unchecked.
 
@@ -1030,7 +1039,7 @@ The Namelist area lists every entry, Roster or not. Each row shows the entry's p
 
 A phone page in the admin panel, behind the same passcode, used on registration day and later for retakes and late sign-ups.
 
-1. **Find**: a name search on the Namelist, matching as the GM types on any part of the name, ignoring case. Each match shows its photo (if any) and whether it is claimed. "Add entry" is offered here too.
+1. **Find**: a name search on the Namelist, matching as the GM types on any part of the name, ignoring case, accents, punctuation and spaces at the ends. Each match shows its photo (if any) and whether it is claimed. "Add entry" is offered here too.
 2. **Take photo**: a file input for images, which on a phone offers the camera or the photo library. The page shrinks the picture in the browser to at most 800 pixels on its longest side, as a JPEG at quality 0.8 (typically under 150 KB), shows it, and saves it on a tap. The service refuses a file over 700 KB or not a JPEG. Picking from the library is how photos taken while the service was down are uploaded later.
 3. **Join link**: once the photo is saved (or straight away, for an entry with no photo), the page shows the entry's join link as a large QR code. The player scans it with their phone camera and taps Start. The page shows "Joined as <Telegram name>" once the claim lands (it polls like the rest of the panel). For an entry already claimed it shows the holder instead of the QR code.
 
@@ -1052,6 +1061,8 @@ Shown when the state is No Round. The form is prefilled with the last Round's se
 
 - One button. The confirm step shows the mode and the Roster count.
 - Refused while a Round is running (including Wrap-up), and when the Roster has fewer than two players. The refusal says why.
+- A Battle Royale Start with fewer than three players on the Roster is refused first, with "Battle Royale needs at least three players on the Roster; it has 2."
+- A Battle Royale Start is also refused when the living count that triggers the Final arena is at or above the Roster count, with "The living count that triggers the Final arena must be below the Roster count, which is 24."
 - A Deathmatch Start is also refused when the Top ring size is 1, negative or not a whole number, or when the size is above 0 and the split threshold is below size + 2.
 - On confirm, Rotation zero fires at once. There is no scheduled start and no countdown.
 - Every Round starts with every Roster player alive, Kills at zero and a fresh ring. Only the Roster carries over from earlier Rounds.
@@ -1078,7 +1089,7 @@ The Zones area lists every Zone in order, with the Rotation it closes on, closed
 
 ### HQ desk: search and player rows
 
-- **Search**: matches Roster players as the GM types, on any part of the name, ignoring case. Every match is a row with the photo, the full name and its state. The photo tells the GM which match is the person in front of them; failing that, the player can read their own Roster name off their phone.
+- **Search**: matches Roster players as the GM types, on any part of the name, ignoring case, accents, punctuation and spaces at the ends. Every match is a row with the photo, the full name and its state. The photo tells the GM which match is the person in front of them; failing that, the player can read their own Roster name off their phone.
 - **Player states shown**:
   - alive;
   - dead (in Deathmatch shown as in Jail until Returned; in Battle Royale an NPC). A scanned death shows how and when, e.g. "scanned by Ana, 21:42", so a GM seeing a scanned player at the desk does nothing;
@@ -1108,7 +1119,7 @@ In the Final arena a GM taps each dead player on the panel. No puller is recorde
 
 ### Change puller
 
-- Offered on any death of the current Round, scanned or entered, until Confirm result.
+- Offered on any scanned or entered death of the current Round until Confirm result. Not offered on an arena death, which never carries a Kill.
 - The GM picks a new puller from the same choices as HQ entry, including "no Kill".
 - Moves or removes the Kill credit only; the ring is not touched. The old and the new puller are both told (see Message catalogue).
 - Once a Deathmatch player is marked Returned, Change puller to "no Kill" is the only fix left for that death.
@@ -1116,8 +1127,8 @@ In the Final arena a GM taps each dead player on the panel. No puller is recorde
 ### Revive
 
 - Offered on a player who is currently dead, in either mode, until Confirm result. Not offered once a Deathmatch player is marked Returned.
-- Deletes the player's current death and its Kill. The player is told they are alive and rejoins the ring at the next Rotation. The old ring is not rebuilt: the Hitman who inherited a Target keeps it until then.
-- In a Battle Royale Wrap-up reached because the ring was down to one, reviving the last death puts the Round back into play at a fresh Rotation.
+- Deletes the player's current death and its Kill. The player is told they are alive, and that a Target comes at the next Rotation only when that Rotation will deal one, and rejoins the ring then. The old ring is not rebuilt: the Hitman who inherited a Target keeps it until then.
+- In a Battle Royale Wrap-up reached because the ring was down to one, reviving the last death puts the Round back into play at a fresh Rotation, or into a full Safe period if play had stopped in one or that Rotation starts it.
 
 ### Returned (Deathmatch)
 
@@ -1290,7 +1301,7 @@ Proposed, minimal. It stores what the decided behaviour needs; the rules themsel
 | Field | Purpose |
 | --- | --- |
 | `name` | Namelist name, from the import, Add entry or Edit name |
-| `nameKey` | name lowercased with spaces removed, for the uniqueness check |
+| `nameKey` | name lowercased with spaces removed and accents composed (Unicode NFC), for the uniqueness check; one stored before ticket 56 may be decomposed, so it is composed when compared |
 | `claimedBy` | the Telegram user ID that claimed it, or null |
 | `photoAt` | when the current photo was saved, or null for no photo |
 | `photoFileId` | Telegram's `file_id` for the current photo once sent, or null. Cleared by a retake |
@@ -1496,7 +1507,7 @@ Each ends with the decision ticket that came closest.
 2. **Expiry timestamp.** Whether the 2-minute lifetime is judged at the tap (`date` field, as proposed) or at receipt. The difference is at most 30 seconds after the late check. (Scan refusals and code lifetime)
 3. **Code for a player who is alive but not in the ring** (Deathmatch late joiner, Returned or revived player waiting for the next Rotation). They have no Hitman, so a code could never be scanned; under the "never mint a code that could never be scanned" rule it should be refused, but no wording exists. (Scan refusals and code lifetime)
 4. **Final arena.** Scans and Show my code in the Final arena are refused (arena pulls are not Kills), but the settled refusal wording says "CEASEFIRE. Stand down for the time being, 47." to the Hitman and "Nobody is fair game right now" on Show my code, neither of which fits the arena. Wording needed for both phones and for Show my code. (Battle Royale additions, Bot message voice)
-5. **Owner told "still alive" when they were really pulled.** A code minted after a Rotation for a pull made before it is refused as "Not your Target", which tells the owner "You're still alive, 47. Get back to business." The settled rule says that death goes to HQ entry. The owner's line, or a separate refusal, needs deciding. (Scan refusals and code lifetime)
+5. *Settled by ticket 54:* a "Not your Target" refusal now tells both phones that an earlier pull goes to HQ. (Scan refusals and code lifetime)
 6. **Name of the code command** (prototypes used `/code`), and whether Show my code should also be a persistent reply-keyboard button so a player can find it in the dark without scrolling to the Joined message. (Join flow, QR scan mechanics)
 7. **`/start` and free text from a player already on the Roster**, in each state: show their status, repeat the join confirmation, or ignore. Also whether a scanned `/start <token>` from someone not on the Roster should also start the join flow. (Join flow)
 8. **Re-sending the current Target on request.** No command exists to see one's Target again after losing the message. (Bot message voice)
@@ -1505,7 +1516,7 @@ Each ends with the decision ticket that came closest.
 11. **Remove and inherited Target wording.** The Hitman of a removed (or asked-again) player gets their Target at once; the only wording ("New Target. Your last one is already down") speaks of a death. Confirm it or write a variant. (GM round controls, Bot message voice)
 12. **HQ entry where the credited puller is also the current Hitman.** Two messages (Kill recorded at HQ, then Inherited Target) or one combined message like the scan's. (Death registration at HQ)
 13. **Revive and the puller.** A Revive deletes the death and its Kill; whether the puller is told their Kill was removed (as on a Change puller) is not stated. Also whether an undone Returned tap messages the player. (Death registration at HQ)
-14. **Resume variants.** What a player not in the ring (dead, NPC, waiting) gets on Resume (proposed: the first line only), and what everyone gets when a Pause during a Safe period ends (the Safe period restarts; no Target is assigned). Also the message when a Revive in a Battle Royale Wrap-up puts the Round back into play at a fresh Rotation. (GM round controls, Outage recovery)
+14. **Resume variants.** What a player not in the ring (dead, NPC, waiting) gets on Resume (proposed: the first line only), and what everyone gets when a Pause during a Safe period ends (settled by ticket 54: the Resume line above the Safe period message). Also the message when a Revive in a Battle Royale Wrap-up puts the Round back into play at a fresh Rotation. (GM round controls, Outage recovery)
 15. **Zone message edge cases**: a Rotation that carries both a closure and the next warning (order of lines), and whether a hold after a warning has gone out is announced or the warning simply repeats before the new closure. (Battle Royale additions, GM round controls)
 16. **Ring of one in Deathmatch.** When a scan or entry leaves one player in the ring, their inherited Target would be themselves. What the bot sends is not decided. (Target assignment rules)
 17. **Deathmatch result**: how many ranked lines the bot shows (the example shows three; the TV board shows eight) and how ties are shown. (Bot message voice, GM round controls)
@@ -1545,7 +1556,7 @@ Choices this spec made for the Namelist and registration photo that the user has
 1. **Consent.** The camp's sign-up consent is assumed to cover taking, storing, showing and sending campers' photos as described in Photos and privacy, including Telegram's own copies, which cannot be deleted. Blocks registration day, not building. (ADR 0003)
 2. **Player identity is the Telegram account.** Kills and Round state follow the account, not the Namelist entry, so a wrong link fixed mid-Round keeps the Kills with the person who made them, and the existing engine keeps its player IDs. Blocks the data-model change. (ADR 0003)
 3. **Ask again is a Remove** that also asks the account for its name: the claim is released at once and the player leaves the ring until they claim again, as a late joiner. The alternative (stay in the ring while re-picking) leaves a player with no entry, or two players with one name. Blocks reworking Ask again. (ADR 0003)
-4. **Name search rule**: the whole name or any word of it starts with the typed text, ignoring case; only unclaimed entries are offered; up to eight candidates as buttons. Does not block (the rule is one function). (ADR 0003)
+4. **Name search rule**: the typed text starts at the start of any word of the name, ignoring case, accents and punctuation; the whole name of a claimed entry is Already claimed, unless an unclaimed entry is spelled exactly as typed, which is then offered; otherwise only unclaimed entries are offered; up to eight candidates as buttons. Does not block (the rule is one function). (ADR 0003)
 5. **No "Is this you?" on the join link**: the desk GM watches the scan, so it claims at once. Does not block. (ADR 0003)
 6. **Already claimed is flagged, not resolved**: the refused account's Telegram name and username go on the entry's row until a GM dismisses them; the holder is not told. Does not block. (ADR 0003)
 7. **Kill by scan split in two**: the Kill line and the new Target go as two messages, and the Inherited Target line is reordered to "New Target. Your last one is already down.", so a photo is never read as the dead player's. This changes two settled lines. Blocks the Target-photo work only for wording. The user's 2026-12-11 revision kept the old Inherited Target order plus a colon; the spec's reordered line was kept. (ADR 0003)

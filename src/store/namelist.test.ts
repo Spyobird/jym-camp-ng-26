@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Firestore } from '@google-cloud/firestore';
-import { checkEntryName, nameKey, namelistStore, newEntry, parseCsv, planImport, searchNamelist } from './namelist.ts';
+import { checkEntryName, nameHas, nameKey, namelistStore, newEntry, parseCsv, planImport, searchNamelist } from './namelist.ts';
 
 const sarah = { e1: newEntry('Sarah T') };
 
@@ -94,6 +94,87 @@ it('search answer by unclaimed matches: one, two to eight in name order, more th
   expect(searchNamelist('smith', namelistOf([...smiths(3), 'Amy Smith'], ['Amy Smith']))).toEqual({ result: 'several', ids: smiths(3) });
 });
 
+it.each([
+  ['Wei Ming', 'Tan Wei Ming'],
+  ['Tan Wei Ming', 'Tan, Wei Ming'],
+  ['tan wei', 'Tan,Wei Ming'],
+  ['Jose', 'José'],
+  ['Jose\u0301', 'José'],
+  ['O’Brien', "Pat O'Brien"],
+  ["O'Brien", 'Pat O’Brien'],
+  ['OBrien', "Pat O'Brien"],
+  ['Oʼbrien', "Pat O'Brien"],
+  ['obrien mary ann', "O'Brien, Mary-Ann"],
+  ['Beth', 'Elizabeth (Beth)'],
+  ['Elizabeth Beth', 'Elizabeth (Beth)'],
+  ['Siew Hoon', 'Ng Siew-Hoon'],
+  ['siewhoon', 'Ng Siew-Hoon'],
+  ['Siew-Hoon', 'Ng Siew Hoon'],
+  ['JR Tan', 'J.R. Tan'],
+  ['J R Tan', 'J.R. Tan'],
+  ['J.R. Tan', 'JR Tan'],
+  ['Kumar so Raju', 'Kumar s/o Raju'],
+  ['s/o raju', 'Kumar S/O Raju'],
+  ['Nurain', "Nur'Ain Binte Ali"],
+  ['Ｔａｎ', 'Tan Wei Ming'],
+  ['李明', '李明 Li Ming'],
+  ['李明', 'Li Ming (李明)'],
+  ['Li Ming', '李明 Li Ming'],
+  ['李', '李'],
+  ['John Lim ❤️', 'John Lim'],
+  ['John Lim', 'John Lim ❤️ Tan'],
+  ['John Lim Tan', 'John Lim ❤️ Tan'],
+  ['கமலா', 'கமலா Kamala'],
+])('search: %s finds %s', (typed, name) => {
+  expect(searchNamelist(typed, namelistOf([name, 'Zed Q']))).toEqual({ result: 'one', id: name });
+});
+
+it('search: text inside a word, words in another order or run together, and other vowel signs do not match', () => {
+  expect(searchNamelist('Li An', namelistOf(['Lian Goh', 'Tan Li An']))).toEqual({ result: 'one', id: 'Tan Li An' });
+  for (const [typed, name] of [['eth', 'Elizabeth (Beth)'], ['Wei Ming Tan', 'Tan Wei Ming'], ['Soh', 'Kumar s/o Hari'], ['கமலி', 'கமலா']])
+    expect(searchNamelist(typed, namelistOf([name]))).toEqual({ result: 'none' });
+});
+
+it('search: one Chinese character, two letters with punctuation, or no letters at all is Too many matches and flags nobody', () => {
+  const names = ['李明 Li Ming', 'Kumar s/o Raju', 'Jo-Ann Tan'];
+  for (const typed of ['李', '李!', 's/o', 'jo.', '...', '👍', ' ']) expect(searchNamelist(typed, namelistOf(names, names))).toEqual({ result: 'tooMany' });
+});
+
+it('search: names that fit the text equally are all offered', () => {
+  for (const typed of ['jose', 'José']) expect(searchNamelist(typed, namelistOf(['José', 'Jose']))).toMatchObject({ result: 'several' });
+  expect(searchNamelist('john lim', namelistOf(['John Lim', 'John Lim B']))).toEqual({ result: 'several', ids: ['John Lim', 'John Lim B'] });
+});
+
+it.each([['José', 'Jose'], ['Jose', 'José'], ['Lian', 'Li-An'], ['Li-An', 'Lian']])('search: with a whole name taken, the exact spelling wins: %s, not %s', (own, other) => {
+  const names = [own, other, `${own} B`];
+  expect(searchNamelist(own, namelistOf(names, [other]))).toEqual({ result: 'one', id: own });
+  expect(searchNamelist(own, namelistOf(names, [own]))).toEqual({ result: 'claimed', ids: [own] });
+  expect(searchNamelist(own, namelistOf(names, [own, other]))).toEqual({ result: 'claimed', ids: [own] });
+});
+
+it('search: the whole name of a claimed entry is Already claimed and flags only that entry, whatever else matches', () => {
+  const lims = ['John Lim', 'John Lim B', 'John Lim C'];
+  for (const typed of ['John Lim', ' john  lim. ']) expect(searchNamelist(typed, namelistOf(lims, ['John Lim', 'John Lim C']))).toEqual({ result: 'claimed', ids: ['John Lim'] });
+  expect(searchNamelist('john lim b', namelistOf(lims, ['John Lim']))).toEqual({ result: 'one', id: 'John Lim B' });
+  expect(searchNamelist('jose', namelistOf(['José', 'Jose Tan'], ['José']))).toEqual({ result: 'claimed', ids: ['José'] });
+  const many = Array.from({ length: 9 }, (_, i) => `John Lim ${i}`);
+  expect(searchNamelist('John Lim', namelistOf(['John Lim', ...many], ['John Lim']))).toEqual({ result: 'claimed', ids: ['John Lim'] });
+});
+
+it('desk search: any part of the name, with accents, case, punctuation and spaces at the ends ignored; nothing typed finds everyone', () => {
+  for (const typed of ['jose', ' JOSÉ ', 'ose', 'obrien', 'O’B', 'é o', '', ' ']) expect(nameHas("José O'Brien", typed)).toBe(true);
+  for (const typed of ['josa', 'brien jose']) expect(nameHas("José O'Brien", typed)).toBe(false);
+});
+
+it('name rule: composed and decomposed accents are one name, also against a nameKey stored before; an accent makes another name', () => {
+  const [composed, decomposed] = ['José', 'Jose\u0301'];
+  expect(nameKey(decomposed)).toBe(nameKey(composed));
+  expect(planImport(`name\n${composed}\n${decomposed}\nJose\n`, {})).toMatchObject({ added: [composed, 'Jose'], skipped: [{ row: 3, reason: 'same name as row 2' }] });
+  const old = { e1: { name: decomposed, nameKey: 'jose\u0301' } };
+  for (const typed of [composed, decomposed]) expect(checkEntryName(typed, old)).toEqual({ result: 'taken', holder: decomposed });
+  expect(checkEntryName('Jose', old)).toMatchObject({ result: 'accepted' });
+});
+
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two Add entry calls with the same name at once leave one entry', async () => {
   const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
@@ -124,4 +205,15 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two portalKey calls at once on 
   expect(await namelist.portalKey('e2', 'k1')).toEqual({ result: 'held' });
   expect((await db.doc('namelist/e2').get()).data()).not.toHaveProperty('portalKey');
   expect(await namelist.portalKey('nope', 'k1')).toEqual({ result: 'unknown' });
+});
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Add entry and Edit name find a name stored with decomposed accents', async () => {
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
+  const namelist = namelistStore(db);
+  await db.doc('namelist/e1').set({ ...newEntry('Jose\u0301'), nameKey: 'jose\u0301' }); // as stored before nameKey was composed
+  await db.doc('namelist/e2').set(newEntry('Ben K'));
+  expect(await namelist.add('José')).toMatchObject({ result: 'taken' });
+  expect(await namelist.editName('e2', 'José')).toMatchObject({ result: 'taken' });
+  expect(await namelist.editName('e1', 'José')).toMatchObject({ result: 'accepted' });
+  expect(await namelist.add('Jose')).toMatchObject({ result: 'accepted' });
 });

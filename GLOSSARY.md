@@ -58,10 +58,10 @@ A dead Battle Royale player, who keeps a sash but can neither kill nor be killed
 A named area of the campsite that is open for play until it closes on a Rotation during a Battle Royale Round.
 
 **Safe period**:
-The one Rotation before the Final arena, in which nobody has a Target and no Kill can be recorded.
+The one Rotation before the Final arena, in which nobody has a Target and no new pull counts, while HQ can still record an earlier one.
 
 **Pause**:
-A GM-called stop of a Round, during which the clock is halted, nobody has a Target and no Kill can be recorded.
+A GM-called stop of a Round, during which the clock is halted, nobody has a Target and no new pull counts, while HQ can still record an earlier one.
 _Avoid_: Freeze, void
 
 **Wrap-up**:

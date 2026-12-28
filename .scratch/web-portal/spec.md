@@ -165,7 +165,7 @@ A Portal Hitman scans with the phone's camera app, which opens `/play#scan=<toke
 | Case | Result |
 | --- | --- |
 | The post fails or times out (10 seconds) | "That scan didn't get through", with **Try again** and "or take them to HQ". The page never retries by itself. A reload before an answer posts the token again, but a code dies 2 minutes after it was made, so a pull is not recorded long after it happened |
-| A retry of a scan that did record | Answered "✅ That one is already on the record, 47." (a draft), not "That code is dead". It is recognised by a used code whose Hitman is this player. Nobody is messaged again. It still reads so after a Revive has struck that Kill: accepted |
+| A retry of a scan that did record | Answered "✅ That one is already on the record, 47." (a draft), not "That code is dead". `scan` itself answers this, for Telegram players too. It is recognised by a used code whose Hitman is this player. Nobody is messaged again. It still reads so after a Revive has struck that Kill: accepted |
 | Not signed in | Nothing is recorded. "This browser isn't signed in. If they're your Target, take them to HQ.", with **Open in Telegram**, the same token's Telegram link, for a Telegram player. This screen wins over "You're signed out". The 401's body carries `botUsername`, or null when it is not known yet; then the text shows alone |
 | A Portal player scans a Telegram link | Telegram's own web page opens and nothing is recorded. They were not that code's Hitman, so no Kill is lost |
 | A Telegram player opens a Portal link and taps Open in Telegram | The bot refuses it as usual, because they are not that code's Hitman |

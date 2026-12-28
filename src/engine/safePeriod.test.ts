@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { backOn, paused, safePeriod, wrapUp } from '../bot/messages.ts';
 import { reviveAndReopen } from './battleRoyale.ts';
 import { boardView } from './board.ts';
-import { ROTATION_MS, dueTick } from './clock.ts';
+import { ROTATION_MS, countdownEnd, dueTick } from './clock.ts';
 import { enterDeath } from './hqEntry.ts';
 import { pause, resume } from './pause.ts';
 import { rotationStep } from './round.ts';
@@ -10,6 +10,8 @@ import type { BattleRoyaleSettings, Game, Outcome, Participant, Round, ZoneState
 import { removePlayer } from './roster.ts';
 import { startFinalArena, undoStartFinalArena } from './safePeriod.ts';
 import { holdZone } from './zones.ts';
+import { driverPass } from '../driver.ts';
+import type { Rounds } from '../store/rounds.ts';
 
 const NOW = Date.UTC(2026, 11, 8, 20, 0);
 const roster = ['Ana L', 'Ben K', 'Cal W', 'Dee M', 'Eve P'].map((name, i) => ({ id: String(i + 1), name, chatId: 101 + i }));
@@ -119,7 +121,7 @@ it('the living count reaching one during the Safe period enters Wrap-up', () => 
   expect(texts(o).filter(([, t]) => t === wrapUp())).toEqual(everyone(wrapUp(), ['1', '3', '4', '5']));
 });
 
-it('Pause in the Safe period, Resume at R: anchorAt R, anchorRotation n, no reshuffle, the Resume line only; the next tick is n + 1 at R + 5 min', () => {
+it('Pause in the Safe period, Resume at R: anchorAt R, anchorRotation n, no reshuffle, the Resume line above the Safe period message; the next tick is n + 1 at R + 5 min', () => {
   let g = game({ state: 'Safe period', currentRotation: 4, anchorRotation: 0 });
   const paused_ = pause(g, NOW + 21 * 60_000);
   expect(texts(paused_)).toEqual(everyone(paused()));
@@ -127,7 +129,7 @@ it('Pause in the Safe period, Resume at R: anchorAt R, anchorRotation n, no resh
   expect(g.round).toMatchObject({ state: 'Paused', pausedFrom: 'Safe period' });
   const R = NOW + 40 * 60_000;
   const resumed = resume(g, R, Math.random);
-  expect(texts(resumed)).toEqual(everyone(backOn()));
+  expect(texts(resumed)).toEqual(everyone(`${backOn()}\n${SAFE}`));
   g = apply(g, resumed);
   expect(g.round).toMatchObject({ state: 'Safe period', anchorAt: R, anchorRotation: 4, currentRotation: 4, pausedAt: null, ring: ['1', '2', '3'] });
   expect(dueTick(g.round!, R + ROTATION_MS - 1)).toBeNull();
@@ -139,6 +141,37 @@ it('a collapsed tick with the trigger pending starts the Safe period', () => {
   const tick = rotationStep(g, 8, Math.random);
   expect(apply(g, tick).round).toMatchObject({ state: 'Safe period', currentRotation: 8 });
   expect(texts(tick)).toEqual(everyone(SAFE));
+});
+
+it('a Safe period that starts late, after an outage, still lasts one full Rotation; the Final arena follows it', async () => {
+  let g = game({ arenaRequestedAt: NOW });
+  const rounds: Rounds = {
+    current: async () => g,
+    runCommand: async (command) => {
+      const o = command(g);
+      if (!('refusal' in o)) g = apply(g, o);
+      return o;
+    },
+  };
+  const pass = (now: number) => driverPass(() => g.round, rounds, now, Math.random);
+  const back = NOW + 8 * ROTATION_MS + 4 * 60_000; // four minutes into Rotation 8
+  await pass(back);
+  expect(g.round).toMatchObject({ state: 'Safe period', currentRotation: 8 });
+  expect(countdownEnd(g.round!)).toBe(back + ROTATION_MS);
+  await pass(back + ROTATION_MS - 1);
+  expect(g.round!.state).toBe('Safe period');
+  await pass(back + ROTATION_MS);
+  expect(g.round).toMatchObject({ state: 'Final arena', currentRotation: 9 });
+});
+
+it('Undo Start Final arena is offered while Paused from play, and Resume then deals Targets', () => {
+  let g = apply(game(), startFinalArena(game(), NOW));
+  g = apply(g, pause(g, NOW));
+  g = apply(g, undoStartFinalArena(g));
+  expect(g.round).toMatchObject({ state: 'Paused', arenaRequestedAt: null });
+  expect(apply(g, resume(g, NOW + 60_000, Math.random)).round!.state).toBe('In play');
+  const held = game({ state: 'Paused', pausedFrom: 'In play', arenaRequestedAt: NOW } as Partial<Round>, { '3': p('dead') });
+  expect(undoStartFinalArena(held)).toEqual({ refusal: 'The living count is at the trigger number: the Final arena stays on.' });
 });
 
 it('the TV board Safe period row: the line without its emoji, the countdown to the Final arena, Top Kills final, every Zone struck through', () => {

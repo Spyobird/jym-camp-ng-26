@@ -1,7 +1,7 @@
 # Show my code on the Portal, and the link by Hitman
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 03
 
 ## Goal
@@ -63,18 +63,27 @@ In [spec.md](../spec.md):
 
 ## Acceptance
 
-- [ ] Engine test (`src/engine/code.test.ts`), all four pairings, checking the exact `qr`: Telegram owner and Telegram Hitman → `https://t.me/...`; Telegram owner and Portal Hitman → `<base>/play#scan=<token>`; Portal owner and Telegram Hitman → `https://t.me/...`; Portal owner and Portal Hitman → `<base>/play#scan=<token>`.
-- [ ] Engine test: a Portal player alone in the ring gets a Telegram link and `hitman: ''`.
-- [ ] Engine test: with the Top ring split, the link follows the Hitman in the owner's own loop (`loopOf`), not the previous player in `round.ring`.
-- [ ] Engine test: Telegram link needed and no bot username → the new refusal, with no `code` in the outcome; Portal link needed and no bot username → a code; Portal link needed and no base URL → the new refusal. A dead player with no bot username still gets the "already down" refusal.
-- [ ] Bot test (`src/bot/bot.test.ts`, `memoryRounds`): `/code` from a Telegram owner whose Hitman is on the Roster with `chatId: null` gives a `qr` with the Portal link; the existing tests with a Telegram link pass unchanged.
-- [ ] Route test (`src/web/app.test.ts`): in play, `POST /api/play/code` answers the caption, `expiresAt` two minutes after the mint, and a `qr` whose bytes equal `qrPng` of the `qr` in the outcome's message (`outbound` in the test holds it). No Round → 200 `{ refusal }` with the catalogue's text. Bot username unknown and a Telegram Hitman → the new refusal. No cookie, or a cleared key → 401 and no command run.
-- [ ] Manual, Chrome device mode with in-memory stand-ins: the code opens full screen on white, counts down, and closes on a tap, at zero and on death; a message that arrives while it is open shows under it; the button is reachable without scrolling on a small phone (375 x 667).
-- [ ] CHANGELOG line under Unreleased, Added.
-- [ ] Existing tests still pass (`npm run build` and `npm test`).
+- [x] Engine test (`src/engine/code.test.ts`), all four pairings, checking the exact `qr`: Telegram owner and Telegram Hitman → `https://t.me/...`; Telegram owner and Portal Hitman → `<base>/play#scan=<token>`; Portal owner and Telegram Hitman → `https://t.me/...`; Portal owner and Portal Hitman → `<base>/play#scan=<token>`.
+- [x] Engine test: a Portal player alone in the ring gets a Telegram link and `hitman: ''`.
+- [x] Engine test: with the Top ring split, the link follows the Hitman in the owner's own loop (`loopOf`), not the previous player in `round.ring`.
+- [x] Engine test: Telegram link needed and no bot username → the new refusal, with no `code` in the outcome; Portal link needed and no bot username → a code; Portal link needed and no base URL → the new refusal. A dead player with no bot username still gets the "already down" refusal.
+- [x] Bot test (`src/bot/bot.test.ts`, `memoryRounds`): `/code` from a Telegram owner whose Hitman is on the Roster with `chatId: null` gives a `qr` with the Portal link; the existing tests with a Telegram link pass unchanged.
+- [x] Route test (`src/web/app.test.ts`): in play, `POST /api/play/code` answers the caption, `expiresAt` two minutes after the mint, and a `qr` whose bytes equal `qrPng` of the `qr` in the outcome's message (`outbound` in the test holds it). No Round → 200 `{ refusal }` with the catalogue's text. Bot username unknown and a Telegram Hitman → the new refusal. No cookie, or a cleared key → 401 and no command run.
+- [x] Manual, Chrome device mode with in-memory stand-ins: the code opens full screen on white, counts down, and closes on a tap, at zero and on death; a message that arrives while it is open shows under it; the button is reachable without scrolling on a small phone (375 x 667).
+- [x] CHANGELOG line under Unreleased, Added.
+- [x] Existing tests still pass (`npm run build` and `npm test`).
 
 Reading the QR code with real phones, in the dark, is in [Two-phone check](08-two-phone-check.md).
 
 ## Open questions
 
 - **The new refusal's wording** is a draft for the user to review in ticket 08. Does not block.
+
+## Comments
+
+- 2026-12-29, built:
+  - `src/engine/code.ts`: the link by mint-time Hitman, and the new refusal `codeRefusedNoLink` (`src/bot/messages.ts`). `createBot` and `main.ts` pass on `PUBLIC_BASE_URL`.
+  - `src/web/app.ts`: `POST /api/play/code`. `CODE_LIFETIME_MS` is exported from `src/engine/scan.ts`.
+  - `web/play.tsx`, `web/style.css`: the button is last on the page and stuck to the bottom of the screen, so at 360 x 560 it is in reach and the last message still scrolls clear of it. A refusal shows just above it, and goes at the next tap or when the player's status changes. In the open code, messages come between the countdown and the caption, so a refused scan is seen without scrolling at 360 x 560. A **Close** button is there too, though a tap anywhere closes it.
+  - Browser checks: headless Chrome at 360 x 560 and 375 x 667, driven by a script, against `createApp` with an in-memory game, the browser's clock an hour slow. The codes on the screenshots, one for each kind of Hitman, decoded to the minted links. Not checked on a real phone (ticket 08).
+  - Drafts for the user to review: the new refusal, "No connection. Try again." and "Close".

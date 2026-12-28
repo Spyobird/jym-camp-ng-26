@@ -13,6 +13,9 @@ import type { Account, Players } from '../store/players.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { boardView } from '../engine/board.ts';
+import { playerView } from '../engine/playerView.ts';
+import { showMyCode } from '../engine/code.ts';
+import { CODE_LIFETIME_MS, scan } from '../engine/scan.ts';
 import { startDeathmatch } from '../engine/round.ts';
 import { confirmResult, enterWrapUp } from '../engine/wrapUp.ts';
 import { enterDeath, recentHitmenOf } from '../engine/hqEntry.ts';
@@ -392,9 +395,10 @@ export function createApp({
   // The cookie's entry ID and key.
   const playerSession = (c: Context) => (getCookie(c, 'player') ?? '').split('.');
   // Every route below needs the session: a cookie holding the entry's current key, so Ask again and Remove end it.
+  // botUsername is for a scan's Open in Telegram.
   app.use('/api/play/*', async (c, next) => {
     const [entryId, key] = playerSession(c);
-    if (!(await keyMatches(entryId, key))) return c.json({ error: "You're signed out. See HQ for a new link." }, 401);
+    if (!(await keyMatches(entryId, key))) return c.json({ error: "You're signed out. See HQ for a new link.", botUsername: botUsername() ?? null }, 401);
     await next();
   });
 
@@ -409,16 +413,41 @@ export function createApp({
 
   app.get('/api/play/state', (c) => {
     const [entryId] = playerSession(c);
-    const { namelist: entries, roster } = cache.state();
+    const state = cache.state();
+    const { namelist: entries, roster } = state;
+    const playerId = portalPlayerId(entryId);
     const entry = entries[entryId];
     if (heldOnTelegram(entryId, entry)) return c.json({ error: alreadyClaimed() }, 409);
-    return c.json({ joined: roster.some((p) => p.id === portalPlayerId(entryId)), entryId, name: entry.name, photoAt: entry.photoAt ?? null });
+    if (roster.some((p) => p.id === playerId)) return c.json({ joined: true, ...playerView(state, playerId, Date.now()) });
+    return c.json({ joined: false, entryId, name: entry.name, photoAt: entry.photoAt ?? null });
   });
 
+  // Show my code. An empty refusal is a player not on the Roster. The code is only in this answer: it is not stored as a message.
+  app.post('/api/play/code', async (c) => {
+    const [entryId] = playerSession(c);
+    const outcome = await rounds.runCommand((game) => showMyCode(game, portalPlayerId(entryId), newToken(), Date.now(), botUsername(), publicBaseUrl));
+    if ('refusal' in outcome) return c.json({ refusal: outcome.refusal });
+    const [{ text, qr }] = outcome.messages;
+    return c.json({ caption: text, qr: `data:image/png;base64,${qrPng(qr!).toString('base64')}`, expiresAt: outcome.code!.mintedAt + CODE_LIFETIME_MS });
+  });
+
+  // A scan opened on the Portal. The answer has the scanner's own lines only, for a Kill and a refusal alike.
+  app.post('/api/play/scan', async (c) => {
+    const { token } = (await c.req.json().catch(() => null)) ?? {};
+    if (typeof token !== 'string') return c.json({ error: 'No code in that scan.' }, 400);
+    const playerId = portalPlayerId(playerSession(c)[0]);
+    const now = Date.now();
+    const outcome = await rounds.runCommand((game) => scan(game, { scannerId: playerId, scannerChatId: null, tapAt: now, now }), token);
+    return c.json({ messages: (outcome.messages ?? []).filter((m) => m.playerId === playerId).map((m) => m.text) });
+  });
+
+  // The player's own photo, or their Target's at this moment, by the rule the screen follows: no Target shown, no photo.
   app.get('/api/play/photo/:entryId', async (c) => {
     const [entryId] = playerSession(c);
-    const own = c.req.param('entryId') === entryId && !heldOnTelegram(entryId, cache.state().namelist[entryId]);
-    const photo = own ? await photos.get(entryId) : undefined;
+    const asked = c.req.param('entryId');
+    const state = cache.state();
+    const allowed = asked === entryId || asked === playerView(state, portalPlayerId(entryId), Date.now()).target?.entryId;
+    const photo = allowed && !heldOnTelegram(entryId, state.namelist[entryId]) ? await photos.get(asked) : undefined;
     if (!photo) return c.json({ error: 'No photo.' }, 404);
     return c.body(new Uint8Array(photo.jpeg), 200, { 'content-type': 'image/jpeg' });
   });

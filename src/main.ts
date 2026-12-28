@@ -26,7 +26,7 @@ const rounds = roundStore(db, splitSend((m) => queue.send(m), portalMessages.sen
 const photos = photoStore(db);
 const players = playerStore(db);
 const sendText = photoSender({ ...photos, ready: cache.ready, entry: (entryId) => cache.state().namelist[entryId] }); // one, so a photo uploads once
-const bot = createBot(setting('BOT_TOKEN'), players, rounds, cache, sendText);
+const bot = createBot(setting('BOT_TOKEN'), players, rounds, cache, sendText, process.env.PUBLIC_BASE_URL);
 const queue = createSendQueue(bot.api, (m) => recordTargetSent(db, m), (m) => targetsHeld(db, m), () => rounds.current(), sendText);
 startDriver(() => cache.state().round, rounds, () => queue.resend()); // the re-send runs after the driver's boot run
 // The bot's username, for the desk's join links. Not awaited: grammY retries getMe forever on a Telegram outage, which must
