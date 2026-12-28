@@ -37,7 +37,7 @@ Start a Deathmatch with A, B and C.
 - [ ] Wait one Rotation → everyone gets a new Target, with the Target's photo; a player whose Target has no photo (C) gets the name only.
 - [ ] GM retakes a player's photo mid-Round → nobody is messaged; their Hitman's next Target message shows the new photo.
 - [ ] A's Target shows their code, A scans it → A gets two messages, the Kill with the right count, then the new Target with its photo; the board's Kills go up; the board does not name the victim.
-- [ ] A scans the same code again → refused.
+- [ ] A scans the same code again → A is told it is already on the record; B gets nothing.
 - [ ] Someone who is not the Hitman scans a code → refused, both phones told why.
 - [ ] Mint a code, wait over 2 minutes, scan → refused.
 - [ ] Mint a code, wait for a Rotation, the Hitman from mint time scans within two minutes → accepted, and the dead player's current Hitman gets the inherited Target.

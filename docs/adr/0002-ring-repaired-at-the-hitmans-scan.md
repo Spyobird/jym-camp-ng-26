@@ -4,7 +4,7 @@ status: proposed
 
 # The ring is repaired at the Hitman's QR scan, with HQ entry as fallback
 
-Supersedes [ADR 0001](0001-ring-repaired-at-hq-registration.md). Targets still form one ring, but the system is now live at the sash pull: the Hitman scans a QR code shown by the bot on the pulled player's phone. A scan is accepted only if the scanned player is the scanner's current Target. It credits the Kill to the scanner, removes the dead player from the ring, and gives the Hitman the dead player's Target at once. We chose this because it removes the Hitman's targetless wait and makes credit automatic and correct, which no HQ-only flow can do.
+Supersedes [ADR 0001](0001-ring-repaired-at-hq-registration.md). Targets still form one ring, but the system is now live at the sash pull: the Hitman scans a QR code shown by the bot on the pulled player's phone. A scan is accepted only from the player who was the scanned player's Hitman when the code was made, so a Rotation between the code and the scan does not cost them the Kill. It credits the Kill to the scanner, removes the dead player from the ring, and gives the Hitman the dead player's Target at once. We chose this because it removes the Hitman's targetless wait and makes credit automatic and correct, which no HQ-only flow can do.
 
 When a scan cannot happen, the dead player walks to HQ and a GM enters the death, picking who pulled from the dead player's recent Hitmen. On that path ADR 0001's rules still hold: credit to the player who pulled, ring repaired as it stands at entry.
 

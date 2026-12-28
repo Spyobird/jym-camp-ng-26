@@ -16,7 +16,7 @@ const TABLE = {
   'Close Zone early': [['In play'], false, 'Battle Royale'],
   'Hold Zone': [['In play'], false, 'Battle Royale'],
   'Start Final arena': [['In play'], true, 'Battle Royale'],
-  'Undo Start Final arena': [['In play'], false, 'Battle Royale'],
+  'Undo Start Final arena': [['In play', 'Paused'], false, 'Battle Royale'],
   'HQ entry': [['In play', 'Paused', 'Safe period', 'Wrap-up'], false],
   'Arena death': [['Final arena'], false, 'Battle Royale'],
   'Change puller': [RUNNING, false],

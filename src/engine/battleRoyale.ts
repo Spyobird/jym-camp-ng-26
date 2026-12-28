@@ -1,6 +1,7 @@
 import { roundStartBattleRoyale } from '../bot/messages.ts';
 import type { Participant } from './round.ts';
 import { DEFAULT_ROTATION_MINUTES, rotationRefusal } from './clock.ts';
+import { notOffered } from './controls.ts';
 import { revive } from './corrections.ts';
 import { afterWrites, livingCount } from './living.ts';
 import { freshRotation } from './pause.ts';
@@ -27,7 +28,12 @@ export function battleRoyaleRefusal({ zones, arenaTriggerCount, arenaName, rotat
 
 // Start Round in Battle Royale: no time limit; Rotation zero fires at once.
 export function startBattleRoyale(game: Game, settings: BattleRoyaleSettings, now: number, rng: () => number): Outcome {
-  const invalid = battleRoyaleRefusal(settings);
+  // The trigger number is at least 2 and below the Roster count, so two players can never start. A running Round is startRound's refusal.
+  if (game.roster.length < 3 && !notOffered(game, 'Start Round')) return { refusal: `Battle Royale needs at least three players on the Roster; it has ${game.roster.length}.` };
+  // At or above the Roster count, the first death would set the trigger, and the count would hold it against Undo.
+  const invalid =
+    battleRoyaleRefusal(settings) ??
+    (settings.arenaTriggerCount >= game.roster.length ? `The living count that triggers the Final arena must be below the Roster count, which is ${game.roster.length}.` : undefined);
   const rotationMinutes = settings.rotationMinutes ?? DEFAULT_ROTATION_MINUTES;
   const stored: BattleRoyaleSettings = invalid
     ? settings

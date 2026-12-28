@@ -77,6 +77,27 @@ it('Revive deletes the current death, lowers the puller, makes the player Waitin
   expect((tick as { round: Round }).round.ring).toContain('2');
 });
 
+it('Revive promises a Target only when the next Rotation will deal one', () => {
+  const PLAIN = "🕶 HQ has struck your death from the record. You're alive, 47.";
+  const PROMISE = `${PLAIN} Target arrives at the next Rotation.`;
+  const said = (over: Partial<Round>, participants = game().participants) => (texts(revive(game({ round: round(over), participants }), '2'))[0][1]);
+  const grid = { settings: { timeLimitMinutes: 20, rotationMinutes: 5 }, anchorAt: AT, anchorRotation: 3 }; // Rotation 4 is due at AT + 5 min
+  expect(said({ ...grid, endsAt: AT + 6 * 60_000 })).toBe(PROMISE);
+  expect(said({ ...grid, endsAt: AT + 5 * 60_000 })).toBe(PLAIN); // the time limit comes first
+  expect(said({ ...grid, endsAt: AT + 5 * 60_000, state: 'Paused', pausedFrom: 'In play' })).toBe(PROMISE); // Resume deals at once
+  expect(said({ state: 'Wrap-up', wrapUpReason: 'time limit' })).toBe(PLAIN);
+  expect(said({ ring: [] }, { '1': p('dead'), '2': p('dead'), '3': p('dead') })).toBe(PLAIN); // alone in the ring
+
+  const br = { mode: 'Battle Royale' as const, settings: { zones: [], arenaTriggerCount: 2, arenaName: 'Court' } };
+  expect(said(br)).toBe(PROMISE);
+  expect(said({ ...br, arenaRequestedAt: AT })).toBe(PLAIN); // the next Rotation starts the Safe period
+  expect(said({ ...br, arenaRequestedAt: AT, state: 'Paused', pausedFrom: 'In play' })).toBe(PLAIN);
+  expect(said({ ...br, zones: [{ name: 'Hall', closesOnRotation: 4, warned: 3, closed: null }] })).toBe(PLAIN); // so does the last closure
+  for (const over of [{ state: 'Safe period' }, { state: 'Paused', pausedFrom: 'Safe period' }, { state: 'Final arena' }, { state: 'Wrap-up', wrapUpReason: 'end Round now' }] as Partial<Round>[]) {
+    expect(said({ ...br, ...over })).toBe(PLAIN);
+  }
+});
+
 it('Revive is refused after Returned; a second Revive on the same player is refused as stale', () => {
   const returned = apply(game(), markReturned(game(), '2', AT));
   expect(revive(returned, '2')).toEqual({ refusal: 'Returned: Change puller to "no Kill" is the only fix left for that death.' });

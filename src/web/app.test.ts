@@ -493,8 +493,8 @@ it('Bonus Kill from the panel: the row shows the count with its bonus part; a no
 it('Battle Royale from the panel: refused with the reason on a bad setting, started with its settings; the last alive wins at Confirm result', async () => {
   const cookie = sessionCookie(await login('letmein'));
   const state = async () => (await app.request('/api/admin/state', { headers: { cookie } })).json();
-  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }] };
-  const settings = { zones: [{ name: 'Field', closesOnRotation: 3 }], arenaTriggerCount: 4, arenaName: 'Basketball Court' };
+  game = { participants: {}, roster: [{ id: '42', name: 'Ana L', chatId: 42 }, { id: '7', name: 'Sarah T', chatId: 7 }, { id: '8', name: 'Ben K', chatId: 8 }] };
+  const settings = { zones: [{ name: 'Field', closesOnRotation: 3 }], arenaTriggerCount: 2, arenaName: 'Basketball Court' };
 
   expect(await post('/api/admin/start-round', { mode: 'Battle Royale', ...settings, zones: [{ name: '', closesOnRotation: 3 }] })).toEqual({
     status: 409,
@@ -504,8 +504,9 @@ it('Battle Royale from the panel: refused with the reason on a bad setting, star
   expect(game.round).toMatchObject({ mode: 'Battle Royale', settings });
   expect(game.config!.lastSettings).toEqual({ 'Battle Royale': { ...settings, rotationMinutes: 5 } });
   expect((await state()).controls).not.toContain('Returned');
-  // Two living is at the trigger count of 4: once pressed, the count trigger holds it, so neither Start nor Undo is offered.
   expect(await post('/api/admin/start-final-arena')).toEqual({ status: 200, body: { ok: true } });
+  // Two living is at the trigger count of 2: the count trigger holds it, so neither Start nor Undo is offered.
+  await post('/api/admin/players/8/death', { pullerId: null });
   expect((await state()).controls.filter((c: string) => c.includes('Final arena'))).toEqual([]);
 
   await post('/api/admin/players/7/death', { pullerId: null });

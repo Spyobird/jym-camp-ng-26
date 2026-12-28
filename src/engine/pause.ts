@@ -1,9 +1,9 @@
-import { backOn, paused } from '../bot/messages.ts';
-import { isDeathmatchOver, resumeAnchors, resumeEndsAt } from './clock.ts';
+import { backOn, paused, safePeriod } from '../bot/messages.ts';
+import { isDeathmatchOver, resumeAnchors, resumeEndsAt, rotationMinutesOf } from './clock.ts';
 import { notOffered } from './controls.ts';
 import { nextPhase } from './phase.ts';
 import { rotationStep, toEach } from './round.ts';
-import type { Game, Outcome, Round } from './round.ts';
+import type { BattleRoyaleSettings, Game, Outcome, Round } from './round.ts';
 
 // Pause (a GM's press): the clock halts, nobody holds a Target, everyone on the Roster is told, the dead included.
 export function pause(game: Game, now: number): Outcome {
@@ -18,7 +18,7 @@ export function pause(game: Game, now: number): Outcome {
 
 // Resume from a Pause that interrupted play: a Deathmatch time limit moves by the paused time, then a fresh Rotation.
 // From a Safe period started at Rotation n: it restarts as a full Rotation n at now, with no Rotation step, and everyone
-// gets the Resume message only (spec Open questions, bot 14, default). The Final arena is due at the tick after.
+// gets the Resume line above the Safe period message. The Final arena is due at the tick after.
 export function resume(game: Game, now: number, rng: () => number): Outcome {
   const refusal = notOffered(game, 'Resume');
   if (refusal) return { refusal };
@@ -26,7 +26,8 @@ export function resume(game: Game, now: number, rng: () => number): Outcome {
   if (round.pausedFrom === 'Safe period') {
     const roundId = game.config!.currentRoundId!;
     const grid = resumeAnchors('Safe period', round.currentRotation, now);
-    return { roundId, round: { state: 'Safe period', pausedAt: null, ...grid }, messages: toEach(game.roster, roundId, backOn()) };
+    const text = `${backOn()}\n${safePeriod((round.settings as BattleRoyaleSettings).arenaName, rotationMinutesOf(round))}`;
+    return { roundId, round: { state: 'Safe period', pausedAt: null, ...grid }, messages: toEach(game.roster, roundId, text) };
   }
   const endsAt = round.endsAt === undefined ? {} : { endsAt: resumeEndsAt(round.endsAt, round.pausedAt!, now) };
   return freshRotation(game, { pausedAt: null, ...endsAt }, now, rng);

@@ -1,7 +1,7 @@
 # Fix: engine edge cases and misleading messages
 
 Type: task
-Status: open
+Status: resolved
 
 ## Goal
 
@@ -30,6 +30,28 @@ Update the sections of `.scratch/night-game/spec.md` these change, and correct w
 
 ## Acceptance
 
-- [ ] A test for each of 1 to 12 that fails without its fix.
-- [ ] CHANGELOG lines under Unreleased.
-- [ ] `npm run build` and the repo's tests pass, the emulator ones included.
+- [x] A test for each of 1 to 12 that fails without its fix.
+- [x] CHANGELOG lines under Unreleased.
+- [x] `npm run build` and the repo's tests pass, the emulator ones included.
+
+## Comments
+
+- 2026-12-29, built. Items 1 to 11 each reproduced as a failing test before the fix. Item 12 was a gap in the tests only: the code already sent the Kill to the puller's phone, and the new test fails when that chat is changed.
+  - Changed lines, for the user to review:
+
+    | Message | Old | New |
+    | --- | --- | --- |
+    | Not your Target, to the scanner | `❌ No Kill. Ben K is a non-target. Leave them be.` | `❌ No Kill. Ben K is a non-target. Leave them be. If you pulled them before your new Target came, take them to HQ.` |
+    | Not your Target, to the owner | `❌ That scan didn't count. You're still alive, 47. Get back to business.` | `❌ That scan didn't count. If your sash was pulled, report to HQ. If not, you're still alive, 47. Get back to business.` |
+    | A second Start tap on a good Kill, to the scanner | `❌ That code is dead. Have your target show a fresh one.` | `✅ That one is already on the record, 47.` |
+    | The same tap, and any refused scan of a dead owner's code, to the owner | the refusal's owner line | nothing |
+    | Revive, when no Rotation will deal a Target, and a Revive that reopens play | `🕶 HQ has struck your death from the record. You're alive, 47. Target arrives at the next Rotation.` | `🕶 HQ has struck your death from the record. You're alive, 47.` |
+    | Resume into a Safe period | `▶️ We are live again, 47.` | `▶️ We are live again, 47.` then, on the next line, `⚠️ Ceasefire. No Kills for 5 minutes. Every Zone is closed. Get to the Basketball Court: the Final arena is next.` |
+
+  - New refusals on the panel: `The living count that triggers the Final arena must be below the Roster count, which is 5.` and, for Remove and Ask again, `Ben K is the last one standing: confirm the result first.`
+  - Item 3 also covers an owner who is still dead: their Hitman now reads "That code is dead", no longer "a non-target".
+  - Item 6: a Revive that reopens play makes no promise, because any Target is in the Resume message right after it.
+  - Item 8: `src/driver.ts` passes its clock to `rotationStep`; the Safe period re-anchors the grid when it starts.
+  - Item 9: the trigger number must be at least 2, so Battle Royale now needs three players on the Roster. A number one below the Roster count is allowed, and is still reached at the first death.
+  - Left as they are, outside this ticket: Returned from Jail and Show my code while Waiting still promise a Target at the next Rotation, even when the time limit or the Safe period comes first.
+- 2026-12-29, after review: a Battle Royale Start with fewer than three players is refused first, with `Battle Royale needs at least three players on the Roster; it has 2.` Web-portal ticket 05 and the Portal spec now use `scan`'s own "already on the record" answer. The test checklist and the spec's lines on a dead owner's code are corrected.
