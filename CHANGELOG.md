@@ -59,6 +59,11 @@ Notable changes to the Night Game. Format follows [Keep a Changelog](https://kee
 
 ### Fixed
 
+- Every Target is delivered, and quickly: sends no longer wait for each other's replies, a hung check no longer holds the queue, a Rotation whose instance died is sent by the next one, and a command whose commit reply was lost is not applied twice (ticket 53).
+- Scans and GM actions at the same moment no longer slow each other down: commands run one after another (ticket 53).
+- A scan or code request that fails is answered with "Try again" (ticket 53).
+- A slow Telegram no longer delays the panel and the board at boot, and a bot handler that fails late no longer stops the service (ticket 53).
+- Logs no longer hold the bot token or Target names, and login refuses a body over 1 KB (ticket 53).
 - Name search finds a name by any of its words with accents, punctuation and apostrophe style ignored, takes short Chinese names, and answers Already claimed for a taken whole name; the admin panel's searches compare the same way, and composed and decomposed accents are one name (ticket 56).
 - Scans: a dead player is sent nothing on a refused scan, a second Start tap on a good Kill says it is already on the record, a code made before its owner's death is refused, and a removed Hitman no longer scores (ticket 54).
 - "Not your Target" tells both phones that a pull made before the new Target goes to HQ (ticket 54).

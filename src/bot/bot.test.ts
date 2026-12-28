@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { expect, it, vi } from 'vitest';
 import { Timestamp } from '@google-cloud/firestore';
 import { createBot } from './bot.ts';
@@ -283,4 +284,34 @@ it('a photo reply that fails with other than 403 sends its text once: Is this yo
   expect(joinedPhoto.method).toBe('sendPhoto');
   expect(joined).toEqual(reply(42, JOINED('Ana Lim'), { inline_keyboard: [[{ text: 'Show my code', callback_data: 'code' }]] }));
   vi.restoreAllMocks();
+});
+
+it('a scan or a code request whose command fails gets "Try again"; the log holds the reason only', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const rounds = { runCommand: async () => Promise.reject(new Error('14 UNAVAILABLE')) } as unknown as Rounds;
+  const send = testBot(memoryWorld(), rounds);
+  const failed = reply(42, "🕶 That didn't go through, 47. Try again.", KEYBOARD);
+  expect(await send(42, `/start ${'T'.repeat(22)}`)).toEqual(failed);
+  expect(await send(42, '/code')).toEqual(failed);
+  expect(await send(42, '💀 Show my code')).toEqual(failed);
+  expect(await send(42, '[Show my code]')).toEqual([answered, ...failed]);
+  expect(log.mock.calls).toEqual(Array(4).fill(['Scan or code request failed:', '14 UNAVAILABLE']));
+  log.mockRestore();
+});
+
+it('a button still works when answerCallbackQuery fails; no log holds a name or the token', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const world = memoryWorld(['Ana Lim']);
+  Object.assign(world.entries.e1, { photoAt: 1, photoFileId: 'ana' });
+  const tooOld = { ok: false, error_code: 400, description: 'Bad Request: query is too old' };
+  const send = testBot(world, undefined, (method) =>
+    method === 'answerCallbackQuery' ? tooOld : method === 'sendPhoto' ? { ok: false, error_code: 500, description: 'Internal Server Error' } : undefined,
+  );
+  expect((await send(42, '[yes:e1]')).map((c) => c.method)).toEqual(['answerCallbackQuery', 'sendPhoto', 'sendMessage']);
+  expect(world.entries.e1.claimedBy).toBe('42');
+  expect(await send(42, '[Show my code]')).toEqual([answered, ...reply(42, "🕶 No Round is running. You're on the books as Ana Lim.", KEYBOARD)]);
+  const logged = inspect(log.mock.calls, { depth: 10 });
+  expect(logged).toContain('query is too old');
+  expect(logged).not.toMatch(/Ana Lim|123:test/);
+  log.mockRestore();
 });

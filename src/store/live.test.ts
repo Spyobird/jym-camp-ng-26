@@ -9,7 +9,7 @@ import type { Rounds } from './rounds.ts';
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a write to a participant's kills shows in /api/board within one listener update; /api/board reads nothing from Firestore", async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const now = Date.now();
   await db.doc('players/1').set({ chatId: 1, name: 'Ana L', onRoster: true });
   await db.doc('rounds/r1').set({ mode: 'Deathmatch', state: 'In play', settings: { timeLimitMinutes: 45 }, startedAt: now, endsAt: now + 45 * 60_000, anchorAt: now, anchorRotation: 0, currentRotation: 0, ring: ['1'] });
@@ -29,8 +29,31 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a write to a participant's kill
   for (const read of reads) expect(read).not.toHaveBeenCalled();
 });
 
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('follows currentRoundId to a second Round, and no longer hears the first', async () => {
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
+  const cache = liveCache(db);
+  const store = async (id: string, playerId: string) => {
+    await db.doc(`rounds/${id}`).set({ mode: 'Deathmatch', state: 'In play', currentRotation: 0, ring: [playerId] });
+    await db.doc(`rounds/${id}/participants/${playerId}`).set({ state: 'alive', kills: 0, recentHitmen: [] });
+    await db.doc(`rounds/${id}/deaths/d-${id}`).set({ playerId, pullerId: null, source: 'HQ', recordedAt: 1, rotation: 0 });
+    await db.doc('config/current').set({ currentRoundId: id });
+    await vi.waitFor(() => {
+      const { roundId, round, participants, deaths } = cache.state();
+      expect([roundId, round?.ring, Object.keys(participants), Object.keys(deaths)]).toEqual([id, [playerId], [playerId], [`d-${id}`]]);
+    }, 5_000);
+  };
+  await store('r1', '1');
+  await store('r2', '2');
+  await db.doc('rounds/r1').update({ ring: ['9'] });
+  await db.doc('rounds/r1/participants/9').set({ state: 'alive', kills: 0, recentHitmen: [] });
+  await db.doc('rounds/r2/participants/2').update({ kills: 1 });
+  await vi.waitFor(() => expect(cache.state().participants['2'].kills).toBe(1));
+  expect(cache.state()).toMatchObject({ roundId: 'r2', round: { ring: ['2'] } });
+  expect(Object.keys(cache.state().participants)).toEqual(['2']);
+});
+
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('after a restart mid-Round, ready waits for the Round and its participants; with no Round it still resolves', async () => {
-  const db = new Firestore({ projectId: `test-ready-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   await liveCache(db).ready; // no config/current at all
   const alive = { state: 'alive', kills: 0, recentHitmen: [] };
   await db.doc('rounds/r1').set({ mode: 'Deathmatch', state: 'In play', ring: ['1'] });

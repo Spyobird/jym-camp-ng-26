@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Api, InputFile } from 'grammy';
 import { createSendQueue, photoSender } from './sendQueue.ts';
@@ -429,4 +430,177 @@ it('a photo read that hangs past 3 s sends the text instead', async () => {
   await sent;
   expect(calls).toEqual([{ method: 'sendMessage', payload: { chat_id: 101, text: newTarget('Ben K') } }]);
   vi.restoreAllMocks();
+});
+
+// A stub Telegram that answers each send after ms; reply(chatId, nth) gives an error reply for the nth send, or nothing to accept it.
+function slowApi(ms: number | ((nth: number) => number), reply: (chatId: number, nth: number) => object | undefined = () => undefined) {
+  const api = new Api('123:test');
+  const started: { at: number; chatId: number; text: string }[] = [];
+  const answered: { at: number; chatId: number; text: string }[] = [];
+  api.config.use(async (_prev, _method, payload) => {
+    const { chat_id: chatId, text, caption } = payload as { chat_id: number; text?: string; caption?: string };
+    const m = { chatId, text: text ?? caption! };
+    const nth = started.push({ at: Date.now(), ...m });
+    await new Promise((resolve) => setTimeout(resolve, typeof ms === 'number' ? ms : ms(nth)));
+    answered.push({ at: Date.now(), ...m });
+    return (reply(chatId, nth) ?? { ok: true, result: {} }) as never;
+  });
+  return { api, started, answered };
+}
+const SERVER_ERROR = { ok: false, error_code: 500, description: 'Internal Server Error' };
+const plain = (id: number, text: string): TelegramMessage => ({ playerId: String(id), roundId: 'r1', chatId: id, text });
+const codeFor = (id: number, text: string): TelegramMessage => ({ ...plain(id, text), qr: `https://t.me/night_game_bot?start=${text}` });
+
+it("50 Targets with a 200 ms Telegram go out in under 4 s, 40 ms apart, and each player's messages stay in order", async () => {
+  vi.useFakeTimers();
+  const { api, started, answered } = slowApi(200);
+  const ids = Array.from({ length: 50 }, (_, i) => i + 1);
+  const recorded: Outbound[] = [];
+  const queue = createSendQueue(api, async (m) => recorded.push(m));
+  const t0 = Date.now();
+  queue.send(ids.flatMap((id) => [plain(id, 'Kill'), { ...plain(id, 'Target'), targetRotation: 1 }]).slice(0, 4)); // two players with two messages each
+  queue.send(ids.slice(2).map((id) => ({ ...plain(id, 'Target'), targetRotation: 1 })));
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(recorded).toHaveLength(50);
+  expect(answered.at(-1)!.at - t0).toBeLessThan(4_000);
+  for (let i = 1; i < started.length; i++) expect(started[i].at - started[i - 1].at).toBeGreaterThanOrEqual(40);
+  for (const id of [1, 2]) {
+    expect(started.filter((s) => s.chatId === id).map((s) => s.text)).toEqual(['Kill', 'Target']);
+    expect(started.filter((s) => s.chatId === id)[1].at).toBeGreaterThanOrEqual(answered.find((s) => s.chatId === id)!.at); // after the first's reply
+  }
+});
+
+it('a 429 with sends in flight holds everyone, then goes again before that player\'s next message', async () => {
+  vi.useFakeTimers();
+  const tooMany = { ok: false, error_code: 429, description: 'Too Many Requests: retry after 3', parameters: { retry_after: 3 } };
+  const { api, started } = slowApi(100, (_chatId, nth) => (nth === 1 ? tooMany : undefined));
+  const queue = createSendQueue(api, async () => {});
+  const t0 = Date.now();
+  queue.send([plain(1, 'a'), plain(1, 'b'), plain(2, 'c'), plain(3, 'd'), plain(4, 'e')]);
+  await vi.advanceTimersByTimeAsync(3_099);
+  expect(started.map((s) => s.text)).toEqual(['a', 'c', 'd']); // c and d had gone when the 429 came back at 100 ms
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(started.slice(3).map((s) => s.text)).toEqual(['a', 'e', 'b']);
+  expect(started[3].at - t0).toBeGreaterThanOrEqual(3_100);
+});
+
+it('a 429 for the last message in the queue is sent again after the hold', async () => {
+  vi.useFakeTimers();
+  const tooMany = { ok: false, error_code: 429, description: 'Too Many Requests: retry after 3', parameters: { retry_after: 3 } };
+  const { api, started } = slowApi(100, (_chatId, nth) => (nth === 1 ? tooMany : undefined));
+  createSendQueue(api, async () => {}).send([plain(1, 'a')]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(started.map((s) => s.text)).toEqual(['a', 'a']);
+});
+
+it('resend counts a Target in flight as pending, so nobody gets it twice', async () => {
+  vi.useFakeTimers();
+  const { api, started } = slowApi(1_000);
+  const queue = createSendQueue(api, async () => {}, async () => false, async () => twoPlayers(1, { '1': 0, '2': 1 }));
+  queue.send([targetFor1(1)]);
+  await vi.advanceTimersByTimeAsync(500);
+  void queue.resend();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(started).toHaveLength(1);
+});
+
+it("a player's queued code is dropped when a newer one is queued, also one waiting to retry or failing in flight", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const queued = slowApi(200);
+  const first = createSendQueue(queued.api, async () => {});
+  first.send([plain(1, 'notice'), codeFor(1, 'old'), codeFor(2, 'other')]);
+  first.send([codeFor(1, 'new')]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(queued.started.map((s) => s.text)).toEqual(['notice', 'other', 'new']);
+
+  for (const wait of [100, 500]) { // the old code is in flight, then waiting to retry
+    const failing = slowApi(200, (_chatId, nth) => (nth === 1 ? SERVER_ERROR : undefined));
+    const queue = createSendQueue(failing.api, async () => {});
+    queue.send([codeFor(1, 'old')]);
+    await vi.advanceTimersByTimeAsync(wait);
+    queue.send([codeFor(1, 'new')]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(failing.started.map((s) => s.text)).toEqual(['old', 'new']);
+  }
+  vi.restoreAllMocks();
+});
+
+it('a targetsHeld read that hangs sends the message after 3 s', async () => {
+  vi.useFakeTimers();
+  const { api, sent } = stubApi();
+  createSendQueue(api, async () => {}, () => new Promise(() => {})).send([targetFor1(1), { ...plain(1, 'next') }]);
+  await vi.advanceTimersByTimeAsync(2_900);
+  expect(sent).toEqual([]);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(sent.map((s) => s.text)).toEqual([newTarget('Ben K'), 'next']);
+});
+
+it("a failed send's log holds no Target name and no bot token", async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const refused = photoApi((method) => (method === 'sendPhoto' ? { ok: false, error_code: 400, description: 'Bad Request: wrong file identifier' } : SERVER_ERROR));
+  const { photos } = memoryPhotos({ e2: { photoAt: 1, photoFileId: 'ben' } });
+  createSendQueue(refused.api, async () => {}, undefined, undefined, photoSender(photos)).send([BEN]);
+  await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(2)); // the photo, then its text
+  const offline = new Api('123:test', { fetch: (async (url: unknown) => Promise.reject(new Error(`request to ${url} failed`))) as never });
+  createSendQueue(offline, async () => {}).send([targetFor1(1)]);
+  await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(3));
+  const logged = inspect(log.mock.calls, { depth: 10 });
+  expect(logged).toContain('500: Internal Server Error');
+  expect(logged).not.toMatch(/Ben K|123:test|api\.telegram/);
+  log.mockRestore();
+});
+
+it('a stall in the targetsHeld check releases no burst: the sends still start 40 ms apart', async () => {
+  vi.useFakeTimers();
+  const { api, started } = slowApi(200);
+  const t0 = Date.now();
+  const stalled = async () => (await new Promise((resolve) => setTimeout(resolve, t0 + 2_000 - Date.now())), false); // every check ends at 2 s
+  const queue = createSendQueue(api, async () => {}, stalled);
+  queue.send(Array.from({ length: 30 }, (_, i) => ({ ...plain(i + 1, 'Target'), targetRotation: 1 })));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(started).toHaveLength(30);
+  expect(started[0].at - t0).toBe(2_000);
+  for (let i = 1; i < started.length; i++) expect(started[i].at - started[i - 1].at).toBeGreaterThanOrEqual(40);
+});
+
+it('a 429 during a stalled check holds the checked messages too, and each is checked again after it', async () => {
+  vi.useFakeTimers();
+  const tooMany = { ok: false, error_code: 429, description: 'Too Many Requests: retry after 5', parameters: { retry_after: 5 } };
+  const { api, started } = slowApi(1_000, (_chatId, nth) => (nth === 1 ? tooMany : undefined));
+  const t0 = Date.now();
+  const held = async (m: Outbound) => {
+    if (Date.now() < t0 + 2_000) return await new Promise((resolve) => setTimeout(resolve, t0 + 2_000 - Date.now())), false;
+    return m.playerId === '3'; // a Pause, say, that came during the hold
+  };
+  const queue = createSendQueue(api, async () => {}, held);
+  queue.send([plain(1, 'notice'), ...[2, 3, 4].map((id) => ({ ...plain(id, 'Target'), targetRotation: 1 }))]);
+  await vi.advanceTimersByTimeAsync(5_900);
+  expect(started).toHaveLength(1); // the 429 came back at 1 s, so the hold ends at 6 s
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(started.slice(1).map((s) => s.chatId).sort()).toEqual([1, 2, 4]);
+  for (let i = 1; i < started.length; i++) expect(started[i].at - started[i - 1].at).toBeGreaterThanOrEqual(40);
+});
+
+it('a shorter 429 after a longer one does not end the hold early', async () => {
+  vi.useFakeTimers();
+  const tooMany = (retry_after: number) => ({ ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after } });
+  const { api, started } = slowApi((nth) => (nth === 1 ? 90 : 60), (_chatId, nth) => [tooMany(5), tooMany(1)][nth - 1]); // back at 90 and 100 ms, before the queue looks again at 120
+  createSendQueue(api, async () => {}).send([1, 2, 3, 4].map((id) => plain(id, 'a')));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(started).toHaveLength(3);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(started).toHaveLength(6);
+});
+
+it('a code answered with a 429 after a newer one was queued is not sent again', async () => {
+  vi.useFakeTimers();
+  const tooMany = { ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } };
+  const { api, started } = slowApi(200, (_chatId, nth) => (nth === 1 ? tooMany : undefined));
+  const queue = createSendQueue(api, async () => {});
+  queue.send([codeFor(1, 'old')]);
+  await vi.advanceTimersByTimeAsync(100);
+  queue.send([codeFor(1, 'new')]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(started.map((s) => s.text)).toEqual(['old', 'new']);
 });

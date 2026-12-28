@@ -177,7 +177,7 @@ it('name rule: composed and decomposed accents are one name, also against a name
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two Add entry calls with the same name at once leave one entry', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const namelist = namelistStore(db);
   const results = await Promise.all([namelist.add('Ana L'), namelist.add('ana l')]);
   expect(results.map((r) => r.result).sort()).toEqual(['accepted', 'taken']);
@@ -185,14 +185,14 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two Add entry calls with the sa
 });
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two imports of the same file at once add each name once', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const namelist = namelistStore(db);
   await Promise.all([namelist.importCsv('name\nAna L\nBen K\n'), namelist.importCsv('name\nAna L\nBen K\n')]);
   expect((await db.collection('namelist').get()).docs.map((d) => d.data().name).sort()).toEqual(['Ana L', 'Ben K']);
 });
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two portalKey calls at once on one entry return the same key; an unknown entry and one held on Telegram get none', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const namelist = namelistStore(db);
   await db.doc('namelist/e1').set(newEntry('Ana L'));
   await db.doc('namelist/e2').set({ ...newEntry('Ben K'), claimedBy: '7' });
@@ -208,7 +208,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two portalKey calls at once on 
 });
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('Add entry and Edit name find a name stored with decomposed accents', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const namelist = namelistStore(db);
   await db.doc('namelist/e1').set({ ...newEntry('Jose\u0301'), nameKey: 'jose\u0301' }); // as stored before nameKey was composed
   await db.doc('namelist/e2').set(newEntry('Ben K'));

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Firestore, Transaction } from '@google-cloud/firestore';
 import type { Outbound } from '../bot/sendQueue.ts';
 import type { Code, Command, Config, Death, Game, Outcome, Participant, Round } from '../engine/round.ts';
@@ -10,9 +11,26 @@ export type Rounds = {
   current(): Promise<Game>;
 };
 
+// How long a command waits for the ones before it. Past that it runs beside them, guarded by its transaction alone.
+const MAX_WAIT_MS = 10_000;
+
+// How many attempt IDs config/current keeps: more than the commands that can commit between a lost reply and its retry.
+const KEPT_IDS = 50;
+
+// Runs commands one after another in this process: every one reads the whole Game, so two at once conflict and retry for seconds.
+function inTurn(run: Rounds['runCommand']): Rounds['runCommand'] {
+  let last: Promise<unknown> = Promise.resolve();
+  return (command, codeToken) => {
+    const waited = new Promise((resolve) => setTimeout(resolve, MAX_WAIT_MS));
+    const outcome = Promise.race([last, waited]).then(() => run(command, codeToken));
+    last = outcome.catch(() => {});
+    return outcome;
+  };
+}
+
 export function roundStore(db: Firestore, send: (messages: Outbound[]) => void): Rounds {
-  async function read(t: Transaction, codeToken?: string): Promise<Game> {
-    const config = (await t.get(db.doc('config/current'))).data() as Config | undefined;
+  async function read(t: Transaction, codeToken?: string): Promise<Game & { config?: { commandIds?: string[] } }> {
+    const config = (await t.get(db.doc('config/current'))).data() as (Config & { commandIds?: string[] }) | undefined;
     const id = config?.currentRoundId;
     const round = id ? ((await t.get(db.doc(`rounds/${id}`))).data() as Round) : undefined;
     const participants = id ? (await t.get(db.collection(`rounds/${id}/participants`))).docs : [];
@@ -33,9 +51,16 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
   }
 
   return {
-    async runCommand(command, codeToken) {
+    runCommand: inTurn(async (command, codeToken) => {
+      // A commit whose reply is lost is retried by the client against its own write. Each attempt stores its own ID, not one
+      // for the call, as each may draw another ring: the attempt found stored is the one whose outcome stands.
+      const attempts = new Map<string, Outcome>();
       const outcome = await db.runTransaction(async (t) => {
-        const outcome = command(await read(t, codeToken));
+        const game = await read(t, codeToken);
+        const commandIds = game.config?.commandIds ?? [];
+        const committed = commandIds.find((id) => attempts.has(id));
+        if (committed) return attempts.get(committed)!;
+        const outcome = command(game);
         if ('refusal' in outcome) return outcome;
         const { roundId, round, participants = {}, deaths = {}, config, code, players = {}, namelist = {} } = outcome;
         // One live code per owner: a new live code cancels the owner's earlier live ones. Read before any write.
@@ -50,14 +75,16 @@ export function roundStore(db: Firestore, send: (messages: Outbound[]) => void):
           if (d) t.set(ref, d);
           else t.delete(ref);
         }
-        if (config) t.set(db.doc('config/current'), config, { merge: true });
+        const id = randomUUID();
+        attempts.set(id, outcome);
+        t.set(db.doc('config/current'), { ...config, commandIds: [...commandIds, id].slice(-KEPT_IDS) }, { merge: true });
         for (const [id, p] of Object.entries(players)) t.set(db.doc(`players/${id}`), p, { merge: true });
         for (const [id, e] of Object.entries(namelist)) t.set(db.doc(`namelist/${id}`), e, { merge: true });
         return outcome;
       });
       if (outcome.messages) send(outcome.messages);
       return outcome;
-    },
+    }),
     current: () => db.runTransaction(read, { readOnly: true }),
   };
 }

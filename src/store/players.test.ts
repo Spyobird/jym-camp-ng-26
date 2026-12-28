@@ -27,7 +27,7 @@ const account = (id: string) => ({ userId: id, chatId: Number(id), telegramName:
 
 // Needs the Firestore emulator: FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npx vitest run src/store
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two accounts claiming one entry at once leave one claim and one flag', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   await db.doc('namelist/e1').set(newEntry('John Doe'));
   const players = playerStore(db);
   const results = await Promise.all([players.claim(account('1'), 'e1'), players.claim(account('2'), 'e1')]);
@@ -38,7 +38,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('two accounts claiming one entry
 });
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('one account claiming two entries at once claims one', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   await db.doc('namelist/e1').set(newEntry('John Doe'));
   await db.doc('namelist/e2').set(newEntry('Jane Doe'));
   const players = playerStore(db);
@@ -50,7 +50,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('one account claiming two entrie
 });
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Portal claim leaves only its reply in the stored messages; a second claim changes nothing; a Telegram claim stores none', async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   await db.doc('namelist/e1').set({ ...newEntry('John Doe'), portalKey: 'k1' });
   await db.doc('namelist/e2').set(newEntry('Jane Doe'));
   await db.doc('portalMessages/web-e1').set({ messages: [{ at: 1, text: 'for the previous holder' }] });
@@ -68,7 +68,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('a Portal claim leaves only its 
 });
 
 it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a Portal claim whose key is no longer the entry's is a Bad entry with nothing written", async () => {
-  const db = new Firestore({ projectId: `test-${Date.now()}` });
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
   const players = playerStore(db);
   const portal = { userId: 'web-e1', chatId: null, telegramName: 'Portal', username: null };
   // Cleared by Ask again, never made, empty, and replaced by a new link; each with the key an old session holds.
@@ -79,4 +79,13 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a Portal claim whose key is no 
     expect((await db.doc('namelist/e1').get()).data()).toEqual(entry);
   }
   for (const written of ['players', 'portalMessages']) expect((await db.collection(written).get()).size).toBe(0);
+});
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("a late joiner's claim in a running Deathmatch writes their waiting participant", async () => {
+  const db = new Firestore({ projectId: `test-${crypto.randomUUID()}` });
+  await db.doc('namelist/e1').set(newEntry('John Doe'));
+  await db.doc('rounds/r1').set({ mode: 'Deathmatch', state: 'In play', ring: ['2', '3'] });
+  await db.doc('config/current').set({ currentRoundId: 'r1' });
+  expect(await playerStore(db).claim(account('1'), 'e1')).toMatchObject({ result: 'joined', reply: expect.stringContaining('next Rotation') });
+  expect((await db.doc('rounds/r1/participants/1').get()).data()).toMatchObject({ state: 'waiting', kills: 0 });
 });

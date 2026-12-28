@@ -26,17 +26,28 @@ export async function driverPass(readRound: ReadRound, rounds: Rounds, now: numb
   });
 }
 
+// Default, not in the spec: long enough for a Rotation's sends to be delivered and recorded by the instance that applied it.
+const RESEND_CHECK_MS = 10_000;
+
 // Runs a pass once at boot and every second after; a pass still running (slow Firestore) makes the next one skip.
 // cachedRound: the listener cache's Round, so passes cost no Firestore read; it is empty at boot, so the boot pass
-// reads Firestore. afterBoot runs once the boot pass is done (the Target re-send, ticket 39).
-export function startDriver(cachedRound: () => Round | undefined, rounds: Rounds, afterBoot = () => {}) {
+// reads Firestore. resend, the Target re-send, runs once the boot pass is done (ticket 39), and RESEND_CHECK_MS after the
+// cache shows a new Rotation: the instance that applied it may have died before sending.
+export function startDriver(cachedRound: () => Round | undefined, rounds: Rounds, resend: () => unknown = () => {}) {
   let running = false;
+  let seen: string | undefined;
   const pass = async (readRound: ReadRound) => {
     if (running) return;
     running = true;
     await driverPass(readRound, rounds, Date.now(), Math.random).catch((err) => console.error('Rotation driver pass failed:', err));
     running = false;
   };
-  void pass(async () => (await rounds.current()).round).then(afterBoot);
-  return setInterval(() => pass(cachedRound), 1000);
+  void pass(async () => (await rounds.current()).round).then(resend);
+  return setInterval(() => {
+    const round = cachedRound();
+    const rotation = round && `${round.startedAt}/${round.currentRotation}`;
+    if (rotation && rotation !== seen) setTimeout(resend, RESEND_CHECK_MS);
+    seen = rotation;
+    void pass(cachedRound);
+  }, 1000);
 }
