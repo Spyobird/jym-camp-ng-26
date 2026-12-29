@@ -1,9 +1,12 @@
 import type { Outbound } from '../bot/sendQueue.ts';
 import { bonusKillGiven, bonusKillTakenBack, killGiven, killTakenAway, returnedFromJail, revived } from '../bot/messages.ts';
+import { tickMayFire } from './clock.ts';
 import { notOffered } from './controls.ts';
 import { currentDeath, deathKillsOf, killsOf } from './death.ts';
 import { recentHitmenOf } from './hqEntry.ts';
+import { afterWrites, livingCount } from './living.ts';
 import type { Game, Outcome, Participant } from './round.ts';
+import { safePeriodStarts } from './safePeriod.ts';
 
 // GM corrections to deaths (Change puller, Revive), Bonus Kills and the Deathmatch respawn (Returned and its undo). None touches the ring.
 
@@ -59,8 +62,18 @@ export function bonusKill(game: Game, playerId: string, amount: number): Outcome
   return { roundId: game.config!.currentRoundId!, participants: { [playerId]: { kills } }, messages: to(game, playerId, text) };
 }
 
+// Whether the next Rotation deals a Target to a player who is Waiting in participants: it fires in play before the time limit,
+// or at once on Resume; it does not start the Safe period; and someone else is there to be the Target.
+function nextRotationDeals(game: Game, participants: Record<string, Participant>) {
+  const round = game.round!;
+  const next = round.currentRotation + 1;
+  const fires = round.state === 'Paused' ? round.pausedFrom === 'In play' : round.state === 'In play' && tickMayFire(round, next);
+  return fires && !safePeriodStarts({ ...round, state: 'In play' }, next) && livingCount(participants) > 1;
+}
+
 // Revive: strikes a dead player's current death and its Kill. They wait for the next Rotation; the ring stays as it is.
 // The puller is not told (default, spec Open questions bot 13).
+// A Revive that reopens play promises no Target here: if one is dealt, it is in the Resume message sent right after.
 export function revive(game: Game, playerId: string): Outcome {
   const refusal = notOffered(game, 'Revive');
   if (refusal) return { refusal };
@@ -73,7 +86,7 @@ export function revive(game: Game, playerId: string): Outcome {
   const [deathId, death] = currentDeath(game, playerId)!; // every dead player has a death record
   const participants: Record<string, Partial<Participant>> = { [playerId]: { state: 'waiting', returnedAt: null } };
   if (death.pullerId && game.participants[death.pullerId]) participants[death.pullerId] = { kills: killsOf(game, death.pullerId) - 1 };
-  return { roundId: game.config!.currentRoundId!, deaths: { [deathId]: null }, participants, messages: to(game, playerId, revived()) };
+  return { roundId: game.config!.currentRoundId!, deaths: { [deathId]: null }, participants, messages: to(game, playerId, revived(nextRotationDeals(game, afterWrites(game, participants)))) };
 }
 
 // Returned (Deathmatch, In play or Paused): a dead player waits at HQ and joins the ring at the next Rotation.

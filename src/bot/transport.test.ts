@@ -1,9 +1,10 @@
+import { inspect } from 'node:util';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Bot } from 'grammy';
 import { Hono } from 'hono';
 import { startTransport } from './transport.ts';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => (vi.useRealTimers(), vi.restoreAllMocks()));
 
 function setup() {
   const bot = new Bot('123:test');
@@ -55,7 +56,7 @@ it('a failed setWebhook is logged and does not stop boot', async () => {
   bot.api.config.use(async () => ({ ok: false, error_code: 502, description: 'Bad Gateway' }) as never);
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   await startTransport(bot, app, webhookEnv);
-  expect(error).toHaveBeenCalledWith('setWebhook failed:', expect.anything());
+  await vi.waitFor(() => expect(error).toHaveBeenCalledWith('setWebhook failed:', expect.anything())); // boot does not wait for it
   expect((await post(app, 's3cret_-x')).status).toBe(200);
 });
 
@@ -76,4 +77,47 @@ it('polling mode (the default) polls, registers no webhook and has no webhook ro
   }
   const { bot, app } = setup();
   await expect(startTransport(bot, app, { TRANSPORT: 'webook' })).rejects.toThrow('TRANSPORT must be polling or webhook');
+});
+
+it('a handler that fails after the 10 s timeout is only logged, not an unhandled rejection that stops the process', async () => {
+  vi.useFakeTimers();
+  const { bot, app, handled } = setup();
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const unhandled = vi.fn();
+  const others = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection').on('unhandledRejection', unhandled);
+  try {
+    await startTransport(bot, app, webhookEnv);
+    handled.mockImplementation(() => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('late')), 11_000)));
+    const answer = post(app, 's3cret_-x');
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect((await answer).status).toBe(200);
+    vi.useRealTimers();
+    await new Promise((resolve) => setTimeout(resolve, 20)); // Node reports an unhandled rejection after the microtasks
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledExactlyOnceWith('Bot handler failed:', expect.stringContaining('late'));
+  } finally {
+    process.removeAllListeners('unhandledRejection');
+    for (const listener of others) process.on('unhandledRejection', listener);
+  }
+});
+
+it('boot does not wait for setWebhook', async () => {
+  const { bot, app } = setup();
+  bot.api.config.use(() => new Promise(() => {})); // Telegram never answers
+  const booted = startTransport(bot, app, webhookEnv).then(() => 'booted');
+  expect(await Promise.race([booted, new Promise((resolve) => setTimeout(resolve, 500, 'still waiting'))])).toBe('booted');
+});
+
+it('a failed handler or setWebhook logs no message text, token or webhook secret', async () => {
+  const { bot, app, handled } = setup();
+  bot.api.config.use(async () => ({ ok: false, error_code: 502, description: 'Bad Gateway' }) as never);
+  handled.mockImplementation((ctx) => ctx.reply('Your Target: Ben K'));
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await startTransport(bot, app, webhookEnv);
+  await post(app, 's3cret_-x');
+  await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(2));
+  const logged = inspect(error.mock.calls, { depth: 10 });
+  expect(logged).toContain('502: Bad Gateway');
+  expect(logged).not.toMatch(/Ben K|123:test|s3cret/);
 });

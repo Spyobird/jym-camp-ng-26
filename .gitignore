@@ -6,3 +6,5 @@ dist/
 .DS_Store
 .claude/worktrees/
 JYM CAMP 2026 Night Games 2 (HITMAN) text messages REVISED.txt
+# Sign-up exports hold campers' names. Ignored files are also left out of a Cloud Run deploy.
+*.csv

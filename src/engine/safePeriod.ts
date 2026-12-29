@@ -3,7 +3,7 @@ import { notOffered } from './controls.ts';
 import { countTriggerHolds } from './living.ts';
 import { nextPhase } from './phase.ts';
 import { toEach } from './round.ts';
-import { rotationMinutesOf } from './clock.ts';
+import { rotationMinutesOf, tickTime } from './clock.ts';
 import type { BattleRoyaleSettings, Game, Outcome, Round } from './round.ts';
 
 // Whether the Rotation step numbered due starts the Safe period: a Battle Royale Round in Playing with the Final arena
@@ -18,13 +18,16 @@ export function safePeriodStarts(round: Round, due: number) {
 
 // The Safe period's start, in place of the step's Zone events and Targets: every open Zone closes at due with no line of its
 // own, the trigger clears, the scoreboard freezes, and everyone on the Roster, NPCs included, gets the one Safe period message.
-export function startSafePeriod(game: Game, due: number) {
+// The grid re-anchors at now, so a start made late by an outage still lasts one full Rotation. now defaults to on time.
+export function startSafePeriod(game: Game, due: number, now = tickTime(game.round!, due)) {
   const round = game.round!;
   const roundId = game.config!.currentRoundId!;
   const text = safePeriod((round.settings as BattleRoyaleSettings).arenaName, rotationMinutesOf(round));
   return {
     round: {
       state: 'Safe period' as const,
+      anchorAt: now,
+      anchorRotation: due,
       arenaRequestedAt: null,
       scoreboardFrozen: true,
       ...(round.zones && { zones: round.zones.map((z) => (z.closed === null ? { ...z, closed: due } : z)) }),

@@ -24,7 +24,7 @@ const LATE_CLOSED = "🕶 You're on the books, Ana L, but this Round is closed t
 const REMOVED = "🕶 47, the ICA has pulled your file. If that's a mistake, send /start and give me your name again.";
 const ASK_AGAIN = "🕶 Apologies 47, the ICA can't match you to your file. Give me your name again, the way you signed up.";
 const removedMessage = (id: string, chatId: number) => ({ playerId: id, roundId: 'r1', chatId, text: REMOVED });
-const released = (id: string) => ({ players: { [id]: { onRoster: false, entryId: null } }, namelist: { [`e${id}`]: { claimedBy: null } } });
+const released = (id: string) => ({ players: { [id]: { onRoster: false, entryId: null } }, namelist: { [`e${id}`]: { claimedBy: null, portalKey: null } } });
 
 it('a name accepted in each Round state gives the right participant and message', () => {
   const waiting = { state: 'waiting', kills: 0, recentHitmen: [], returnedAt: null };
@@ -103,4 +103,15 @@ it('Remove with no Round takes the player off the Roster; a second press is refu
   const g = game({ config: { currentRoundId: null }, round: undefined, participants: {} });
   expect(removePlayer(g, '2', NOW)).toEqual({ roundId: '', ...released('2'), participants: {}, messages: [{ ...removedMessage('2', 102), roundId: '' }] });
   expect(removePlayer({ ...g, roster: g.roster.filter((p) => p.id !== '2') }, '2', NOW)).toEqual({ refusal: 'Not on the Roster.' });
+});
+
+it('Remove and Ask again send a Portal player nothing; their Telegram Hitman still inherits, and the writes are the same', () => {
+  const portal = game({ roster: game().roster.map((p) => (p.id === '2' ? { ...p, chatId: null } : p)) });
+  for (const asked of [false, true]) {
+    const telegram = removePlayer(game(), '2', NOW, asked);
+    if ('refusal' in telegram) throw new Error(telegram.refusal);
+    expect(telegram.namelist).toEqual({ e2: { claimedBy: null, portalKey: null } });
+    const inherited = { playerId: '1', roundId: 'r1', chatId: 101, text: '🎯 New Target. Your last one is already down.\nCal M', targetRotation: 4, photoEntryId: 'e3' };
+    expect(removePlayer(portal, '2', NOW, asked)).toEqual({ ...telegram, messages: [inherited] });
+  }
 });

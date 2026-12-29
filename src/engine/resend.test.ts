@@ -29,3 +29,9 @@ it('picks nobody in a phase without Targets, or in a ring of one', () => {
   }
   expect(resendTargets(game({ ring: ['2'] }), () => false)).toEqual([]);
 });
+
+it('never picks a Portal player, who is told by no Telegram delivery; the Telegram players owed a Target still are', () => {
+  const g = game({});
+  g.roster[1].chatId = null; // P2, owed one
+  expect(resendTargets(g, () => false).map((m) => m.playerId)).toEqual(['3', '4']);
+});

@@ -58,10 +58,10 @@ A dead Battle Royale player, who keeps a sash but can neither kill nor be killed
 A named area of the campsite that is open for play until it closes on a Rotation during a Battle Royale Round.
 
 **Safe period**:
-The one Rotation before the Final arena, in which nobody has a Target and no Kill can be recorded.
+The one Rotation before the Final arena, in which nobody has a Target and no new pull counts, while HQ can still record an earlier one.
 
 **Pause**:
-A GM-called stop of a Round, during which the clock is halted, nobody has a Target and no Kill can be recorded.
+A GM-called stop of a Round, during which the clock is halted, nobody has a Target and no new pull counts, while HQ can still record an earlier one.
 _Avoid_: Freeze, void
 
 **Wrap-up**:
@@ -72,7 +72,7 @@ _Avoid_: Closing (Zones close), ended (an ended Round is final)
 The last phase of a Battle Royale Round, in which Targets no longer apply and any surviving player may pull any other.
 
 **Roster**:
-The players taking part in the night's Rounds: every Namelist entry claimed by a Telegram account, each joined once for the whole night.
+The players taking part in the night's Rounds: every claimed Namelist entry, each joined once for the whole night.
 
 **Namelist**:
 The list of people signed up for camp, imported before camp, each entry with a name no other entry has and, once taken, a registration photo.
@@ -83,8 +83,20 @@ The photo a GM takes of a person against their Namelist entry at the registratio
 _Avoid_: Mugshot, avatar
 
 **Claim**:
-The link between one Telegram account and one Namelist entry, made by the join link or the bot's name search, which puts the entry on the Roster.
+The link between one Namelist entry and the one Telegram account or Portal player that holds it, made by the join link, the bot's name search or the personal link, which puts the entry on the Roster.
 _Avoid_: Registration (registration is the desk on day 1), sign-up
+
+**Portal**:
+The web page on which a player without Telegram plays the same Rounds as everyone else.
+_Avoid_: Web app, site
+
+**Portal player**:
+A player who joined on the Portal instead of Telegram, with the same Hitmen, Targets and rules as any other.
+_Avoid_: Web user, guest
+
+**Personal link**:
+The secret link, shown by a GM as a QR code, with which a Portal player joins and later signs back in; joining replaces it with a new one.
+_Avoid_: Join link (the join link is Telegram's, and is not secret)
 
 **Broadcast**:
 A GM's free-text message from the admin panel to every player on the Roster.

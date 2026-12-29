@@ -64,6 +64,33 @@ it('setup validation: Zone names, closing Rotations and the trigger count refuse
   });
 });
 
+it('Start is refused when the Final arena trigger number is at or above the Roster count', () => {
+  const start = (arenaTriggerCount: number) => startBattleRoyale(game({ round: undefined }), { ...settings, arenaTriggerCount }, NOW, Math.random);
+  const refusal = 'The living count that triggers the Final arena must be below the Roster count, which is 5.';
+  expect(start(6)).toEqual({ refusal });
+  expect(start(5)).toEqual({ refusal });
+  expect(start(4)).not.toHaveProperty('refusal');
+});
+
+it('Start is refused with fewer than three players, before any setting is checked; a running Round is still the first reason', () => {
+  const start = (n: number, over: Partial<Game> = {}) => startBattleRoyale(game({ round: undefined, roster: roster.slice(0, n), ...over }), { ...settings, arenaTriggerCount: 1 }, NOW, Math.random);
+  expect(start(2)).toEqual({ refusal: 'Battle Royale needs at least three players on the Roster; it has 2.' });
+  expect(start(1)).toEqual({ refusal: 'Battle Royale needs at least three players on the Roster; it has 1.' });
+  expect(start(2, { round: round() })).toMatchObject({ refusal: expect.stringMatching(/^A Round is already running/) });
+  expect(start(3)).toEqual({ refusal: 'The living count that triggers the Final arena must be a whole number of at least 2.' });
+});
+
+it('Remove and Ask again are refused on the last living player of a last-alive Wrap-up, and on nobody else', () => {
+  const participants = { '1': p('dead'), '2': p('alive', 1), '3': p('dead'), '4': p('dead') };
+  const wrapped = (wrapUpReason: 'last alive' | 'end Round now') => game({ round: round({ state: 'Wrap-up', wrapUpReason, ring: ['2'] } as Partial<Round>), participants });
+  for (const asked of [false, true]) {
+    expect(removePlayer(wrapped('last alive'), '2', NOW, asked)).toEqual({ refusal: 'Ben K is the last one standing: confirm the result first.' });
+    expect(removePlayer(wrapped('last alive'), '1', NOW, asked)).not.toHaveProperty('refusal');
+    expect(removePlayer(wrapped('last alive'), '5', NOW, asked)).not.toHaveProperty('refusal'); // Not in this Round
+    expect(removePlayer(wrapped('end Round now'), '2', NOW, asked)).not.toHaveProperty('refusal'); // no winner either way
+  }
+});
+
 it('Start: every Roster player In ring, alive with zero Kills, Rotation zero, no time limit, each told their own Target', () => {
   const outcome = startBattleRoyale(game({ round: { ...round(), state: 'Ended' }, participants: { '1': p('dead', 4) } }), settings, NOW, Math.random);
   if ('refusal' in outcome) throw new Error(outcome.refusal);
@@ -145,7 +172,7 @@ it('a Revive in a last-alive Wrap-up reopens play at Rotation n + 1 with the rev
   expect(after.participants['2'].kills).toBe(0); // the Kill went with the death
   expect(after.deaths).toEqual({}); // Cal's death is struck
   // The revived player reads the Revive message first; then the Resume message, with a Target for the two in the ring.
-  expect(texts(outcome)[0]).toEqual(['3', revived()]);
+  expect(texts(outcome)[0]).toEqual(['3', revived(false)]); // their Target is in the next message, not at a later Rotation
   expect(texts(outcome).slice(1).sort()).toEqual([
     ...everyone(backOn(), ['1', '4', '5']),
     ['2', `${backOn()}\n${newTarget('Cal W')}`],
@@ -161,6 +188,7 @@ it('a Revive in a last-alive Wrap-up reopens play at Rotation n + 1 with the rev
   const frozen = game({ round: round({ state: 'Wrap-up', wrapUpReason: 'last alive', ring: ['2'], scoreboardFrozen: true } as Partial<Round>), participants, deaths });
   const reopened = reviveAndReopen(frozen, '3', R, Math.random);
   expect(apply(frozen, reopened).round).toMatchObject({ state: 'Safe period', arenaRequestedAt: null, currentRotation: 5 });
+  expect(texts(reopened)[0]).toEqual(['3', "🕶 HQ has struck your death from the record. You're alive, 47."]);
   expect(texts(reopened).slice(1)).toEqual(everyone(`${backOn()}\n${safePeriod('Basketball Court', 5)}`));
 });
 

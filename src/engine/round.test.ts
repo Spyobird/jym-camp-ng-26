@@ -46,6 +46,15 @@ it('sends every Roster player the Round start message with their own Target and 
   }
 });
 
+it('a Portal player is in the ring like anyone else, and their Target message carries chatId null', () => {
+  const portal = { id: 'web-e1', name: 'Ana L', chatId: null, entryId: 'e1' };
+  const outcome = startDeathmatch(game({ roster: [portal, ...roster.slice(1)] }), { timeLimitMinutes: 45 }, NOW, Math.random);
+  if ('refusal' in outcome) throw new Error(outcome.refusal);
+  expect(outcome.round!.ring).toContain('web-e1');
+  expect(outcome.participants!['web-e1']).toMatchObject({ state: 'alive' });
+  expect(outcome.messages.filter((m) => m.playerId === 'web-e1')).toMatchObject([{ chatId: null, targetRotation: 0 }]);
+});
+
 it('the Round start message fills in the time limit and has the Target name only on the last line, after "Your Target:"', () => {
   const text = roundStartDeathmatch(30, 'Ben K', 5);
   expect(text).toBe('🎯 Deathmatch is live, 47. I repeat, we are live.\n30 minutes, most Kills wins. Expect a new Target every 5 minutes.\nYour Target: Ben K');

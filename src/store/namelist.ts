@@ -1,6 +1,6 @@
 import type { Firestore, QuerySnapshot } from '@google-cloud/firestore';
 
-// namelist/{entryId}, a Firestore auto-ID (spec, Proposed data model). claimedBy is the claiming Telegram user ID.
+// namelist/{entryId}, a Firestore auto-ID (spec, Proposed data model). claimedBy is the claiming player's ID: a Telegram user's, or web-<entryId>.
 export type Entry = {
   name: string;
   nameKey: string;
@@ -8,6 +8,7 @@ export type Entry = {
   photoAt: number | null;
   photoFileId: string | null;
   claimFlags: ClaimFlag[];
+  portalKey?: string | null; // the secret in the entry's personal link; missing means none
 };
 // A refused claim of an already claimed entry, shown on its row until a GM dismisses it.
 export type ClaimFlag = { at: number; telegramName: string; username: string | null };
@@ -23,13 +24,19 @@ export type Namelist = {
   editName(entryId: string, typed: string): Promise<NameCheck | { result: 'unknown' }>;
   // Removes the flag made at `at`; false when no entry has that id.
   dismissFlag(entryId: string, at: number): Promise<boolean>;
+  // The entry's portalKey: newKey, stored, if it has none. 'held' when a Telegram account holds the entry.
+  portalKey(entryId: string, newKey: string): Promise<{ result: 'unknown' } | { result: 'held' } | { result: 'key'; key: string }>;
 };
 
 export const MAX_NAME = 60;
 export const MAX_ROWS = 400; // Firestore allows 500 writes in one transaction; camp is about 50
 
-export const nameKey = (name: string) => name.replace(/\s/g, '').toLowerCase();
+// NFC: an accent typed composed or decomposed is one name. Keys stored before this rule may be decomposed: compose them before comparing.
+export const nameKey = (name: string) => name.replace(/\s/g, '').toLowerCase().normalize('NFC');
 export const newEntry = (name: string): Entry => ({ name, nameKey: nameKey(name), claimedBy: null, photoAt: null, photoFileId: null, claimFlags: [] });
+
+export const portalPlayerId = (entryId: string) => `web-${entryId}`;
+export const heldOnTelegram = (entryId: string, entry: Pick<Entry, 'claimedBy'>) => !!entry.claimedBy && entry.claimedBy !== portalPlayerId(entryId);
 
 // The name rule for Import, Add entry and Edit name: trimmed, not empty, at most 60 characters, no other entry's nameKey.
 // ownId: the entry being edited, which may keep its own name in a new case or spacing.
@@ -38,7 +45,7 @@ export function checkEntryName(typed: string, entries: Record<string, Pick<Entry
   if (!name) return { result: 'empty' };
   if ([...name].length > MAX_NAME) return { result: 'tooLong' };
   const key = nameKey(name);
-  const holder = Object.entries(entries).find(([id, e]) => id !== ownId && e.nameKey === key)?.[1];
+  const holder = Object.entries(entries).find(([id, e]) => id !== ownId && e.nameKey.normalize('NFC') === key)?.[1];
   return holder ? { result: 'taken', holder: holder.name } : { result: 'accepted', name, nameKey: key };
 }
 
@@ -104,9 +111,25 @@ export function planImport(text: string, entries: Record<string, Pick<Entry, 'na
   return { added, skipped };
 }
 
-// The bot's name search (spec, Join flow, Name search): an entry matches when its whole name, or any word of it, starts with
-// the typed text, ignoring case, runs of spaces as one. Under 3 characters only an entry's whole name matches, and any
-// other text gets tooMany, so a stray letter flags nothing. claimed: the claimed matches, when no unclaimed one matches.
+// A name for searching: accents, case and letter-like apostrophes (ʻ ʼ) and the emoji variation mark dropped, any other punctuation or symbol as "-", runs of spaces as one.
+// shortcut: letters with a stroke or of their own (ø, đ, ł) stay as they are, map them if the Namelist ever has them.
+const fold = (text: string) =>
+  text.normalize('NFKD').replace(/[\u0300-\u036f\u02bb\u02bc\ufe0f]/g, '').toLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\s]/gu, '-').replace(/\s+/g, ' ');
+
+// The typed text as a pattern for a folded name: a typed space needs a space or punctuation there, typed punctuation may be
+// missing, and punctuation inside the name's words is skipped ("obrien" finds "o-brien"). Only letters and digits reach the RegExp.
+const pattern = (typed: string) =>
+  fold(typed)
+    .replace(/^[- ]+|[- ]+$/g, '')
+    .replace(/[- ]+|.(?=[^- ])/gu, (part) => (part.includes(' ') ? '[- ]+' : part.startsWith('-') ? '[- ]*' : `${part}-*`));
+
+// The admin panel's name searches: any part of the name.
+export const nameHas = (name: string, typed: string) => new RegExp(pattern(typed), 'u').test(fold(name));
+
+// The bot's name search (spec, Join flow, Name search): an entry matches when the typed text starts at the start of any of
+// its words. Under 3 letters (2 in a script without upper and lower case, such as Chinese) only an entry's whole name
+// matches, and any other text gets tooMany, so a stray letter flags nothing. claimed: the claimed entries whose whole name
+// was typed (an entry spelled exactly as typed, claimed or not, is then the only answer), or the claimed matches when no unclaimed one matches.
 export const MIN_SEARCH = 3;
 export const MAX_CHOICES = 8;
 export type SearchAnswer =
@@ -117,16 +140,22 @@ export type SearchAnswer =
   | { result: 'none' };
 
 export function searchNamelist(typed: string, entries: Record<string, Pick<Entry, 'name' | 'claimedBy'>>): SearchAnswer {
-  const fold = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
-  const q = fold(typed);
-  const short = [...q].length < MIN_SEARCH;
+  const q = pattern(typed);
+  const whole = new RegExp(`^[- ]*${q}[- ]*$`, 'u');
+  const start = new RegExp(`(^|[- ])${q}`, 'u');
+  const letters = (kind: RegExp) => typed.normalize('NFKC').match(kind)?.length ?? 0;
+  const short = letters(/[\p{L}\p{N}]/gu) < MIN_SEARCH && letters(/\p{Lo}/gu) < 2;
   const matches = Object.entries(entries)
-    .filter(([, e]) => {
-      const name = fold(e.name);
-      return short ? name === q : name.startsWith(q) || name.split(' ').some((word) => word.startsWith(q));
-    })
+    .filter(([, e]) => (short ? whole : start).test(fold(e.name)))
     .sort(([, a], [, b]) => a.name.localeCompare(b.name));
   if (short && !matches.length) return { result: 'tooMany' };
+  const wholes = matches.filter(([, e]) => whole.test(fold(e.name)));
+  const taken = wholes.filter(([, e]) => e.claimedBy).map(([id]) => id);
+  if (taken.length) {
+    const exact = wholes.find(([, e]) => nameKey(e.name) === nameKey(typed));
+    if (exact && !exact[1].claimedBy) return { result: 'one', id: exact[0] };
+    return { result: 'claimed', ids: exact ? [exact[0]] : taken };
+  }
   const open = matches.filter(([, e]) => !e.claimedBy).map(([id]) => id);
   if (open.length === 1) return { result: 'one', id: open[0] };
   if (open.length > MAX_CHOICES) return { result: 'tooMany' };
@@ -140,7 +169,6 @@ const byId = (s: QuerySnapshot) => Object.fromEntries(s.docs.map((d) => [d.id, d
 // Each control is one transaction that reads every entry its name rule needs, so two GMs at once cannot add the same name twice.
 export function namelistStore(db: Firestore): Namelist {
   const namelist = db.collection('namelist');
-  const sameKey = (typed: string) => namelist.where('nameKey', '==', nameKey(typed));
   return {
     importCsv: (text) =>
       db.runTransaction(async (t) => {
@@ -151,7 +179,7 @@ export function namelistStore(db: Firestore): Namelist {
 
     add: (typed) =>
       db.runTransaction(async (t) => {
-        const check = checkEntryName(typed, byId(await t.get(sameKey(typed))));
+        const check = checkEntryName(typed, byId(await t.get(namelist)));
         if (check.result === 'accepted') t.create(namelist.doc(), newEntry(check.name));
         return check;
       }),
@@ -160,7 +188,7 @@ export function namelistStore(db: Firestore): Namelist {
       db.runTransaction(async (t) => {
         const ref = namelist.doc(entryId);
         const entry = await t.get(ref);
-        const holders = await t.get(sameKey(typed));
+        const holders = await t.get(namelist);
         if (!entry.exists) return { result: 'unknown' as const };
         const check = checkEntryName(typed, byId(holders), entryId);
         if (check.result !== 'accepted') return check;
@@ -178,6 +206,16 @@ export function namelistStore(db: Firestore): Namelist {
         if (!entry) return false;
         t.update(ref, { claimFlags: entry.claimFlags.filter((f) => f.at !== at) });
         return true;
+      }),
+
+    portalKey: (entryId, newKey) =>
+      db.runTransaction(async (t) => {
+        const ref = namelist.doc(entryId);
+        const entry = (await t.get(ref)).data() as Entry | undefined;
+        if (!entry) return { result: 'unknown' as const };
+        if (heldOnTelegram(entryId, entry)) return { result: 'held' as const };
+        if (!entry.portalKey) t.update(ref, { portalKey: newKey });
+        return { result: 'key' as const, key: entry.portalKey || newKey };
       }),
   };
 }

@@ -5,11 +5,12 @@ import type { InlineKeyboardMarkup, ReplyKeyboardMarkup } from 'grammy/types';
 import { showMyCode } from '../engine/code.ts';
 import { scan } from '../engine/scan.ts';
 import type { Account, Players } from '../store/players.ts';
+import type { Outcome } from '../engine/round.ts';
 import type { Rounds } from '../store/rounds.ts';
 import type { Live } from '../store/live.ts';
 import { searchNamelist } from '../store/namelist.ts';
-import { alreadyClaimed, alreadyOnRoster, badJoinLink, isThisYou, joinPrompt, noMatch, saidNo, tooManyMatches, whichOne } from './messages.ts';
-import { photoSender, SEND_TIMEOUT_MS, showMyCodeButton, showMyCodeKeyboard, showMyCodeLabel } from './sendQueue.ts';
+import { alreadyClaimed, alreadyOnRoster, badJoinLink, isThisYou, joinPrompt, noMatch, saidNo, tooManyMatches, tryAgain, whichOne } from './messages.ts';
+import { photoSender, reason, SEND_TIMEOUT_MS, showMyCodeButton, showMyCodeKeyboard, showMyCodeLabel } from './sendQueue.ts';
 import type { Signal } from './sendQueue.ts';
 
 // A code's token: 16 random bytes, base64url, 22 characters (fits the deep-link payload's A-Z a-z 0-9 _ -).
@@ -17,8 +18,9 @@ export const newToken = () => randomBytes(16).toString('base64url');
 
 const STALE_CODE_REQUEST_MS = 2 * 60_000;
 
+// publicBaseUrl: for a code whose Hitman is on the Portal.
 // sendText: the send queue's photo send, so Is this you? and Joined share its file_id path; awaited, so replies keep their order.
-export function createBot(token: string, players: Players, rounds: Rounds, cache: Live, sendText = photoSender()) {
+export function createBot(token: string, players: Players, rounds: Rounds, cache: Live, sendText = photoSender(), publicBaseUrl?: string) {
   const bot = new Bot(token);
 
   // Private chats only: a /start in a group would store the group as the player's chat.
@@ -27,10 +29,17 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
   // A waking instance (registration day scales to zero) handles its first update before the cache has loaded: wait for it.
   bot.use(async (_ctx, next) => (await cache.ready, next()));
 
+  // A failed scan or code request says so, so the player taps again.
+  const orTryAgain = (ctx: Context, command: Promise<Outcome>) =>
+    command.catch(async (err) => {
+      console.error('Scan or code request failed:', reason(err));
+      await ctx.reply(tryAgain(), { reply_markup: showMyCodeKeyboard });
+    });
+
   // Show my code, from a button or /code. The photo goes out through the send queue; a refusal is a direct reply.
   async function code(ctx: Context) {
-    const outcome = await rounds.runCommand((game) => showMyCode(game, String(ctx.from!.id), newToken(), Date.now(), ctx.me.username!)); // every bot has a username
-    if ('refusal' in outcome && outcome.refusal) await ctx.reply(outcome.refusal, { reply_markup: showMyCodeKeyboard });
+    const outcome = await orTryAgain(ctx, rounds.runCommand((game) => showMyCode(game, String(ctx.from!.id), newToken(), Date.now(), ctx.me.username!, publicBaseUrl))); // every bot has a username
+    if (outcome && 'refusal' in outcome && outcome.refusal) await ctx.reply(outcome.refusal, { reply_markup: showMyCodeKeyboard });
   }
   // A /code or keyboard tap more than 2 minutes old (replayed after an outage) gets no code and no reply: a fresh scannable
   // code could turn a pull made during the outage into a Kill (ticket 39, the user's decision).
@@ -39,7 +48,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
   bot.command('code', codeUnlessStale);
   bot.hears(showMyCodeLabel, codeUnlessStale); // before the name search, so the label is never searched as a name
   bot.callbackQuery('code', async (ctx) => {
-    await ctx.answerCallbackQuery().catch((err) => console.error('answerCallbackQuery failed:', err)); // e.g. "query is too old": still mint
+    await ctx.answerCallbackQuery().catch((err) => console.error('answerCallbackQuery failed:', reason(err))); // e.g. "query is too old": still mint
     await code(ctx);
   });
 
@@ -57,7 +66,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
   const replyWithPhoto = (ctx: Context, text: string, entryId: string, reply_markup: InlineKeyboardMarkup | ReplyKeyboardMarkup) =>
     sendText(ctx.api, ctx.chat!.id, text, entryId, { reply_markup }, AbortSignal.timeout(SEND_TIMEOUT_MS) as Signal).catch((err) => {
       if (err instanceof GrammyError && err.error_code === 403) throw err;
-      console.error(`Photo reply ${entryId} failed, sent as text:`, err);
+      console.error(`Photo reply ${entryId} failed, sent as text:`, reason(err));
       return ctx.api.sendMessage(ctx.chat!.id, text, { reply_markup }, AbortSignal.timeout(SEND_TIMEOUT_MS) as Signal);
     });
   const askIsThisYou = async (ctx: Context, entryId: string) => {
@@ -94,7 +103,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     }
     if (ctx.match) {
       const scanner = { scannerId: String(ctx.from!.id), scannerChatId: ctx.chat.id, tapAt: ctx.msg.date * 1000, now: Date.now() };
-      await rounds.runCommand((game) => scan(game, scanner), ctx.match);
+      await orTryAgain(ctx, rounds.runCommand((game) => scan(game, scanner), ctx.match));
       return;
     }
     if (!onRoster(ctx)) await ctx.reply(joinPrompt());
@@ -120,7 +129,7 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
 
   // The join buttons: pick:<entryId>, yes:<entryId>, no. The entry ID pattern keeps the data a valid document path.
   bot.callbackQuery(/^(?:(pick|yes):([\w-]+)|no)$/, async (ctx) => {
-    await ctx.answerCallbackQuery().catch((err) => console.error('answerCallbackQuery failed:', err));
+    await ctx.answerCallbackQuery().catch((err) => console.error('answerCallbackQuery failed:', reason(err)));
     const player = onRoster(ctx);
     if (player) return ctx.reply(alreadyOnRoster(player.name));
     const [, action, entryId] = ctx.match;
@@ -129,6 +138,6 @@ export function createBot(token: string, players: Players, rounds: Rounds, cache
     if ((await claim(ctx, entryId)) === 'badEntry') await ctx.reply(noMatch());
   });
 
-  bot.catch((err) => console.error('Bot handler failed:', err.error));
+  bot.catch((err) => console.error('Bot handler failed:', reason(err)));
   return bot;
 }

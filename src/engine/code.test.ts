@@ -61,3 +61,46 @@ it('a player alone in the ring gets a code with no Hitman', () => {
   const outcome = tap(game({ round: round({ ring: ['2'] }) }));
   expect('code' in outcome && outcome.code?.hitman).toBe('');
 });
+
+const T = 'T'.repeat(22);
+const BOT_LINK = `https://t.me/night_game_bot?start=${T}`;
+const PORTAL_LINK = `https://game.example/play#scan=${T}`;
+const NO_LINK = "🕶 I can't make your code just yet. Try again in a minute, or go to HQ.";
+// The game with these players on the Portal; Ben (2) is hunted by Ana (1).
+const withPortal = (ids: string[], over: Partial<Game> = {}) => {
+  const g = game(over);
+  return { ...g, roster: g.roster.map((p) => (ids.includes(p.id) ? { ...p, chatId: null } : p)) };
+};
+const minted = (g: Game, id = '2', bot: string | undefined = 'night_game_bot', base: string | undefined = 'https://game.example') => {
+  const outcome = showMyCode(g, id, T, NOW, bot, base);
+  if ('refusal' in outcome) throw new Error(outcome.refusal);
+  return { hitman: outcome.code!.hitman, qr: outcome.messages[0].qr };
+};
+
+it('the link suits the mint-time Hitman, whoever owns the code', () => {
+  expect(minted(withPortal([]))).toEqual({ hitman: '1', qr: BOT_LINK });
+  expect(minted(withPortal(['1']))).toEqual({ hitman: '1', qr: PORTAL_LINK });
+  expect(minted(withPortal(['2']))).toEqual({ hitman: '1', qr: BOT_LINK });
+  expect(minted(withPortal(['1', '2']))).toEqual({ hitman: '1', qr: PORTAL_LINK });
+});
+
+it('a Portal player alone in the ring gets a Telegram link', () => {
+  expect(minted(withPortal(['2'], { round: round({ ring: ['2'] }) }))).toEqual({ hitman: '', qr: BOT_LINK });
+});
+
+it("with the Top ring split, the link follows the Hitman in the owner's own loop", () => {
+  const ring = ['1', '2', '3', '4'];
+  const roster = ring.map((id) => ({ id, name: `P${id}`, chatId: Number(id) }));
+  const split = { round: round({ ring, topCount: 2 }), roster }; // 1 <-> 2 and 3 <-> 4; the one before 3 in the ring is 2
+  expect(minted(withPortal(['4'], split), '3')).toEqual({ hitman: '4', qr: PORTAL_LINK });
+  expect(minted(withPortal(['2'], split), '3')).toEqual({ hitman: '4', qr: BOT_LINK });
+});
+
+it('a missing part of the link that is needed is a refusal with no code, after every other refusal', () => {
+  const base = 'https://game.example';
+  expect(showMyCode(withPortal(['2']), '2', T, NOW, undefined, base)).toEqual(refusal(NO_LINK));
+  expect(showMyCode(withPortal(['1']), '2', T, NOW, undefined, base)).toMatchObject({ code: { hitman: '1' }, messages: [{ qr: PORTAL_LINK }] });
+  expect(showMyCode(withPortal(['1']), '2', T, NOW, 'night_game_bot')).toEqual(refusal(NO_LINK));
+  const dead = game({ round: round({ ring: ['1', '3'] }), participants: { '2': { ...alive, state: 'dead' } } });
+  expect(showMyCode(dead, '2', T, NOW, undefined)).toEqual(refusal(DOWN));
+});

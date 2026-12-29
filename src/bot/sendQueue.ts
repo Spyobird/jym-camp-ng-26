@@ -13,14 +13,15 @@ export const showMyCodeButton = new InlineKeyboard().text('Show my code', 'code'
 export const showMyCodeLabel = '💀 Show my code';
 export const showMyCodeKeyboard = new Keyboard().text(showMyCodeLabel).persistent().resized();
 
-// One message to one player in a Round. targetRotation: the Rotation of the Target it carries, if it carries one.
+// One message to one player in a Round. chatId: null for a Portal player, whose messages never enter this queue.
+// targetRotation: the Rotation of the Target it carries, if it carries one.
 // qr: text to send as a QR code photo, with text as its caption. showMyCode: add the [Show my code] button (else the keyboard).
 // textIfHeld: sent, without the Target, instead of a held Target message (a Rotation message keeps its Zone lines).
 // photoEntryId: the Namelist entry whose registration photo it carries, if it has one (the Target's).
 export type Outbound = {
   playerId: string;
   roundId: string;
-  chatId: number;
+  chatId: number | null;
   text: string;
   targetRotation?: number;
   qr?: string;
@@ -28,6 +29,8 @@ export type Outbound = {
   textIfHeld?: string;
   photoEntryId?: string;
 };
+// What this queue takes: a message with a chat.
+export type TelegramMessage = Outbound & { chatId: number };
 
 // Default, not in the spec (Open questions, bot 20): about 25 messages a second overall, so 50 go out in about 2 seconds.
 const GAP_MS = 1000 / 25;
@@ -45,6 +48,13 @@ export const SEND_TIMEOUT_MS = 10_000;
 
 // A slow photo read sends the text instead, so it never eats the send's budget or holds the queue.
 const PHOTO_READ_TIMEOUT_MS = 3_000;
+
+// A slow targetsHeld read sends the message, as a failed one does.
+const HELD_READ_TIMEOUT_MS = 3_000;
+
+// What a log may hold of an error. The object itself carries the payload (a Target's name) and the URL (the bot token);
+// grammY's messages carry neither: "Call to 'sendMessage' failed! (400: Bad Request: chat not found)".
+export const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -84,7 +94,7 @@ export function photoSender(photos?: PhotoPath) {
         }
       } catch (err) {
         if (!(err instanceof GrammyError && err.error_code === 400)) throw err;
-        console.error(`Photo ${entryId} refused, sent as text:`, err);
+        console.error(`Photo ${entryId} refused, sent as text:`, reason(err));
         if (fileId) {
           uploaded.delete(key);
           photos.clearFileId(entryId, fileId).catch((e) => console.error(`Clearing the file_id of ${entryId} failed:`, e));
@@ -95,11 +105,12 @@ export function photoSender(photos?: PhotoPath) {
   };
 }
 
-type Item = { m: Outbound; tries: number };
+type Item = { m: TelegramMessage; tries: number };
 
-// The one in-process send queue. recordTargetSent is called once a Target-carrying message is delivered.
+// The one in-process send queue. Sends start GAP_MS apart without waiting for the replies; a player's next message waits for
+// the reply to their last, so each player's stay in order. recordTargetSent is called once a Target-carrying message is delivered.
 // targetsHeld: read just before a Target-carrying message goes out; true drops it (a Pause, or a later Rotation applied).
-// readGame: the Game for resend(), the re-send of Targets (spec, Delivery rules), run at boot and RESEND_AFTER_MS after a
+// readGame: the Game for resend(), the re-send of Targets (spec, Delivery rules), run at boot, after each Rotation, and RESEND_AFTER_MS after a
 // Target message fails.
 // sendText: the photo send, shared with the bot.
 export function createSendQueue(
@@ -110,10 +121,13 @@ export function createSendQueue(
   sendText = photoSender(),
 ) {
   const queue: Item[] = [];
-  const pending = new Set<Item>(); // queued, being sent, or waiting to retry
+  const pending = new Set<Item>(); // queued, being sent, or waiting to retry; a code taken out is superseded, and goes no further
+  const busy = new Set<string>(); // playerIds with a send in flight
+  let heldUntil = 0; // the end of a 429's wait
+  let nextSlot = 0; // when the next send may start
   const done = new Map<string, number>(); // roundId/playerId -> last Rotation whose Target this process delivered or got a 4xx for
   const failed = new Map<string, number>(); // roundId/playerId whose last Target message failed (owed, whatever the Game read says) -> which failure
-  const fresh = (m: Outbound): Item => ({ m, tries: 0 });
+  const fresh = (m: TelegramMessage): Item => ({ m, tries: 0 });
   let draining = false;
   let resends = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -123,6 +137,10 @@ export function createSendQueue(
   function push(items: Item[]) {
     for (const item of items) pending.add(item);
     queue.push(...items);
+    start();
+  }
+
+  function start() {
     if (!draining) void drain();
   }
 
@@ -153,13 +171,28 @@ export function createSendQueue(
       }));
   }
 
-  async function deliver({ m, tries }: Item): Promise<void> {
+  // Back to the front, before the player's later messages, for the end of a 429's wait. Not a retry. A superseded code is dropped.
+  function requeue(item: Item, m: TelegramMessage) {
+    if (!pending.has(item)) return;
+    const again = { m, tries: item.tries };
+    pending.add(again);
+    queue.unshift(again);
+    start();
+  }
+
+  async function deliver(item: Item): Promise<void> {
+    let { m, tries } = item;
     const key = `${m.roundId}/${m.playerId}`;
     // A failed read sends it anyway. A dropped one is superseded: the later Rotation, or the Resume, queues the current Target.
-    if (m.targetRotation !== undefined && (await targetsHeld(m).catch(() => false))) {
+    if (m.targetRotation !== undefined && (await Promise.race([targetsHeld(m), sleep(HELD_READ_TIMEOUT_MS).then(() => false)]).catch(() => false))) {
       if (m.textIfHeld === undefined) return;
       m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld };
     }
+    // The pace again, after the check: a stall in it would release every waiting message at once.
+    const slot = Math.max(nextSlot, Date.now());
+    nextSlot = slot + GAP_MS;
+    if (slot > Date.now()) await sleep(slot - Date.now());
+    if (heldUntil > Date.now()) return requeue(item, item.m); // whole, so it is checked again after the hold
     try {
       const signal = AbortSignal.timeout(SEND_TIMEOUT_MS) as Signal;
       if (m.qr) await api.sendPhoto(m.chatId, new InputFile(qrPng(m.qr), 'code.png'), { caption: m.text, protect_content: true, reply_markup: showMyCodeKeyboard }, signal);
@@ -167,10 +200,10 @@ export function createSendQueue(
     } catch (err) {
       const retryAfter = err instanceof GrammyError ? err.parameters.retry_after : undefined;
       if (retryAfter !== undefined) {
-        await sleep(retryAfter * 1000); // a 429 holds the whole queue, since the limit is the bot's; it is not a retry
-        return deliver({ m, tries });
+        heldUntil = Math.max(heldUntil, Date.now() + retryAfter * 1000); // a 429 holds the whole queue, since the limit is the bot's
+        return requeue(item, m);
       }
-      console.error(`Send to player ${m.playerId} failed:`, err);
+      console.error(`Send to player ${m.playerId} failed:`, reason(err));
       // A 4xx (the player blocked the bot, chat not found) fails the same way every time; a 429 without retry_after is retried.
       const blocked = err instanceof GrammyError && err.error_code >= 400 && err.error_code < 500 && err.error_code !== 429;
       if (m.targetRotation !== undefined) {
@@ -183,10 +216,10 @@ export function createSendQueue(
         if (blocked || m.textIfHeld === undefined) return;
         m = { playerId: m.playerId, roundId: m.roundId, chatId: m.chatId, text: m.textIfHeld }; // its Zone lines are retried alone, as text
       }
-      if (!blocked && tries < RETRIES) {
+      if (!blocked && tries < RETRIES && pending.has(item)) {
         const next = { m, tries: tries + 1 };
         pending.add(next);
-        setTimeout(() => push([next]), 1000 * 2 ** tries); // off the queue, so a failure never holds the rest
+        setTimeout(() => (queue.push(next), start()), 1000 * 2 ** tries); // off the queue, so a failure never holds the rest
       }
       return;
     }
@@ -199,16 +232,25 @@ export function createSendQueue(
   async function drain() {
     draining = true;
     while (queue.length) {
-      const item = queue.shift()!;
-      await deliver(item);
-      pending.delete(item);
+      const held = heldUntil - Date.now();
+      const next = queue.findIndex(({ m }) => !busy.has(m.playerId));
+      if (held > 0 || next < 0) {
+        await sleep(Math.max(held, GAP_MS));
+        continue;
+      }
+      const [item] = queue.splice(next, 1);
+      if (!pending.has(item)) continue; // a superseded code
+      busy.add(item.m.playerId);
+      void deliver(item).finally(() => (pending.delete(item), busy.delete(item.m.playerId)));
       await sleep(GAP_MS);
     }
     draining = false;
   }
 
   return {
-    send(messages: Outbound[]) {
+    send(messages: TelegramMessage[]) {
+      // A new code cancelled the player's earlier one, so an unsent one is no use.
+      for (const { playerId } of messages.filter((m) => m.qr)) for (const old of pending) if (old.m.qr && old.m.playerId === playerId) pending.delete(old);
       push(messages.map(fresh));
     },
     resend,

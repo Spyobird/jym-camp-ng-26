@@ -1,13 +1,15 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Api } from 'grammy';
-import { driverPass } from './driver.ts';
+import { driverPass, startDriver } from './driver.ts';
 import { createSendQueue } from './bot/sendQueue.ts';
-import type { Outbound } from './bot/sendQueue.ts';
+import type { Outbound, TelegramMessage } from './bot/sendQueue.ts';
 import { newTargetAlone } from './bot/messages.ts';
 import { ROTATION_MS } from './engine/clock.ts';
 import { targetOf } from './engine/ring.ts';
 import type { Game, Round } from './engine/round.ts';
 import type { Rounds } from './store/rounds.ts';
+
+afterEach(() => vi.useRealTimers());
 
 const NOW = Date.UTC(2026, 11, 8, 19, 0);
 const ids = ['1', '2', '3', '4'];
@@ -45,7 +47,7 @@ function world() {
     const recordTargetSent = async (m: Outbound) => (game.participants[m.playerId].targetSentRotation = m.targetRotation);
     const targetsHeld = async (m: Outbound) => game.round!.state !== 'In play' || game.round!.currentRotation > m.targetRotation!;
     const queue = createSendQueue(api, recordTargetSent, targetsHeld, rounds.current);
-    toQueue = queue.send;
+    toQueue = (messages) => queue.send(messages as TelegramMessage[]); // everyone here is on Telegram
     return { queue, pass: (now: number) => driverPass(async () => game.round, rounds, now, Math.random) };
   }
 
@@ -57,7 +59,7 @@ function world() {
     expect(telegram.slice(from)).toHaveLength(ids.length); // nobody twice
   }
 
-  return { game, telegram, boot, expectOneCurrentTargetEach };
+  return { game, telegram, rounds, boot, expectOneCurrentTargetEach };
 }
 
 it('a process killed after some sends of a Rotation: after the restart each living player has exactly one Target message for it', async () => {
@@ -84,4 +86,22 @@ it('a restart after a missed Rotation: the collapsed step and the re-send togeth
   await second.queue.resend();
   expect(game.round!.currentRotation).toBe(3);
   await expectOneCurrentTargetEach(2);
+});
+
+it('a Rotation applied by another instance that then died: this one sends each player still without it their Target, nobody twice', async () => {
+  vi.useFakeTimers({ now: NOW + ROTATION_MS - 60_000 });
+  const { game, telegram, rounds, boot } = world();
+  const survivor = boot();
+  const timer = startDriver(() => game.round, rounds, survivor.queue.resend);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(telegram).toEqual([]);
+
+  const dying = boot(2);
+  await dying.pass(NOW + ROTATION_MS); // a clock a little ahead: it applies the Rotation, then dies after two sends
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(telegram).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(20_000);
+  const expected = ids.map((id) => [Number(id), newTargetAlone(`P${targetOf(game.round!.ring, id)}`)]);
+  expect(telegram.map((m) => [m.chat_id, m.text]).sort()).toEqual(expected.sort());
+  clearInterval(timer);
 });
